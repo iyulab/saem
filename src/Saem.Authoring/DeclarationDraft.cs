@@ -24,7 +24,21 @@ public sealed record DeclarationDraft(
     /// reads, indented one declaration per block so that a diff shows each one whole.
     /// </summary>
     public string ToJson() => OntologyFile.ToIndentedJson(Declarations);
+
+    /// <summary>
+    /// For each added entity type, by name, whose key the sample itself shows on more than one record: what the sample
+    /// showed, in counts. The type is drafted all the same — whether the key or the records are wrong is a person's to
+    /// decide — and a type the sample shows no repeat for is not here. Only what was sampled; no source is read again.
+    /// </summary>
+    public IReadOnlyDictionary<string, KeyRepeat> KeyRepeats { get; init; } = new Dictionary<string, KeyRepeat>();
 }
+
+/// <summary>A drafted key the sample shows on more than one record of its subject.</summary>
+/// <param name="KeyField">The record field the type is keyed by.</param>
+/// <param name="Sampled">How many records of the subject were sampled.</param>
+/// <param name="Sharing">How many of them hold a key value another sampled record holds too.</param>
+/// <param name="Keys">How many key values are held by more than one sampled record.</param>
+public sealed record KeyRepeat(string KeyField, int Sampled, int Sharing, int Keys);
 
 /// <summary>
 /// One thing a proposal said that the draft does not declare: what it was about, why it could not be

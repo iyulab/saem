@@ -29,7 +29,9 @@ namespace Saem.Authoring;
 /// is its table, not its name: a proposed type on a table a declared type already stands on is read as
 /// that type, whatever the proposal called it.
 /// Nothing the proposal said is dropped silently — every element it could not declare is a
-/// <see cref="DraftNote"/> naming the records it cited.
+/// <see cref="DraftNote"/> naming the records it cited. And a key is the caller's word, which the sample can
+/// contradict: a type drafted with a key the sample shows on more than one record is drafted, and said so
+/// (<see cref="DeclarationDraft.KeyRepeats"/>).
 /// </summary>
 public static class DeclarationDrafter
 {
@@ -61,7 +63,7 @@ public static class DeclarationDrafter
         // A draft the catalog would refuse is a fault here, not something for the reviewer to find.
         Ontology.Ontology.Create(all);
 
-        return new DeclarationDraft(all, added, drafting.Evidence, drafting.Notes);
+        return new DeclarationDraft(all, added, drafting.Evidence, drafting.Notes) { KeyRepeats = drafting.KeyRepeats };
     }
 
     private sealed class Drafting(
@@ -83,6 +85,8 @@ public static class DeclarationDrafter
         public Dictionary<string, IReadOnlyList<string>> Evidence { get; } = new(StringComparer.Ordinal);
 
         public List<DraftNote> Notes { get; } = [];
+
+        public Dictionary<string, KeyRepeat> KeyRepeats { get; } = new(StringComparer.Ordinal);
 
         public List<EntityTypeDeclaration> DraftTypes()
         {
@@ -137,9 +141,25 @@ public static class DeclarationDrafter
 
                 drafted.Add(declaration);
                 Evidence[type] = denoting;
+                NoteRepeatedKey(type, rows[0].Subject!.Value.Value, source.KeyField);
             }
 
             return drafted;
+        }
+
+        /// <summary>
+        /// Says when the sample itself holds one key value on more than one record of the subject a type is drafted on — every
+        /// sampled record of the subject, cited by the proposal or not. A key is compared as the drafter reads it, without the
+        /// spaces around it; a record with no key value is not counted as sharing one.
+        /// </summary>
+        private void NoteRepeatedKey(string type, string subject, string keyField)
+        {
+            var sampled = records.Where(r => string.Equals(r.Subject?.Value, subject, StringComparison.Ordinal)).ToList();
+            var repeated = sampled.Select(r => KeyOf(r, keyField)).OfType<string>().GroupBy(k => k, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList();
+            if (repeated.Count > 0)
+            {
+                KeyRepeats[type] = new KeyRepeat(keyField, sampled.Count, repeated.Sum(g => g.Count()), repeated.Count);
+            }
         }
 
         /// <summary>The declared type a proposed type is read as: itself, or the type already standing on its table.</summary>

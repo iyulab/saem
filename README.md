@@ -309,7 +309,11 @@ returns the draft with the proposal and the records it cites. A type is its tabl
 proposed type on a table a declared type already stands on is read as that type, whatever the proposal
 called it. `AuthoringPass.ToReview()` writes the pass as a person reviews it — each added declaration
 with the records it was drawn from, what could not be declared and why, what Eyu left out, and the
-file that would replace the catalog.
+file that would replace the catalog. A subject's key is the caller's word, and the sample can show
+otherwise: where sampled records of a subject share a key value, the type is still drafted and the review
+says so beside it and at its head — how many of the sampled records share a key value, in counts and with no
+value its evidence does not already show. It is a note for the person deciding, drawn from the sample alone;
+`saem-materialize check` is what reads the whole table.
 
 `saem-author` (`src/Saem.Authoring.Cli`) runs that pass from a terminal, for an administrator: the
 documents are read from a Formbase instance, the declarations in force from the catalog file, and

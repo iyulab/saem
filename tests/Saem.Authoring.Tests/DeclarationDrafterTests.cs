@@ -74,6 +74,37 @@ public sealed class DeclarationDrafterTests
         Assert.Contains("\"record\": [", draft.ToJson(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A subject's key is what the caller said it is, and the sample can show otherwise: two sampled records with one key value. The
+    /// type is still drafted — whether the key is wrong or the records are is a person's to decide — and the draft says what the
+    /// sample showed, in counts: every sampled record of the subject is looked at, not only the ones the proposal cited.
+    /// </summary>
+    [Fact]
+    public void A_drafted_key_the_sample_shows_twice_is_drafted_and_said_so_in_counts()
+    {
+        var again = Row("item-1b", "items", ("item_code", " I-1 "), ("item_name", "Bolt, zinc"), ("supplier_id", "S-1"));
+        var uncited = Row("item-2b", "items", ("item_code", "I-2"), ("item_name", "Nut, brass"), ("supplier_id", "S-1"));
+        var unkeyed = Row("item-3", "items", ("item_code", null), ("item_name", "Washer"), ("supplier_id", "S-1"));
+
+        var draft = DeclarationDrafter.Draft(RigProposal(), [.. Records, again, uncited, unkeyed], Sources);
+
+        Assert.Contains(draft.Added, d => d.Name == "Item");
+        Assert.Equal(new KeyRepeat("item_code", Sampled: 5, Sharing: 4, Keys: 2), Assert.Single(draft.KeyRepeats).Value);
+        Assert.Equal("Item", Assert.Single(draft.KeyRepeats).Key);
+        Assert.Empty(DeclarationDrafter.Draft(RigProposal(), Records, Sources).KeyRepeats);
+    }
+
+    /// <summary>A type already declared is not the draft's to question: only a key the draft itself adds is looked at.</summary>
+    [Fact]
+    public void A_declared_types_key_is_not_noted_by_the_draft()
+    {
+        var again = Row("item-1b", "items", ("item_code", "I-1"), ("item_name", "Bolt, zinc"), ("supplier_id", "S-1"));
+
+        var draft = DeclarationDrafter.Draft(RigProposal(), [.. Records, again], Sources, Rig);
+
+        Assert.Empty(draft.KeyRepeats);
+    }
+
     [Fact]
     public void A_proposal_over_the_rig_records_drafts_the_rig_ontology()
     {

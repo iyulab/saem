@@ -75,6 +75,36 @@ public sealed class DeclarationAuthoringTests
         Assert.Contains("```json\n" + pass.Draft.ToJson() + "```", review.ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Where the sample holds one key value on two records of a subject, the review says so beside the type drafted with that key —
+    /// in counts, with no value the evidence does not already show — and at its head. The type stays in the draft: a note, not a refusal.
+    /// </summary>
+    [Fact]
+    public void The_review_says_beside_a_drafted_type_that_the_sample_shows_its_key_twice()
+    {
+        IReadOnlyList<RawRecord> records =
+        [
+            new("wo-1", new Dictionary<string, string?> { ["wo_no"] = "WO-1", ["item_code"] = "I-1" }, SubjectRef.Create("work_orders")),
+            new("wo-1b", new Dictionary<string, string?> { ["wo_no"] = "WO-1", ["item_code"] = "I-9" }, SubjectRef.Create("work_orders")),
+            new("wo-2", new Dictionary<string, string?> { ["wo_no"] = "WO-2", ["item_code"] = "I-1" }, SubjectRef.Create("work_orders")),
+            new("item-1", new Dictionary<string, string?> { ["item_code"] = "I-1", ["item_name"] = "Bolt" }, SubjectRef.Create("items")),
+        ];
+        var proposal = Rig(records);
+        var pass = new AuthoringPass(proposal, records, DeclarationDrafter.Draft(proposal, records, Sources, Existing));
+
+        var review = pass.ToReview().ReplaceLineEndings("\n");
+
+        Assert.Contains("1 entity types and 1 relations added · 0 not declared · 0 left out by Eyu · 4 records read · 1 drafted key repeated in the sample.", review, StringComparison.Ordinal);
+        Assert.Contains(
+            "- **WorkOrder** — on `mes.work_orders`, keyed by `wo_no`; fields `item_code`\n" +
+            "  - **The sample shows this key repeated**: 2 of the 3 records sampled from `work_orders` share a `wo_no` value with another (1 value repeated). " +
+            "A key names one record — whether the key or the records are what to correct is yours to decide before accepting.\n" +
+            "  - `wo-1` (work_orders): wo_no = WO-1, item_code = I-1",
+            review, StringComparison.Ordinal);
+        Assert.Contains(pass.Draft.Added, d => d.Name == "WorkOrder");
+        Assert.DoesNotContain("I-9", review, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_review_names_what_was_not_declared_and_entities_several_records_are_said_to_denote()
     {

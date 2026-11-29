@@ -86,6 +86,7 @@ public sealed record AuthoringPass(OntologyProposal Proposal, IReadOnlyList<RawR
     /// records it was drawn from shown as they read; what could not be declared and why; what Eyu left
     /// out of the model's answer; entities the proposal says several records denote, since that is a
     /// claim the records are one thing; and the draft itself, the file that would replace the catalog.
+    /// A type drafted with a key the sample shows on more than one record says so beside it.
     /// Nothing is decided here — the reviewer accepts the draft, trims it, or declares by hand.
     /// </summary>
     public string ToReview()
@@ -96,11 +97,14 @@ public sealed record AuthoringPass(OntologyProposal Proposal, IReadOnlyList<RawR
         var text = new StringBuilder();
 
         text.AppendLine("# Ontology draft for review").AppendLine();
+        var repeated = Draft.KeyRepeats.Count > 0
+            ? string.Create(CultureInfo.InvariantCulture, $" · {Draft.KeyRepeats.Count} drafted {(Draft.KeyRepeats.Count == 1 ? "key" : "keys")} repeated in the sample")
+            : "";
         text.AppendLine(CultureInfo.InvariantCulture,
             $"{added.OfType<EntityTypeDeclaration>().Count()} entity types and {added.OfType<RelationDeclaration>().Count()} relations added · " +
-            $"{Draft.Notes.Count} not declared · {Proposal.Rejections.Count} left out by Eyu · {Records.Count} records read.");
+            $"{Draft.Notes.Count} not declared · {Proposal.Rejections.Count} left out by Eyu · {Records.Count} records read{repeated}.");
 
-        Section(text, "Added", added, d => $"**{d.Name}** — {Describe(d)}", d => Draft.Evidence.GetValueOrDefault(d.Name, []));
+        Section(text, "Added", added, d => $"**{d.Name}** — {Describe(d)}{KeyNote(d)}", d => Draft.Evidence.GetValueOrDefault(d.Name, []));
         Section(text, "Not declared", Draft.Notes, n => $"**{n.About}** — {n.Reason}", n => n.Records);
         Section(text, "Left out by Eyu", Proposal.Rejections, r => $"**{r.Element}** {r.Id} — {r.Reason}: {r.Detail}", _ => []);
         Section(text, "Proposed as one thing by several records", merged,
@@ -135,6 +139,17 @@ public sealed record AuthoringPass(OntologyProposal Proposal, IReadOnlyList<RawR
             }
         }
     }
+
+    /// <summary>
+    /// What the sample showed against a drafted type's key, as a line of its own under the declaration: counts only, so the
+    /// review prints no value its evidence does not already show.
+    /// </summary>
+    private string KeyNote(Declaration declaration) =>
+        declaration is EntityTypeDeclaration type && Draft.KeyRepeats.TryGetValue(type.Name, out var repeat)
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{Environment.NewLine}  - **The sample shows this key repeated**: {repeat.Sharing} of the {repeat.Sampled} records sampled from `{type.Table}` share a `{repeat.KeyField}` value with another " +
+                $"({repeat.Keys} {(repeat.Keys == 1 ? "value" : "values")} repeated). A key names one record — whether the key or the records are what to correct is yours to decide before accepting.")
+            : "";
 
     private static string Describe(Declaration declaration) => declaration switch
     {
