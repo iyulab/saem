@@ -190,6 +190,62 @@ public class MorphDbSourceTests
         Assert.Equal(status, failed.Status);
     }
 
+    private static HttpResponseMessage Refusal(string code, object details) => new(HttpStatusCode.BadRequest)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(new { error = "ValidationError", message = "Validation error", code, details }), Encoding.UTF8, "application/json"),
+    };
+
+    /// <summary>
+    /// A find compares a column with a value the caller wrote. A source that refuses the comparison because the value is not one the
+    /// column can hold has not failed: it is said as that, by the column, and with nothing of the value.
+    /// </summary>
+    [Fact]
+    public async Task A_find_whose_value_the_source_cannot_read_as_the_columns_type_says_so_by_the_column()
+    {
+        var (source, _) = Source(_ => Refusal("VALIDATION_ERROR", new Dictionary<string, string[]> { ["count"] = ["'1e3' is not a value of the column's type (integer)."] }));
+        await using var session = await source.As(_ => ValueTask.FromResult("t"))(TestContext.Current.CancellationToken);
+
+        var refused = await Assert.ThrowsAsync<Saem.Query.UncomparableValueException>(
+            async () => await session.FindAsync("readings", "reading_no", "count", "1e3", [], 10, TestContext.Current.CancellationToken));
+
+        Assert.Equal("count", refused.Column);
+        Assert.DoesNotContain("1e3", refused.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Anything else the source refuses a find with is still the source refusing: another code, another column, no body to read.</summary>
+    [Theory]
+    [InlineData("another code")]
+    [InlineData("another column")]
+    [InlineData("no details")]
+    [InlineData("no body")]
+    [InlineData("forbidden")]
+    public async Task A_find_refused_for_any_other_reason_is_a_refused_read(string how)
+    {
+        var (source, _) = Source(_ => how switch
+        {
+            "another code" => Refusal("INVALID_ARGUMENT", new Dictionary<string, string[]> { ["count"] = ["x"] }),
+            "another column" => Refusal("VALIDATION_ERROR", new Dictionary<string, string[]> { ["offset"] = ["must not be negative"] }),
+            "no details" => Refusal("VALIDATION_ERROR", "none"),
+            "no body" => new HttpResponseMessage(HttpStatusCode.BadRequest),
+            _ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"code":"VALIDATION_ERROR","details":{"count":["x"]}}""", Encoding.UTF8, "application/json") },
+        });
+        await using var session = await source.As(_ => ValueTask.FromResult("t"))(TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<MorphDbSourceException>(
+            async () => await session.FindAsync("readings", "reading_no", "count", "1e3", [], 10, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A read by key takes its key from wherever the walk stands — a row, an edge — so a key the source cannot read is not the caller's value to correct.</summary>
+    [Fact]
+    public async Task A_read_by_key_the_source_cannot_read_as_the_columns_type_is_a_refused_read()
+    {
+        var (source, _) = Source(_ => Refusal("VALIDATION_ERROR", new Dictionary<string, string[]> { ["reading_no"] = ["'x' is not a value of the column's type (integer)."] }));
+        await using var session = await source.As(_ => ValueTask.FromResult("t"))(TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<MorphDbSourceException>(
+            async () => await session.ReadAsync("readings", "reading_no", "x", [], TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task A_session_is_not_opened_without_a_token()
     {

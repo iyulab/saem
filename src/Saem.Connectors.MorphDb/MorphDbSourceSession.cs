@@ -73,7 +73,7 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
         }
 
         var pageSize = Math.Min(limit, PageSize);
-        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadWhere(table, keyColumn, column, value, columns, page, pageSize), cancellationToken).ConfigureAwait(false))
+        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadWhere(table, keyColumn, column, value, columns, page, pageSize), cancellationToken, compared: column).ConfigureAwait(false))
         {
             rows.Add(row);
             if (rows.Count == limit)
@@ -137,7 +137,8 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
         string keyColumn,
         IReadOnlyList<string> columns,
         Func<int, string> pageUri,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        string? compared = null)
     {
         for (var page = 1; ; page++)
         {
@@ -148,6 +149,11 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
+                if (compared is not null && await RefusesValueOfAsync(response, compared, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new UncomparableValueException(compared);
+                }
+
                 throw new MorphDbSourceException(
                     $"The source answered {(int)response.StatusCode} reading '{table}'.", response.StatusCode);
             }
@@ -184,6 +190,37 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
             }
         }
     }
+
+    /// <summary>
+    /// Whether the service refused the request because of the value <paramref name="column"/> was compared with: a 400 whose
+    /// <c>code</c> is <c>VALIDATION_ERROR</c> and whose <c>details</c> name that column. The service's own words are not read —
+    /// they quote the value — and any other refusal (another status, another code, another column, a body that is not the
+    /// service's error) is not this one.
+    /// </summary>
+    private static async ValueTask<bool> RefusesValueOfAsync(HttpResponseMessage response, string column, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode != System.Net.HttpStatusCode.BadRequest || response.Content.Headers.ContentLength is > MaxErrorBytes)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var error = await JsonDocument.ParseAsync(
+                await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), cancellationToken: cancellationToken).ConfigureAwait(false);
+            return error.RootElement.ValueKind == JsonValueKind.Object
+                && error.RootElement.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.GetString() == "VALIDATION_ERROR"
+                && error.RootElement.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object
+                && details.TryGetProperty(column, out _);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The largest error body read to learn why a find was refused; a larger one is not the service's error.</summary>
+    private const int MaxErrorBytes = 64 * 1024;
 
     /// <summary>
     /// A filter's value as the service reads it as written. The service trims the value and takes one pair of quotes off a quoted one

@@ -50,6 +50,87 @@ public sealed class LookupInputTests
         Assert.DoesNotContain(server.Logs.Lines, l => l.Contains("failed at a source", StringComparison.Ordinal));
     }
 
+    /// <summary>A value or a key is written as a string whatever the field holds; one written as a number is told so, in the member's own name.</summary>
+    [Theory]
+    [InlineData("value")]
+    [InlineData("key")]
+    public async Task A_value_or_a_key_written_as_a_number_is_told_to_be_written_as_a_string(string member)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(OntologyJson, Alice());
+        await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
+        Dictionary<string, object?> start = member == "value"
+            ? new() { ["type"] = "WorkOrder", ["where"] = new Dictionary<string, object?> { ["field"] = "item", ["value"] = 73519 } }
+            : new() { ["type"] = "WorkOrder", ["key"] = 73519 };
+
+        var result = await alice.CallToolAsync("lookup", WithStart(start), cancellationToken: ct);
+
+        Assert.True(result.IsError);
+        var message = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains($"'{member}'", message, StringComparison.Ordinal);
+        Assert.Contains("as a string", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("73519", message + string.Join('\n', server.Logs.Lines), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A value the source cannot compare the field with — text where the column holds a number — is the caller's to correct: an error
+    /// about the arguments naming the field, not a source that failed, and with nothing of the value in the log.
+    /// </summary>
+    [Fact]
+    public async Task A_value_the_source_cannot_read_as_the_fields_kind_is_an_error_about_the_arguments()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(OntologyJson, new Uncomparable("item_code"));
+        await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var result = await alice.CallToolAsync("lookup", WithStart(new() { ["type"] = "WorkOrder", ["where"] = new Dictionary<string, object?> { ["field"] = "item", ["value"] = "CANARY-1e3" } }), cancellationToken: ct);
+
+        Assert.True(result.IsError);
+        var message = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.StartsWith("The arguments are not a lookup", message, StringComparison.Ordinal);
+        Assert.Contains("'item'", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("source failed", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(server.Logs.Lines, l => l.StartsWith("interaction ", StringComparison.Ordinal)
+            && l.Contains("\"outcome\":\"invalid\"", StringComparison.Ordinal) && l.Contains("\"errorType\":\"malformed_arguments\"", StringComparison.Ordinal)
+            && l.Contains("\"startType\":\"WorkOrder\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("CANARY", message + string.Join('\n', server.Logs.Lines), StringComparison.Ordinal);
+    }
+
+    /// <summary>The same refusal about a column the call did not compare is not the caller's value: it stays a source that failed.</summary>
+    [Fact]
+    public async Task A_refusal_about_a_column_the_call_did_not_compare_is_still_a_source_failure()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(OntologyJson, new Uncomparable("some_other_column"));
+        await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var result = await alice.CallToolAsync("lookup", WithStart(new() { ["type"] = "WorkOrder", ["where"] = new Dictionary<string, object?> { ["field"] = "item", ["value"] = "x" } }), cancellationToken: ct);
+
+        Assert.True(result.IsError);
+        Assert.Contains("A source failed", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A source whose every find is refused as comparing <paramref name="column"/> with a value it cannot hold.</summary>
+    private sealed class Uncomparable(string column) : ISourceLogins
+    {
+        public Saem.Query.ISourceSessions SessionsFor(Person person, PresentedToken token, string lookupId) => new Saem.Query.PersonSessions(
+            new Dictionary<string, Saem.Query.SourceOpener> { ["mes"] = _ => ValueTask.FromResult<Saem.Query.ISourceSession>(new Session(column)) });
+
+        private sealed class Session(string column) : Saem.Query.ISourceSession
+        {
+            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+                ValueTask.FromResult<IReadOnlyList<Saem.Query.SourceRow>>([]);
+
+            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> FindAsync(string table, string keyColumn, string column1, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+                throw new Saem.Query.UncomparableValueException(column);
+
+            public IAsyncEnumerable<Saem.Query.SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+                AsyncEnumerable.Empty<Saem.Query.SourceRow>();
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     private static Dictionary<string, object?> Call(string[] read, string key = "WO-3") => new()
     {
         ["start"] = new Dictionary<string, object?> { ["type"] = "WorkOrder", ["key"] = key },

@@ -116,6 +116,13 @@ internal sealed partial class LookupTool
             return Error(message);
         }
 
+        // A key or a value is a string whatever the field holds; one written as a JSON number is told so by the member's name, where the
+        // reader would only say that the value could not be converted.
+        if (NotAString(request.Arguments) is { } member)
+        {
+            return Invalid($"The arguments are not a lookup: '{member}' is written as a string, in quotes, whatever kind of value the field holds — \"1000\", not 1000.");
+        }
+
         LookupCall? call;
         try
         {
@@ -198,6 +205,15 @@ internal sealed partial class LookupTool
             // saem's own limit, not an answer about the sources: no count, and the caller can narrow the lookup.
             Record("invalid", errorType: "too_broad");
             return Error(e.Message);
+        }
+        catch (UncomparableValueException e) when (call.Start.Where is { } asked
+            && ontology.EntityTypes.TryGetValue(call.Start.Type, out var compared) && compared.Fields.TryGetValue(asked.Field, out var column) && column == e.Column)
+        {
+            // The value the caller wrote is not one the field's column holds: theirs to correct, and no source failed. The field is named —
+            // the ontology declares it — and nothing of the value is said or logged.
+            Record("invalid", errorType: "malformed_arguments");
+            return Error($"The arguments are not a lookup: the 'value' given for '{asked.Field}' of '{call.Start.Type}' is not a value that field holds — "
+                + "its source reads the field as another kind of value (a number, a date) and could not read this one as that. Nothing was read.");
         }
         catch (AmbiguousKeyException e)
         {
@@ -383,6 +399,26 @@ internal sealed partial class LookupTool
     }
 
     private static bool Unnamed(string? name) => string.IsNullOrWhiteSpace(name);
+
+    /// <summary>The member of a start — its <c>key</c>, or its <c>where</c>'s <c>value</c> — that was written as something other than a string; null when neither was.</summary>
+    private static string? NotAString(IDictionary<string, JsonElement>? arguments)
+    {
+        static bool Other(JsonElement value) => value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null or JsonValueKind.Undefined);
+
+        if (arguments is null || !arguments.TryGetValue("start", out var start) || start.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (start.TryGetProperty("key", out var key) && Other(key))
+        {
+            return "key";
+        }
+
+        return start.TryGetProperty("where", out var where) && where.ValueKind == JsonValueKind.Object && where.TryGetProperty("value", out var value) && Other(value)
+            ? "value"
+            : null;
+    }
 
     /// <summary>The longest name, key or value a lookup names — well past any key a source holds.</summary>
     private const int MaxTextLength = 1_000;

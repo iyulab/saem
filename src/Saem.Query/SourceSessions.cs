@@ -37,6 +37,10 @@ public interface ISourceSession : IAsyncDisposable
     /// in key order — at most <paramref name="limit"/>. The source's rules decide which rows the person sees,
     /// exactly as for <see cref="ReadAsync"/>. How an entity is found by a field it is not keyed by.
     /// </summary>
+    /// <exception cref="UncomparableValueException">
+    /// The source can tell that it refused the read because <paramref name="value"/> is not a value <paramref name="column"/> holds.
+    /// A source that cannot tell fails the read as it fails any other.
+    /// </exception>
     ValueTask<IReadOnlyList<SourceRow>> FindAsync(
         string table,
         string keyColumn,
@@ -120,3 +124,30 @@ public sealed class NoProjectionStates : IProjectionStates
 /// <param name="Key">The row's key, as text.</param>
 /// <param name="Values">The asked columns, by column name; <see cref="JsonValueKind.Null"/> for an empty one.</param>
 public sealed record SourceRow(string Key, IReadOnlyDictionary<string, JsonElement> Values);
+
+/// <summary>
+/// A source refused to compare a column with the value a find gave it: the value is not one the column's type holds —
+/// text where the column holds a number, say. The source did not fail and no row was looked at; the value is what to
+/// correct. It carries the column and nothing of the value.
+/// </summary>
+public sealed class UncomparableValueException : Exception
+{
+    public UncomparableValueException()
+    {
+    }
+
+    public UncomparableValueException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>Creates the exception for a find that compared <paramref name="column"/>.</summary>
+    public UncomparableValueException(string column)
+        : base($"The source cannot compare '{column}' with the value given: it is not a value of the column's type.")
+    {
+        Column = column;
+    }
+
+    /// <summary>The column the find compared.</summary>
+    public string? Column { get; }
+}
