@@ -46,8 +46,35 @@ public class LookupAnswerTests
     public void An_answer_with_no_claims_cannot_be_built()
     {
         var thrown = Assert.Throws<ArgumentException>(() => new Answered([]));
+        var withNothingUnread = Assert.Throws<ArgumentException>(() => new Answered([], []));
 
         Assert.Equal("claims", thrown.ParamName);
+        Assert.Equal("claims", withNothingUnread.ParamName);
+    }
+
+    /// <summary>An entity that was found, with a field read and not stated, is an answer even when no field is stated: it is not a refusal.</summary>
+    [Fact]
+    public void An_answer_with_no_claim_and_a_field_it_does_not_state_can_be_built()
+    {
+        var unread = new UnreadField(Supplier, "name", UnreadReason.SkippedAtProjection, [Erp]);
+
+        var answer = new Answered([], [unread]);
+
+        Assert.Empty(answer.Claims);
+        Assert.Equal([unread], answer.Unread);
+        Assert.Null(new Answered([new Claim(Supplier, "name", Value("\"Acme\""), [Erp], [[]])]).Unread);
+        Assert.Null(new Answered([new Claim(Supplier, "name", Value("\"Acme\""), [Erp], [[]])], []).Unread);
+    }
+
+    [Fact]
+    public void A_field_not_stated_names_where_to_read_it_and_is_said_once()
+    {
+        var unsourced = Assert.Throws<ArgumentException>(() => new UnreadField(Supplier, "name", UnreadReason.SkippedAtProjection, []));
+        var unread = new UnreadField(Supplier, "name", UnreadReason.SkippedAtProjection, [Erp]);
+        var twice = Assert.Throws<ArgumentException>(() => new Answered([], [unread, new UnreadField(Supplier, "name", UnreadReason.SkippedAtProjection, [Erp])]));
+
+        Assert.Equal("sources", unsourced.ParamName);
+        Assert.Equal("unread", twice.ParamName);
     }
 
     [Fact]

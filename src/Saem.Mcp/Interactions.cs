@@ -34,7 +34,8 @@ public sealed class AuditOptions
 /// ended, and which records it reached — named by keyed digest. It carries no value, no record key and no
 /// label: what a record holds is the source's to show, under the source's rules, and its own audit is the
 /// record of it (saem D-83). An operator reading this log learns who looked where and what stopped them,
-/// not what they saw.
+/// not what they saw. <c>UnreadFields</c> counts the fields an answer read and did not state (a value its projection
+/// left out of the table): no value was given for them, so they are not among what the answer stated.
 /// </summary>
 internal sealed record Interaction(
     string Id,
@@ -52,7 +53,8 @@ internal sealed record Interaction(
     string? KeyId,
     int SuspectClaims = 0,
     Delegation? Delegation = null,
-    string? TraceId = null);
+    string? TraceId = null,
+    int UnreadFields = 0);
 
 /// <summary>A record the call reached: its system and type, its key as a keyed digest, and what came of it.</summary>
 /// <param name="Status">What the walk's read of it came to (<see cref="Saem.Query.ReadStatus"/>): <c>read</c> — the source returned it to saem as the person;
@@ -164,6 +166,11 @@ internal sealed partial class InteractionLog
         {
             span.SetTag("saem.injection_suspect_claims", interaction.SuspectClaims);
         }
+        if (interaction.UnreadFields > 0)
+        {
+            span.SetTag("saem.unread_fields", interaction.UnreadFields);
+        }
+
         if (interaction.Refusal is { } refusal)
         {
             span.SetTag("saem.refusal.reason", refusal.Reason);

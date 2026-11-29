@@ -23,6 +23,10 @@ item, read the item's name field. One lookup answers it; do not walk step by ste
 - `kind: answered` - facts, each a claim (`entity`, `field`, `value`) with `sources` (the record each value was read from) and the
   `path` of relations followed. **Cite sources for every value you state, and cite the sources of the hops too** (`path[].source`):
   the record that named the next entity is part of why the answer is what it is.
+- `unread` on an answer - fields saem read and does not state, each with a `reason` and `sources`. A field listed there is **not
+  empty**: with `skippedAtProjection`, the form document the source names holds a value its projection could not put in the table.
+  Say the value is in that document and was not read here; do not report the field as blank. An answer may have no claim at all and
+  only `unread` fields - the entity was still found.
 - `kind: refused` - the walk found nothing visible to this person, and says where. **A refusal never means the thing does not
   exist**: it may be missing or merely not visible to this person, and saem cannot tell which. Report exactly that; never
   convert a refusal into "there is no such record", and never fill the gap from memory. When the records were filed only a
@@ -30,6 +34,10 @@ item, read the item's name field. One lookup answers it; do not walk step by ste
   source's own status, check it before reporting the refusal, and say so when you cannot.
 - An error that says a type, relation or field is not declared means the ontology does not cover the question. Say it is outside
   what saem knows; do not rephrase until something matches by accident.
+- An error that says the source returned more than one row for one key means the declared key is not unique in the data. It is
+  not an outage and not a refusal: report it as that mismatch, for whoever keeps the declarations or the data to correct.
+- A `key` or a `where` `value` is always written as a string. An error that says the value is not one the field holds means the
+  value is yours to correct (text where the field is a number, say), not that a source failed.
 - Ask something the declared data cannot answer (a price nobody filed, a supplier nobody linked) and the honest answer is "this
   cannot be answered from what I can look up", not a guess.
 

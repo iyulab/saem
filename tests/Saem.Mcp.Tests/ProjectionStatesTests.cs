@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.Options;
 using Saem.Contracts;
+using Saem.Query;
 using Xunit;
 
 namespace Saem.Mcp.Tests;
@@ -63,7 +64,7 @@ public sealed class ProjectionStatesTests
 
         var said = await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken);
 
-        Assert.Equal(expected, said);
+        Assert.Equal(expected, said.Behind);
         var request = formbase.Requests[0];
         Assert.Equal("http://forms.test/formtypes/inspection/projection", request.RequestUri!.ToString());
         Assert.Equal("Bearer forms-key-0123456789abcdef0123456789", request.Headers.Authorization!.ToString());
@@ -79,7 +80,7 @@ public sealed class ProjectionStatesTests
 
         var said = await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken);
 
-        Assert.Equal(SourceProjection.Incomplete, said);
+        Assert.Equal(SourceProjection.Incomplete, said.Behind);
         var skips = formbase.Requests[1];
         Assert.Equal("http://forms.test/formtypes/inspection/projection/skips", skips.RequestUri!.ToString());
         Assert.Equal("Bearer forms-key-0123456789abcdef0123456789", skips.Headers.Authorization!.ToString());
@@ -94,7 +95,7 @@ public sealed class ProjectionStatesTests
     {
         using var formbase = new Formbase(Projecting(state, skipped: 5));
 
-        Assert.Equal(expected, await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken));
+        Assert.Equal(expected, (await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken)).Behind);
         Assert.Single(formbase.Requests);
     }
 
@@ -105,7 +106,87 @@ public sealed class ProjectionStatesTests
             ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
             : State("projected"));
 
-        Assert.Null(await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken));
+        Assert.Null((await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken)).Behind);
+    }
+
+    private const string Document = "7a1d4b90-3e2f-4c88-b5d1-6f0e2a9c1b37";
+
+    /// <summary>The skips of a projection that mapped every document and left one value out of its column.</summary>
+    private static HttpResponseMessage OneFieldSkipped() => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            $$"""{"skipped":[],"count":0,"skippedFields":[{"documentId":"{{Document}}","field":"received_at","reason":"field 'received_at' is not convertible to Timestamp","recordKey":null}],"fieldCount":1}""",
+            Encoding.UTF8, "application/json"),
+    };
+
+    private static Func<HttpRequestMessage, HttpResponseMessage> ProjectingWithAFieldSkipped(string state) =>
+        request => request.RequestUri!.AbsolutePath.EndsWith("/projection/skips", StringComparison.Ordinal) ? OneFieldSkipped() : State(state);
+
+    /// <summary>
+    /// A current projection that put every document in a row and left a value out of its column is incomplete too — the row is there
+    /// and the column is empty — and says which document and column, compared as the id the document's is however it is written.
+    /// </summary>
+    [Fact]
+    public async Task A_current_projection_that_left_a_value_out_of_its_column_is_incomplete_and_says_which()
+    {
+        using var formbase = new Formbase(ProjectingWithAFieldSkipped("projected"));
+
+        var said = await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken);
+        var skipped = await said.SkippedFieldsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(SourceProjection.Incomplete, said.Behind);
+        Assert.True(skipped.Holds(Document.ToUpperInvariant(), "received_at"));
+        Assert.False(skipped.Holds(Document, "finding"));
+        Assert.False(skipped.Holds("0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55", "received_at"));
+        Assert.Equal(2, formbase.Requests.Count);
+    }
+
+    /// <summary>
+    /// A projection behind its documents still holds the rows its last run left, skipped values included. Its skips are asked for
+    /// only when a lookup asks — one that read an empty column — and then once.
+    /// </summary>
+    [Theory]
+    [InlineData("stale", SourceProjection.Stale)]
+    [InlineData("unverified", SourceProjection.Unverified)]
+    public async Task A_projection_behind_its_documents_is_asked_for_its_skipped_values_only_when_a_lookup_asks_and_then_once(string state, SourceProjection expected)
+    {
+        using var formbase = new Formbase(ProjectingWithAFieldSkipped(state));
+
+        var said = await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken);
+        Assert.Single(formbase.Requests);
+        var skipped = await said.SkippedFieldsAsync(TestContext.Current.CancellationToken);
+        await said.SkippedFieldsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, said.Behind);
+        Assert.True(skipped.Holds(Document, "received_at"));
+        Assert.Equal(2, formbase.Requests.Count);
+    }
+
+    [Fact]
+    public async Task A_formbase_that_cannot_list_the_skipped_values_of_a_projection_behind_its_documents_leaves_them_unsaid_and_the_state_said()
+    {
+        using var formbase = new Formbase(request => request.RequestUri!.AbsolutePath.EndsWith("/projection/skips", StringComparison.Ordinal)
+            ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            : State("stale"));
+
+        var said = await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken);
+
+        Assert.Equal(SourceProjection.Stale, said.Behind);
+        Assert.Equal(0, (await said.SkippedFieldsAsync(TestContext.Current.CancellationToken)).Count);
+    }
+
+    /// <summary>A Formbase that lists skipped documents and no skipped values says what it can: the count stands, and no value is taken for skipped.</summary>
+    [Fact]
+    public async Task A_formbase_that_lists_no_skipped_values_is_read_for_its_skipped_documents()
+    {
+        using var formbase = new Formbase(request => request.RequestUri!.AbsolutePath.EndsWith("/projection/skips", StringComparison.Ordinal)
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"skipped":[],"count":1}""", Encoding.UTF8, "application/json") }
+            : State("projected"));
+
+        var said = await States(formbase).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken);
+
+        Assert.Equal(SourceProjection.Incomplete, said.Behind);
+        Assert.Equal(0, (await said.SkippedFieldsAsync(TestContext.Current.CancellationToken)).Count);
     }
 
     [Theory]
@@ -115,7 +196,7 @@ public sealed class ProjectionStatesTests
     {
         using var formbase = new Formbase(_ => State("stale"));
 
-        Assert.Null(await States(formbase).StateOfAsync(system, table, TestContext.Current.CancellationToken));
+        Assert.Same(TableProjection.None, await States(formbase).StateOfAsync(system, table, TestContext.Current.CancellationToken));
         Assert.Empty(formbase.Requests);
     }
 
@@ -125,8 +206,8 @@ public sealed class ProjectionStatesTests
         using var failing = new Formbase(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         using var garbled = new Formbase(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("not json") });
 
-        Assert.Null(await States(failing).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken));
-        Assert.Null(await States(garbled).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken));
+        Assert.Null((await States(failing).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken)).Behind);
+        Assert.Null((await States(garbled).StateOfAsync("forms", "fb_inspection", TestContext.Current.CancellationToken)).Behind);
     }
 
     [Fact]

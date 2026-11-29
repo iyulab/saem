@@ -219,12 +219,41 @@ public class LookupAnswerJsonTests
         var defs = schema.GetProperty("$defs");
 
         Assert.Equal(["answered", "refused", "candidates"], schema.GetProperty("oneOf").EnumerateArray().Select(c => c.GetProperty("properties").GetProperty("kind").GetProperty("const").GetString()));
-        Assert.Equal(1, schema.GetProperty("oneOf")[0].GetProperty("properties").GetProperty("claims").GetProperty("minItems").GetInt32());
+        // An answer states a claim, or says of a field why it does not: one of the two, as the constructor holds.
+        var answered = schema.GetProperty("oneOf")[0];
+        Assert.Equal(1, answered.GetProperty("anyOf")[0].GetProperty("properties").GetProperty("claims").GetProperty("minItems").GetInt32());
+        Assert.Equal(["unread"], answered.GetProperty("anyOf")[1].GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(1, answered.GetProperty("properties").GetProperty("unread").GetProperty("minItems").GetInt32());
+        Assert.Equal(1, defs.GetProperty("unreadField").GetProperty("properties").GetProperty("sources").GetProperty("minItems").GetInt32());
+        Assert.Equal(
+            Enum.GetValues<UnreadReason>().Select(r => JsonSerializer.Serialize(r, ContractJson.Default.UnreadReason).Trim('"')),
+            defs.GetProperty("unreadField").GetProperty("properties").GetProperty("reason").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal(1, defs.GetProperty("claim").GetProperty("properties").GetProperty("sources").GetProperty("minItems").GetInt32());
         Assert.Equal(2, schema.GetProperty("oneOf")[2].GetProperty("properties").GetProperty("entities").GetProperty("minItems").GetInt32());
         Assert.Equal(
             Enum.GetValues<RefusalReason>().Select(r => JsonSerializer.Serialize(r, ContractJson.Default.RefusalReason).Trim('"')),
             defs.GetProperty("refusal").GetProperty("properties").GetProperty("reason").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    /// <summary>A field read and not stated travels beside the claims — or without any — by its reason's name, and is left out when every field is stated.</summary>
+    [Fact]
+    public void A_field_not_stated_travels_with_its_reason_by_name_and_reads_back()
+    {
+        var unread = new UnreadField(Supplier, "rating", UnreadReason.SkippedAtProjection, [Erp]);
+        var claim = new Claim(Supplier, "name", Value("\"Acme\""), [Erp], [[]]);
+
+        var json = Write(new Answered([], [unread]));
+        var read = Assert.IsType<Answered>(Read(json));
+        var beside = Assert.IsType<Answered>(Read(Write(new Answered([claim], [unread]))));
+
+        Assert.Equal("""{"kind":"answered","claims":[],"unread":[{"entity":{"type":"Supplier","key":"S-7"},"field":"rating","reason":"skippedAtProjection","sources":[{"system":"erp","table":"suppliers","record":"S-7"}]}]}""", json);
+        Assert.Empty(read.Claims);
+        var back = Assert.Single(read.Unread!);
+        Assert.Equal((Supplier, "rating", UnreadReason.SkippedAtProjection), (back.Entity, back.Field, back.Reason));
+        Assert.Equal([Erp], back.Sources);
+        Assert.Single(beside.Claims);
+        Assert.Single(beside.Unread!);
+        Assert.DoesNotContain("unread", Write(new Answered([claim])), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -275,6 +304,8 @@ public class LookupAnswerJsonTests
 
     [Theory]
     [InlineData("""{"kind":"answered","claims":[]}""", "claims")]
+    [InlineData("""{"kind":"answered","claims":[],"unread":[]}""", "claims")]
+    [InlineData("""{"kind":"answered","claims":[],"unread":[{"entity":{"type":"Supplier","key":"S-7"},"field":"name","reason":"skippedAtProjection","sources":[]}]}""", "sources")]
     [InlineData("""{"kind":"answered","claims":[{"entity":{"type":"Supplier","key":"S-7"},"field":"name","value":"Acme","sources":[],"paths":[[]]}]}""", "sources")]
     public void A_payload_the_shape_forbids_is_refused_while_it_is_read(string json, string rule)
     {

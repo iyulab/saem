@@ -179,11 +179,11 @@ internal sealed partial class LookupTool
             }),
         ];
 
-        void Record(string outcome, InteractionRefusal? refusal = null, string? errorType = null, int suspect = 0) =>
+        void Record(string outcome, InteractionRefusal? refusal = null, string? errorType = null, int suspect = 0, int unread = 0) =>
             _interactions.Write(new Interaction(
                 lookupId, at, Stopwatch.GetElapsedTime(started).TotalMilliseconds, person.Subject, person.Actor,
                 Declared(call.Start.Type, declaredTypes), [.. call.Path.Select(p => Declared(p, declaredSteps))], [.. call.Read.Select(f => Declared(f, declaredFields))],
-                outcome, Accessed(), refusal, errorType, _interactions.KeyId, suspect, person.Delegation, traceId), span);
+                outcome, Accessed(), refusal, errorType, _interactions.KeyId, suspect, person.Delegation, traceId, unread), span);
 
         LookupAnswer answer;
         // The deadline bounds the whole lookup — token exchanges, source reads, partition reads (saem D-84).
@@ -259,7 +259,8 @@ internal sealed partial class LookupTool
         }
         else
         {
-            Record(answer is Candidates ? "candidates" : "answered", suspect: suspect?.Count ?? 0);
+            // A field read and not stated gave no value: counted apart from what the answer stated.
+            Record(answer is Candidates ? "candidates" : "answered", suspect: suspect?.Count ?? 0, unread: (answer as Answered)?.Unread?.Count ?? 0);
         }
 
         // The answer is this person's view: said in it, so it is not taken for anyone else's once passed on.
@@ -290,6 +291,8 @@ internal sealed partial class LookupTool
             .Append("start at one entity, follow declared relations in order, and read declared fields of the entity the walk ends at. ")
             .Append("Each source decides what the person may see. The answer is either facts, each with the source record it was read from and the relations followed, ")
             .Append("or a refusal saying where the walk found nothing visible to this person — which never means the thing does not exist. ")
+            .Append("A field the answer lists under 'unread' is not stated and is not empty: with the reason skippedAtProjection, the form document its source names ")
+            .Append("holds a value the projection could not put in the table — read the document. ")
             .Append("A start named by a field's value that several visible entities hold answers with those candidates instead; start again from one by its key.");
         if (ontology.EntityTypes.Count == 0)
         {

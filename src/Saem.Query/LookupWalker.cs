@@ -9,7 +9,9 @@ namespace Saem.Query;
 /// relation by the value of its field to the next entity — possibly in another system — and reads
 /// the asked fields of the entity the walk ends at. Every read goes through a session opened as the
 /// person the lookup is for. The answer is built from what the reads returned and nothing else;
-/// where a read returns nothing, the lookup is refused at that hop.
+/// where a read returns nothing, the lookup is refused at that hop. A field whose column is empty because
+/// a projection could not put the document's value there is not stated as empty: the answer says it was
+/// read and is not stated (<see cref="Answered.Unread"/>).
 /// <para>
 /// A step that walks a relation backwards — anywhere in the path — asks the person's materialized partitions which entities
 /// lead to the one reached, then reads each of those as the person — keeping only the ones the source
@@ -41,8 +43,8 @@ public sealed class LookupWalker
     /// <param name="time">The clock a source record's read time is taken from; omitted, the system's.</param>
     /// <param name="maxCandidatesPerStep">The most candidates one step may read; omitted, <see cref="DefaultMaxCandidatesPerStep"/>.</param>
     /// <param name="projections">
-    /// Which tables are projections of documents kept elsewhere and how far behind each is — said on the
-    /// sources read from them, and on a refusal at them; omitted, no table is.
+    /// Which tables are projections of documents kept elsewhere, how far behind each is — said on the
+    /// sources read from them, and on a refusal at them — and which values each could not put in its columns; omitted, no table is.
     /// </param>
     public LookupWalker(IOntologyCatalog catalog, TimeProvider? time = null, int maxCandidatesPerStep = DefaultMaxCandidatesPerStep, IProjectionStates? projections = null)
     {
@@ -97,7 +99,7 @@ public sealed class LookupWalker
     {
 
         var open = new Dictionary<string, ISourceSession>(StringComparer.Ordinal);
-        var states = new Dictionary<(string, string), SourceProjection?>();
+        var states = new Dictionary<(string, string), TableProjection>();
         try
         {
             var at = plan.Start;
@@ -176,7 +178,7 @@ public sealed class LookupWalker
     /// </summary>
     private async Task<LookupAnswer> StepsAsync(
         Dictionary<string, ISourceSession> open,
-        Dictionary<(string, string), SourceProjection?> states,
+        Dictionary<(string, string), TableProjection> states,
         ISourceSessions sessions,
         IMaterializedRelations relations,
         ReadTrace? trace,
@@ -238,8 +240,21 @@ public sealed class LookupWalker
 
             if (step is null)
             {
-                var projection = await StateAsync(states, at, cancellationToken).ConfigureAwait(false);
-                return With(new Answered(OneClaimPerFact(survivors.SelectMany(s => Answer(at, s.Row, _time.GetUtcNow(), projection, plan.Read, s.Branch.Hops).Claims))));
+                var projection = await ProjectionAsync(states, at, cancellationToken).ConfigureAwait(false);
+
+                // What the projection left out of its columns is asked for only when a row could be one of those: an asked field that
+                // is empty, on a type whose rows cite the document they were projected from.
+                var skipped = at.Record is not null && survivors.Any(s => plan.Read.Any(field => IsEmpty(s.Row.Values[at.Fields[field]])))
+                    ? await projection.SkippedFieldsAsync(cancellationToken).ConfigureAwait(false)
+                    : SkippedFields.None;
+                var claims = new List<Claim>();
+                var unread = new List<UnreadField>();
+                foreach (var (branch, row) in survivors)
+                {
+                    Answer(at, row, _time.GetUtcNow(), projection.Behind, skipped, plan.Read, branch.Hops, claims, unread);
+                }
+
+                return With(new Answered(OneClaimPerFact(claims), OneEntryPerField(unread)));
             }
 
             var to = ontology.EntityTypes[step.Reaches];
@@ -285,7 +300,7 @@ public sealed class LookupWalker
     /// </summary>
     private async Task<(IReadOnlyList<Branch>? Branches, bool LedNowhere)> ThroughPartitionsAsync(
         Dictionary<string, ISourceSession> open,
-        Dictionary<(string, string), SourceProjection?> states,
+        Dictionary<(string, string), TableProjection> states,
         ISourceSessions sessions,
         IMaterializedRelations relations,
         ReadTrace? trace,
@@ -463,10 +478,8 @@ public sealed class LookupWalker
         }
     }
 
-    /// <param name="readAt">When the row came back from its source — taken as each read returns, so a walk that
-    /// crosses systems says when each one was read.</param>
-    /// <summary>How far <paramref name="type"/>'s table is behind its documents — asked once per table per lookup.</summary>
-    private async ValueTask<SourceProjection?> StateAsync(Dictionary<(string, string), SourceProjection?> states, EntityTypeDeclaration type, CancellationToken cancellationToken)
+    /// <summary>What is known of <paramref name="type"/>'s table as a projection — asked once per table per lookup.</summary>
+    private async ValueTask<TableProjection> ProjectionAsync(Dictionary<(string, string), TableProjection> states, EntityTypeDeclaration type, CancellationToken cancellationToken)
     {
         if (!states.TryGetValue((type.System, type.Table), out var state))
         {
@@ -477,14 +490,62 @@ public sealed class LookupWalker
         return state;
     }
 
-    private static Answered Answer(EntityTypeDeclaration type, SourceRow row, DateTimeOffset readAt, SourceProjection? projection, IReadOnlyList<string> read, IReadOnlyList<Hop> hops)
+    /// <summary>How far <paramref name="type"/>'s table is behind its documents.</summary>
+    private async ValueTask<SourceProjection?> StateAsync(Dictionary<(string, string), TableProjection> states, EntityTypeDeclaration type, CancellationToken cancellationToken) =>
+        (await ProjectionAsync(states, type, cancellationToken).ConfigureAwait(false)).Behind;
+
+    /// <summary>
+    /// What one row says of the asked fields: a claim for each — except a field whose column is empty because the projection could
+    /// not put the document's value there (the row cites that document, and the projection lists the column as left out for it),
+    /// which is no fact about the field and is said as read and not stated.
+    /// </summary>
+    /// <param name="readAt">When the row came back from its source — taken as each read returns, so a walk that
+    /// crosses systems says when each one was read.</param>
+    private static void Answer(
+        EntityTypeDeclaration type, SourceRow row, DateTimeOffset readAt, SourceProjection? projection, SkippedFields skipped,
+        IReadOnlyList<string> read, IReadOnlyList<Hop> hops, List<Claim> claims, List<UnreadField> unread)
     {
         var entity = new EntityKey(type.Name, row.Key);
         var source = new SourceRecord(type.System, type.Table, RecordOf(type, row)) { ReadAt = readAt, Projection = projection };
-        return new Answered([.. read.Select(field => new Claim(entity, field, row.Values[type.Fields[field]], [source], [[.. hops]])
+        foreach (var field in read)
         {
-            FieldKind = type.Kinds?.TryGetValue(field, out var kind) == true ? kind : null,
-        })]);
+            var column = type.Fields[field];
+            var value = row.Values[column];
+            if (IsEmpty(value) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => Text(row.Values[c]) is { } document && skipped.Holds(document, column)))
+            {
+                unread.Add(new UnreadField(entity, field, UnreadReason.SkippedAtProjection, [source]));
+                continue;
+            }
+
+            claims.Add(new Claim(entity, field, value, [source], [[.. hops]])
+            {
+                FieldKind = type.Kinds?.TryGetValue(field, out var kind) == true ? kind : null,
+            });
+        }
+    }
+
+    private static bool IsEmpty(JsonElement value) => value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
+
+    /// <summary>A field not stated of an entity reached by several ways is said once, with each record it is to be read from.</summary>
+    private static List<UnreadField> OneEntryPerField(List<UnreadField> unread)
+    {
+        var merged = new List<UnreadField>();
+        var at = new Dictionary<(EntityKey, string), int>();
+        foreach (var field in unread)
+        {
+            if (!at.TryGetValue((field.Entity, field.Field), out var index))
+            {
+                at.Add((field.Entity, field.Field), merged.Count);
+                merged.Add(field);
+                continue;
+            }
+
+            var first = merged[index];
+            merged[index] = new UnreadField(first.Entity, first.Field, first.Reason,
+                [.. first.Sources, .. field.Sources.Where(s => !first.Sources.Any(f => (f.System, f.Table, f.Record) == (s.System, s.Table, s.Record)))]);
+        }
+
+        return merged;
     }
 
     /// <summary>

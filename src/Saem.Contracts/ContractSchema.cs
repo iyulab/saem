@@ -5,7 +5,7 @@ namespace Saem.Contracts;
 /// <summary>
 /// The answer contract as a JSON Schema (draft 2020-12): what <see cref="ContractJson"/> writes for a
 /// <see cref="LookupAnswer"/>. The rules the constructors hold — a claim names at least one source, an
-/// answer states at least one claim, candidates are two or more — are held here too, so a consumer that
+/// answer states at least one claim or one field it does not state, candidates are two or more — are held here too, so a consumer that
 /// validates against the schema refuses what the contract cannot build. saem declares it as its tool's
 /// output schema.
 /// </summary>
@@ -30,9 +30,19 @@ public static class ContractSchema
             {
               "properties": {
                 "kind": { "const": "answered" },
-                "claims": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/claim" } }
+                "claims": { "type": "array", "items": { "$ref": "#/$defs/claim" } },
+                "unread": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "$ref": "#/$defs/unreadField" },
+                  "description": "Fields read on an entity the lookup found that are not stated, each with why. A field here has no claim."
+                }
               },
-              "required": ["kind", "claims"]
+              "required": ["kind", "claims"],
+              "anyOf": [
+                { "properties": { "claims": { "minItems": 1 } } },
+                { "required": ["unread"] }
+              ]
             },
             {
               "properties": {
@@ -94,6 +104,19 @@ public static class ContractSchema
                 "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/sourceRecord" } },
                 "paths": { "type": "array", "minItems": 1, "items": { "type": "array", "items": { "$ref": "#/$defs/hop" } } },
                 "fieldKind": { "enum": ["text", "freeText", "number", "date", "key"] }
+              }
+            },
+            "unreadField": {
+              "type": "object",
+              "required": ["entity", "field", "reason", "sources"],
+              "properties": {
+                "entity": { "$ref": "#/$defs/entityKey" },
+                "field": { "type": "string" },
+                "reason": {
+                  "enum": ["skippedAtProjection"],
+                  "description": "skippedAtProjection: the form document this record cites holds a value the projection could not put in the table; read the document."
+                },
+                "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/sourceRecord" } }
               }
             },
             "refusal": {

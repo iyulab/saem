@@ -160,16 +160,21 @@ public sealed record Viewer(string Subject, string? ActedBy)
     public string? ActedBy { get; init; } = ActedBy;
 }
 
-/// <summary>A lookup that found something: at least one fact.</summary>
+/// <summary>
+/// A lookup that found its entity: at least one fact, or at least one field it read and does not state
+/// (<see cref="Unread"/>) — the entity was there, and visible to the person, either way.
+/// </summary>
 public sealed record Answered : LookupAnswer
 {
-    /// <param name="claims">The facts found; at least one — an answer with nothing in it is a refusal.</param>
-    public Answered(IReadOnlyList<Claim> claims)
+    /// <param name="claims">The facts found; none only when <paramref name="unread"/> says of at least one field why it is not stated.</param>
+    /// <param name="unread">The fields read and not stated, each with why; omitted or empty when every field read is stated.</param>
+    [JsonConstructor]
+    public Answered(IReadOnlyList<Claim> claims, IReadOnlyList<UnreadField>? unread = null)
     {
         ArgumentNullException.ThrowIfNull(claims);
-        if (claims.Count == 0)
+        if (claims.Count == 0 && unread is not { Count: > 0 })
         {
-            throw new ArgumentException("An answer carries at least one claim; a lookup that found nothing is refused.", nameof(claims));
+            throw new ArgumentException("An answer carries at least one claim, or one field it read and does not state; a lookup that found nothing is refused.", nameof(claims));
         }
 
         var seen = new HashSet<(EntityKey, string, string)>();
@@ -181,11 +186,80 @@ public sealed record Answered : LookupAnswer
             }
         }
 
+        var unstated = new HashSet<(EntityKey, string)>();
+        foreach (var field in unread ?? [])
+        {
+            ArgumentNullException.ThrowIfNull(field, nameof(unread));
+            if (!unstated.Add((field.Entity, field.Field)))
+            {
+                throw new ArgumentException("A field that is not stated is said so once: two entries for the same field of the same entity are one entry with both sources.", nameof(unread));
+            }
+        }
+
         Claims = claims;
+        Unread = unread is { Count: > 0 } ? unread : null;
     }
 
-    /// <summary>The facts found.</summary>
+    /// <summary>The facts found; empty when every field read is among <see cref="Unread"/>.</summary>
     public IReadOnlyList<Claim> Claims { get; }
+
+    /// <summary>
+    /// The fields the lookup read on an entity it found and does not state, each with why — null when every field read is
+    /// stated. A field here has no claim: what the table holds for it is not the value, so no value is given.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<UnreadField>? Unread { get; }
+}
+
+/// <summary>
+/// A field of an entity the lookup found that it does not state, and why. Not a fact and not a refusal: the entity is
+/// there and visible to the person, and the record named is where the value can be read.
+/// </summary>
+public sealed record UnreadField
+{
+    /// <param name="entity">The entity the field is of.</param>
+    /// <param name="field">The field read.</param>
+    /// <param name="reason">Why no value is stated.</param>
+    /// <param name="sources">The records a claim for the field would have cited — where the value is to be read; at least one.</param>
+    public UnreadField(EntityKey entity, string field, UnreadReason reason, IReadOnlyList<SourceRecord> sources)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrEmpty(field);
+        ArgumentNullException.ThrowIfNull(sources);
+        if (sources.Count == 0)
+        {
+            throw new ArgumentException("A field that is not stated names at least one source record: where its value is to be read.", nameof(sources));
+        }
+
+        Entity = entity;
+        Field = field;
+        Reason = reason;
+        Sources = sources;
+    }
+
+    /// <summary>The entity the field is of.</summary>
+    public EntityKey Entity { get; }
+
+    /// <summary>The field read.</summary>
+    public string Field { get; }
+
+    /// <summary>Why no value is stated.</summary>
+    public UnreadReason Reason { get; }
+
+    /// <summary>The records the value is to be read from.</summary>
+    public IReadOnlyList<SourceRecord> Sources { get; }
+}
+
+/// <summary>Why a field read is not stated. On the wire each reason travels by its camelCase name.</summary>
+public enum UnreadReason
+{
+    /// <summary>
+    /// The table is a projection of form documents, and the document this record cites holds a value for the field
+    /// that the projection could not put in the table's column: the table holds nothing there, which is not the
+    /// value. Read the document.
+    /// </summary>
+    [JsonStringEnumMemberName("skippedAtProjection")]
+    SkippedAtProjection,
 }
 
 /// <summary>A lookup that found nothing to state, and says where.</summary>
@@ -353,9 +427,10 @@ public enum SourceProjection
     Unverified,
 
     /// <summary>
-    /// The projection is current but could not map some of the documents it was given, and they are in no row:
-    /// the table holds what could be projected, and the documents may say more. Said only of a current projection —
-    /// a table already behind its documents says how, and that already covers it.
+    /// The projection is current but could not map everything it was given: some documents are in no row, or some
+    /// values are in no column (the row is there and the column is empty). The table holds what could be projected,
+    /// and the documents may say more. Said only of a current projection — a table already behind its documents says
+    /// how, and that already covers it.
     /// </summary>
     [JsonStringEnumMemberName("incomplete")]
     Incomplete,

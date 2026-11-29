@@ -177,7 +177,10 @@ caller composes it in the ontology's terms; no model sits inside saem's path. Th
 entity by its key, or by a declared field and the value it holds. The answer is either facts, each
 with the source records it was read from and the relations that reached it, or a refusal that says
 where the walk stopped — or, when the start's value is held by several entities the person can see,
-those entities (`candidates`: each key and the record it was read from) to start again from by key. A fact without a source cannot be built. A refusal never
+those entities (`candidates`: each key and the record it was read from) to start again from by key. A fact without a source cannot be built.
+An answer may also list fields it read and does not state (`unread`: the entity, the field, a `reason` and the source records a claim would
+have cited): with `skippedAtProjection`, the form document holds a value its projection could not put in the table, so the empty column is not
+stated as an empty field — read the document. An entity whose every asked field is one of these is still answered, with no claim, not refused. A refusal never
 says "does not exist": a source that enforces its own permissions returns no rows both for what is
 absent and for what this person may not see, and saem cannot tell the two apart. An answer is not a
 snapshot: each source record says when it was read (`readAt`), and a walk that crosses systems reads
@@ -187,12 +190,16 @@ the constructors hold, so a consumer validating against it refuses what the cont
 Where a table is a projection of documents kept elsewhere — a form's records, projected by Formbase —
 and that projection is behind its documents or left some of them out, a source read from it says so
 (`projection`: `stale`, `unverified`, `notProjected`, or `incomplete` — a current projection that could
-not map some documents, which are then in no row), and so does a refusal at it: the value is what the
-table holds, and the documents may say more. The server asks the Formbase that projects the table
-(`Saem:Sources:Projections:<system>`: its URL, and the form type each table is projected from) once
-per table per lookup, over the deployment's own key, since the state is about the form type and not
-about anyone's rows — and, for a current projection, which documents it skipped; a Formbase that cannot
-answer leaves it unsaid.
+not map some documents, which are then in no row, or some values, which are then in no column), and so
+does a refusal at it: the value is what the table holds, and the documents may say more. The server asks
+the Formbase that projects the table (`Saem:Sources:Projections:<system>`: its URL, and the form type
+each table is projected from) once per table per lookup, over the deployment's own key, since the state
+is about the form type and not about anyone's rows — and what the projection skipped: at once for a
+current projection, and for one behind its documents only when the lookup read an empty column. The
+list of skipped values names documents, so it is matched against the records this person read (by the
+document id the type's `record` columns cite, and the column) and is never returned; a type that cites
+no document, or a deployment that names no Formbase for the table, states an empty column as empty. A
+Formbase that cannot answer leaves it unsaid.
 
 **The ontology a lookup walks** (`Saem.Ontology`) is a set of declarations: each entity type
 stands on one table of one source system, with its key column, its fields and — where a row is

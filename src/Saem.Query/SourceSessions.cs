@@ -99,10 +99,11 @@ public interface IChangedRows
 public interface IProjectionStates
 {
     /// <summary>
-    /// How far <paramref name="table"/> of <paramref name="system"/> is behind its documents; null when it is no
-    /// projection, its projection is current, or its state could not be learned.
+    /// What is known of <paramref name="table"/> of <paramref name="system"/> as a projection: how far it is behind its
+    /// documents, and which values it could not put in their columns. <see cref="TableProjection.None"/> when it is no
+    /// projection, or nothing could be learned.
     /// </summary>
-    ValueTask<Contracts.SourceProjection?> StateOfAsync(string system, string table, CancellationToken cancellationToken = default);
+    ValueTask<TableProjection> StateOfAsync(string system, string table, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A deployment that knows of no projected table.</summary>
@@ -116,8 +117,82 @@ public sealed class NoProjectionStates : IProjectionStates
     }
 
     /// <inheritdoc />
-    public ValueTask<Contracts.SourceProjection?> StateOfAsync(string system, string table, CancellationToken cancellationToken = default) =>
-        ValueTask.FromResult<Contracts.SourceProjection?>(null);
+    public ValueTask<TableProjection> StateOfAsync(string system, string table, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(TableProjection.None);
+}
+
+/// <summary>
+/// What is known of one table as a projection of documents: how far behind them it is, and the values it could not put
+/// in their columns. The second is asked for only by a lookup that read an empty column (<see cref="SkippedFieldsAsync"/>),
+/// and at most once: it names documents by id, whoever's they are, so it is matched against the records a person read and
+/// never passed on.
+/// </summary>
+public sealed class TableProjection
+{
+    private readonly Func<CancellationToken, ValueTask<SkippedFields>>? _ask;
+    private SkippedFields? _skipped;
+
+    /// <summary>A table that is no projection, or of which nothing could be learned.</summary>
+    public static TableProjection None { get; } = new(null, SkippedFields.None);
+
+    /// <summary>A projection whose skipped values are already known.</summary>
+    /// <param name="behind">How far the table is behind its documents; null when it is current and complete.</param>
+    /// <param name="skipped">The values it could not put in their columns.</param>
+    public TableProjection(Contracts.SourceProjection? behind, SkippedFields skipped)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+        Behind = behind;
+        _skipped = skipped;
+    }
+
+    /// <summary>A projection whose skipped values are asked for when a lookup needs them.</summary>
+    /// <param name="behind">How far the table is behind its documents.</param>
+    /// <param name="ask">Asks which values the projection could not put in their columns; one that cannot be answered gives none.</param>
+    public TableProjection(Contracts.SourceProjection? behind, Func<CancellationToken, ValueTask<SkippedFields>> ask)
+    {
+        ArgumentNullException.ThrowIfNull(ask);
+        Behind = behind;
+        _ask = ask;
+    }
+
+    /// <summary>How far the table is behind its documents; null when it is no projection, or current and complete.</summary>
+    public Contracts.SourceProjection? Behind { get; }
+
+    /// <summary>The values the projection could not put in their columns — asked for the first time this is called, and kept.</summary>
+    public async ValueTask<SkippedFields> SkippedFieldsAsync(CancellationToken cancellationToken = default) =>
+        _skipped ??= await _ask!(cancellationToken).ConfigureAwait(false);
+}
+
+/// <summary>
+/// The values a projection could not put in their columns: each a document and the column left empty for it. A document
+/// is named by its id, compared as the id it spells — however either side writes a UUID.
+/// </summary>
+public sealed class SkippedFields
+{
+    private readonly HashSet<(string Document, string Column)> _skipped;
+
+    /// <summary>No value skipped, or none known.</summary>
+    public static SkippedFields None { get; } = new([]);
+
+    /// <summary>Creates the set from each skipped value's document id and column.</summary>
+    public SkippedFields(IEnumerable<(string Document, string Column)> skipped)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+        _skipped = [.. skipped.Select(s => (Spelled(s.Document), s.Column))];
+    }
+
+    /// <summary>How many values were skipped.</summary>
+    public int Count => _skipped.Count;
+
+    /// <summary>Whether the projection left <paramref name="column"/> empty for <paramref name="document"/> though the document holds a value.</summary>
+    public bool Holds(string document, string column)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(column);
+        return _skipped.Count > 0 && _skipped.Contains((Spelled(document), column));
+    }
+
+    private static string Spelled(string document) => Guid.TryParse(document, out var id) ? id.ToString("D") : document;
 }
 
 /// <summary>A row as the source returned it: its key, and the asked columns' values.</summary>

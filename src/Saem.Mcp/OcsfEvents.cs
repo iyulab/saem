@@ -8,8 +8,8 @@ namespace Saem.Mcp;
 /// that made it on their behalf, when the token says one did (<c>act</c>), is <c>ai_agent.uid</c> under the
 /// <c>ai_operation</c> profile, with the delegation it acts under (<c>delegation</c> — the token's id and issuer, as the
 /// issuer named it). The records reached are <c>resources</c>, named by the same keyed digests as the
-/// interaction log, never by key. What OCSF has no attribute for — the path, the fields read, where a refusal stopped,
-/// which key named the records — goes under <c>unmapped</c>. Like the interaction it is made from, an event holds no
+/// interaction log, never by key. What OCSF has no attribute for — the path, the fields read, how many of them the answer
+/// read and did not state, where a refusal stopped, which key named the records — goes under <c>unmapped</c>. Like the interaction it is made from, an event holds no
 /// value, record key or label.
 /// </summary>
 internal static class OcsfEvents
@@ -51,6 +51,11 @@ internal static class OcsfEvents
         if (interaction.SuspectClaims > 0)
         {
             unmapped["saem_injection_suspect_claims"] = interaction.SuspectClaims;
+        }
+
+        if (interaction.UnreadFields > 0)
+        {
+            unmapped["saem_unread_fields"] = interaction.UnreadFields;
         }
 
         var metadata = new JsonObject

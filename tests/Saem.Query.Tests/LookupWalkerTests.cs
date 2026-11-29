@@ -57,7 +57,139 @@ public class LookupWalkerTests
         ("mes", "readings", "R-1", new() { ["line"] = "L-1", ["value"] = 6 }, ["alice"]),
         ("mes", "readings", "R-2", new() { ["line"] = "L-2", ["value"] = 8 }, ["alice"]),
         ("mes", "samples", "SM-1", new() { ["reading_ref"] = "R-1" }, ["alice"]),
+        // Form documents projected into rows, some with a column the projection left empty.
+        ("forms", "checks", "C-1", new() { ["result"] = null, ["wo_ref"] = "WO-1", ["note"] = "by hand", ["fb_doc_id"] = "7A1D4B90-3E2F-4C88-B5D1-6F0E2A9C1B37" }, ["alice"]),
+        ("forms", "checks", "C-2", new() { ["result"] = null, ["wo_ref"] = null, ["note"] = null, ["fb_doc_id"] = "0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55" }, ["alice"]),
+        ("forms", "checks", "C-3", new() { ["result"] = "pass", ["wo_ref"] = "WO-1", ["note"] = null, ["fb_doc_id"] = "c0ffee00-0000-4000-8000-000000000003" }, ["alice"]),
+        ("forms", "loose_checks", "L-1", new() { ["result"] = null }, ["alice"]),
     ];
+
+    private static readonly Declaration[] Checks =
+    [
+        new EntityTypeDeclaration("WorkOrder", "mes", "work_orders", "wo_no", new Dictionary<string, string> { ["quantity"] = "qty" }),
+        new EntityTypeDeclaration("Check", "forms", "checks", "check_no", new Dictionary<string, string> { ["result"] = "result", ["order"] = "wo_ref", ["note"] = "note" }, ["fb_doc_id"]),
+        // Cited by its key: nothing says which document a row is.
+        new EntityTypeDeclaration("LooseCheck", "forms", "loose_checks", "check_no", new Dictionary<string, string> { ["result"] = "result" }),
+        new RelationDeclaration("check_of", "Check", "order", "WorkOrder", Inverse: "checked_by"),
+    ];
+
+    // What the projection of `checks` left out: C-1's result, and everything C-2's document holds.
+    private static Projections Skipping(SourceProjection? behind = SourceProjection.Incomplete) => new(
+        behind is { } state ? new() { [("forms", "checks")] = state } : [],
+        new()
+        {
+            [("forms", "checks")] =
+            [
+                ("7a1d4b90-3e2f-4c88-b5d1-6f0e2a9c1b37", "result"),
+                ("0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55", "result"), ("0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55", "wo_ref"), ("0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55", "note"),
+                // Another person's document: never matched, never passed on.
+                ("deadbeef-0000-4000-8000-00000000000f", "result"),
+            ],
+            [("forms", "loose_checks")] = [("L-1", "result")],
+        });
+
+    private static LookupWalker Checking(IProjectionStates? projections) =>
+        new(new FixedCatalog(Ontology.Ontology.Create(Checks)), new FixedClock(ReadAt), projections: projections);
+
+    private static Task<LookupAnswer> Check(IProjectionStates? projections, string key, params string[] read) =>
+        Checking(projections).RunAsync(new LookupCall(new EntityKey("Check", key), [], read), new FakeSessions("alice"), TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// A column the projection left empty though the form document holds a value is not that the field is empty. No claim is stated
+    /// for it; the answer says the field was read and is not stated, why, and which record to read — the one a claim would have cited.
+    /// </summary>
+    [Theory]
+    [InlineData(SourceProjection.Incomplete)]
+    [InlineData(SourceProjection.Stale)]
+    public async Task A_value_the_projection_left_out_of_its_column_is_not_stated_as_empty(SourceProjection behind)
+    {
+        var answer = Assert.IsType<Answered>(await Check(Skipping(behind), "C-1", "result", "note"));
+
+        var stated = Assert.Single(answer.Claims);
+        Assert.Equal(("note", "by hand"), (stated.Field, stated.Value.GetString()));
+        var unread = Assert.Single(answer.Unread!);
+        Assert.Equal((new EntityKey("Check", "C-1"), "result", UnreadReason.SkippedAtProjection), (unread.Entity, unread.Field, unread.Reason));
+        Assert.Equal(stated.Sources, unread.Sources);
+        Assert.Equal(("forms", "checks", "7A1D4B90-3E2F-4C88-B5D1-6F0E2A9C1B37", behind), (unread.Sources[0].System, unread.Sources[0].Table, unread.Sources[0].Record, unread.Sources[0].Projection));
+    }
+
+    /// <summary>An entity whose every asked field was left out is still found: an answer with no claim, not a refusal.</summary>
+    [Fact]
+    public async Task An_entity_whose_every_asked_field_was_left_out_is_answered_with_no_claim()
+    {
+        var answer = Assert.IsType<Answered>(await Check(Skipping(), "C-2", "result", "note"));
+
+        Assert.Empty(answer.Claims);
+        Assert.Equal(["result", "note"], answer.Unread!.Select(u => u.Field));
+        var wire = JsonSerializer.SerializeToElement<LookupAnswer>(answer, ContractJson.Default.LookupAnswer);
+        Assert.Equal(0, wire.GetProperty("claims").GetArrayLength());
+        Assert.Equal("skippedAtProjection", wire.GetProperty("unread")[0].GetProperty("reason").GetString());
+    }
+
+    /// <summary>An empty column nothing lists as left out is an empty field, stated as one — as is every empty column where no projection is known.</summary>
+    [Fact]
+    public async Task An_empty_column_the_projection_did_not_leave_out_is_stated_as_empty()
+    {
+        var listedElsewhere = Assert.IsType<Answered>(await Check(Skipping(), "C-3", "result", "note"));
+        var noProjectionKnown = Assert.IsType<Answered>(await Check(null, "C-1", "result"));
+
+        Assert.Null(listedElsewhere.Unread);
+        Assert.Equal(JsonValueKind.Null, listedElsewhere.Claims.Single(c => c.Field == "note").Value.ValueKind);
+        Assert.Null(noProjectionKnown.Unread);
+        Assert.Equal(JsonValueKind.Null, Assert.Single(noProjectionKnown.Claims).Value.ValueKind);
+    }
+
+    /// <summary>What a projection left out is asked for once a lookup, and only when a row holds an empty column for a field it was asked.</summary>
+    [Fact]
+    public async Task What_a_projection_left_out_is_asked_only_when_an_asked_field_is_empty_and_once()
+    {
+        var nothingEmpty = Skipping();
+        await Check(nothingEmpty, "C-1", "note");
+        var twoEmpty = Skipping();
+        await Check(twoEmpty, "C-2", "result", "note");
+
+        Assert.Empty(nothingEmpty.AskedForSkippedValues);
+        Assert.Single(twoEmpty.AskedForSkippedValues);
+    }
+
+    /// <summary>A type cited by its key names no document, so nothing says a row's empty column is a value left out: it is stated as empty, and nothing is asked.</summary>
+    [Fact]
+    public async Task A_type_that_cites_no_document_states_an_empty_column_as_empty()
+    {
+        var projections = Skipping();
+
+        var answer = Assert.IsType<Answered>(await Checking(projections).RunAsync(
+            new LookupCall(new EntityKey("LooseCheck", "L-1"), [], ["result"]), new FakeSessions("alice"), TestContext.Current.CancellationToken));
+
+        Assert.Null(answer.Unread);
+        Assert.Empty(projections.AskedForSkippedValues);
+    }
+
+    /// <summary>A left-out value the walk would follow or find by is, for now, an empty one: the walk stops there as it does at any empty field.</summary>
+    [Fact]
+    public async Task A_left_out_value_a_relation_leaves_through_or_a_start_is_named_by_stops_the_walk_as_an_empty_one_does()
+    {
+        var followed = await Checking(Skipping()).RunAsync(
+            new LookupCall(new EntityKey("Check", "C-2"), ["check_of"], ["quantity"]), new FakeSessions("alice"), TestContext.Current.CancellationToken);
+        var named = await Checking(Skipping()).RunAsync(
+            new LookupCall(new LookupStart("Check", where: new FieldMatch("result", "pass by hand")), [], ["note"]), new FakeSessions("alice"), TestContext.Current.CancellationToken);
+
+        Assert.Equal((RefusalReason.NoVisibleResult, 1), (Assert.IsType<Refused>(followed).Refusal.Reason, Assert.IsType<Refused>(followed).Refusal.AtHop));
+        Assert.Equal((RefusalReason.NoVisibleResult, 0), (Assert.IsType<Refused>(named).Refusal.Reason, Assert.IsType<Refused>(named).Refusal.AtHop));
+    }
+
+    /// <summary>An entity reached by two ways is one entity: its field that is not stated is said so once.</summary>
+    [Fact]
+    public async Task A_field_not_stated_of_an_entity_reached_two_ways_is_said_once()
+    {
+        var edges = new Partitions { ["g-a"] = [("check_of", "WO-1", "C-1")], ["g-b"] = [("check_of", "WO-1", "C-1"), ("check_of", "WO-1", "C-3")] };
+
+        var answer = Assert.IsType<Answered>(await Checking(Skipping()).RunAsync(
+            new LookupCall(new EntityKey("WorkOrder", "WO-1"), ["checked_by"], ["result"]), new FakeSessions("alice"), edges, TestContext.Current.CancellationToken));
+
+        Assert.Equal(new EntityKey("Check", "C-1"), Assert.Single(answer.Unread!).Entity);
+        Assert.Equal(new EntityKey("Check", "C-3"), Assert.Single(answer.Claims).Entity);
+    }
 
     private static readonly LookupWalker Measured = new(new FixedCatalog(Ontology.Ontology.Create(
     [
@@ -244,15 +376,27 @@ public class LookupWalkerTests
         Assert.Null(Assert.Single(Assert.IsType<Answered>(plain).Claims).FieldKind);
     }
 
-    /// <summary>The projected tables of a deployment, and how far behind each is; counts how often each is asked.</summary>
-    private sealed class Projections(Dictionary<(string, string), SourceProjection> behind) : IProjectionStates
+    /// <summary>
+    /// The projected tables of a deployment: how far behind each is, and the values each could not put in a column, by document
+    /// and column; counts how often each is asked, and how often for its skipped values.
+    /// </summary>
+    private sealed class Projections(Dictionary<(string, string), SourceProjection> behind, Dictionary<(string, string), (string Document, string Column)[]>? skipped = null) : IProjectionStates
     {
         public List<(string, string)> Asked { get; } = [];
 
-        public ValueTask<SourceProjection?> StateOfAsync(string system, string table, CancellationToken cancellationToken = default)
+        public List<(string, string)> AskedForSkippedValues { get; } = [];
+
+        public ValueTask<TableProjection> StateOfAsync(string system, string table, CancellationToken cancellationToken = default)
         {
             Asked.Add((system, table));
-            return ValueTask.FromResult<SourceProjection?>(behind.TryGetValue((system, table), out var state) ? state : null);
+            SourceProjection? state = behind.TryGetValue((system, table), out var said) ? said : null;
+            return ValueTask.FromResult(skipped is null || !skipped.TryGetValue((system, table), out var values)
+                ? state is null ? TableProjection.None : new TableProjection(state, SkippedFields.None)
+                : new TableProjection(state, _ =>
+                {
+                    AskedForSkippedValues.Add((system, table));
+                    return ValueTask.FromResult(new SkippedFields(values));
+                }));
         }
     }
 
