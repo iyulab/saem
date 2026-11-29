@@ -205,6 +205,7 @@ public class LookupWalkerTests
     [Theory]
     [InlineData("by its key")]
     [InlineData("by a field whose matches share one key")]
+    [InlineData("by a field one row matches, whose key another row shares")]
     [InlineData("at the end of a relation")]
     public async Task A_key_that_more_than_one_row_answers_is_a_mismatch_of_the_declaration_and_the_data(string reached)
     {
@@ -213,6 +214,7 @@ public class LookupWalkerTests
         {
             "by its key" => new(new EntityKey("Reading", "R-1"), [], ["value"]),
             "by a field whose matches share one key" => new(new LookupStart("Reading", where: new FieldMatch("line", "L-1")), [], ["value"]),
+            "by a field one row matches, whose key another row shares" => new(new LookupStart("Reading", where: new FieldMatch("value", "4")), [], ["line"]),
             _ => new(new EntityKey("Sample", "SM-1"), ["taken_as"], ["value"]),
         };
 
