@@ -46,7 +46,9 @@ internal static class MaterializeRun
 
         var write = await store.MergeAsync(materializer.RowsAsync(new PersonSessions(openers), since, cancellationToken), since.Keys.ToHashSet(StringComparer.Ordinal), latest, declarations, cancellationToken).ConfigureAwait(false);
         var part = changedOnly ? $" ({write.ReadInPart} relation(s) read where changed, {write.RowsRead} row(s) read)" : "";
-        await output.WriteLineAsync($"group {group}: {write.Written} edge(s) written, {write.Unchanged} unchanged, {write.Retired} retired{part}; as of {write.ReadFrom:O}.").ConfigureAwait(false);
+        var contradictory = write.Contradictory > 0 ? $"; {write.Contradictory} contradictory, skipped" : "";
+        await output.WriteLineAsync($"group {group}: {write.Written} edge(s) written, {write.Unchanged} unchanged, {write.Retired} retired{part}{contradictory}; as of {write.ReadFrom:O}.").ConfigureAwait(false);
+        await TellContradictionsAsync(group, write.Contradictory, write.Contradictions, output).ConfigureAwait(false);
 
         if (changedOnly)
         {
@@ -71,11 +73,12 @@ internal static class MaterializeRun
     /// <summary>
     /// The group's stores compared with what a pass would give now, read as its accounts — nothing written
     /// (saem D-81 ⑤): its edges, then what its identities find. Whether both agree; a store that disagrees is rebuilt
-    /// by running the pass.
+    /// by running the pass. The entities more than one row is are counted and named as a pass names them: a pass keeps
+    /// no edge for them, so a store may agree and still have them to report.
     /// </summary>
     /// <param name="identities">The group's identity store; omitted, the edges only are compared.</param>
     /// <exception cref="MaterializeUsageException">A relation or an identity stands on a type on a system the sources file does not name.</exception>
-    public static async Task<bool> VerifyAsync(
+    public static async Task<Verification> VerifyAsync(
         Ontology.Ontology ontology,
         IReadOnlyDictionary<string, SourceOpener> openers,
         string group,
@@ -86,15 +89,18 @@ internal static class MaterializeRun
         CancellationToken cancellationToken)
     {
         RequireSystems(ontology, openers, identities is not null);
-        var edges = new EdgeMaterializer(ontology, iris).MaterializeAsync(new PersonSessions(openers), cancellationToken);
-        var comparison = await store.CompareAsync(edges, cancellationToken).ConfigureAwait(false);
+        // Every row, as a whole pass reads them: a row that leads nowhere is still a row an entity is, and two of one entity contradict.
+        var rows = new EdgeMaterializer(ontology, iris).RowsAsync(new PersonSessions(openers), new Dictionary<string, string>(), cancellationToken);
+        var comparison = await store.CompareAsync(rows, cancellationToken).ConfigureAwait(false);
+        var contradictory = comparison.Contradictory > 0 ? $", {comparison.Contradictory} contradictory" : "";
         await output.WriteLineAsync(
             $"group {group}: {comparison.Matching} edge(s) as the sources give them, {comparison.Missing} missing, {comparison.Differing} different, " +
-            $"{comparison.Extra} no longer given, {comparison.SkippedDocuments} document(s) skipped by the projection — " +
+            $"{comparison.Extra} no longer given, {comparison.SkippedDocuments} document(s) skipped by the projection{contradictory} — " +
             (comparison.Agrees ? "the store agrees with the sources." : "run the pass to rebuild it.")).ConfigureAwait(false);
+        await TellContradictionsAsync(group, comparison.Contradictory, comparison.Contradictions, output).ConfigureAwait(false);
         if (identities is null)
         {
-            return comparison.Agrees;
+            return new Verification(comparison.Agrees, comparison.Contradictory);
         }
 
         var skipped = new List<LinkageSkip>();
@@ -106,7 +112,24 @@ internal static class MaterializeRun
             $"{found.Extra} no longer found; {found.GroundsMissing} ground(s) missing, {found.GroundsExtra} no longer found, " +
             $"{found.SkippedDocuments} document(s) skipped by the projections — " +
             (found.Agrees ? "the identities agree with the sources." : "run the pass to rebuild them.")).ConfigureAwait(false);
-        return comparison.Agrees && found.Agrees;
+        return new Verification(comparison.Agrees && found.Agrees, comparison.Contradictory);
+    }
+
+    /// <summary>
+    /// Names the entities more than one row is, up to the bound the store cites, and counts the rest. An entity is named by its
+    /// IRI, which spells its key: these lines are the operator's, as the rest of a run's output is.
+    /// </summary>
+    private static async Task TellContradictionsAsync(string group, int count, IReadOnlyList<EdgeContradiction> cited, TextWriter output)
+    {
+        foreach (var entity in cited)
+        {
+            await output.WriteLineAsync($"group {group}: more than one row is {entity.From}, which '{entity.Relation}' leaves; no edge is kept for it.").ConfigureAwait(false);
+        }
+
+        if (count > cited.Count)
+        {
+            await output.WriteLineAsync($"group {group}: … and {count - cited.Count} more such entities.").ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -156,3 +179,8 @@ internal static class MaterializeRun
         }
     }
 }
+
+/// <summary>What a comparison of a group's stores with the sources found.</summary>
+/// <param name="Agrees">Whether the stores hold what a pass would make them hold now.</param>
+/// <param name="Contradictory">How many entities more than one row is — a pass keeps no edge for them.</param>
+internal sealed record Verification(bool Agrees, int Contradictory);

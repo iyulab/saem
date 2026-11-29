@@ -18,6 +18,12 @@ namespace Saem.Materialization;
 /// correction — the projection shows the edges of the latest pass.
 /// </para>
 /// <para>
+/// An entity more than one row of a pass is — two rows under one key of the column its type declares as its key —
+/// contradicts that declaration: nothing says which row's edge is the entity's. The pass keeps no edge for it (one held
+/// before is retired), writes the rest, and says how many such entities there were and which
+/// (<see cref="EdgeWrite.Contradictions"/>); a comparison says the same (<see cref="EdgeComparison.Contradictions"/>).
+/// </para>
+/// <para>
 /// A pass also files when it began reading the sources — one record of a second form type,
 /// <see cref="PassFormType"/> — once its edges are in: the edges are the sources as read from then on, so a
 /// row a source gained after that time may have no edge yet (<see cref="AsOfAsync"/>).
@@ -76,6 +82,9 @@ public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace
 
     private static readonly string[] PassFields = ["read_from"];
 
+    /// <summary>How many of the entities more than one row is a pass or a comparison names; all of them are counted.</summary>
+    public const int ContradictionsCited = 20;
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     private readonly FormbaseForms _forms = new(http, formbaseNamespace, message => new EdgeStoreException(message));
@@ -97,7 +106,8 @@ public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace
 
     /// <summary>
     /// Makes the store hold what a pass read (<see cref="EdgeMaterializer.RowsAsync"/>) and projects it. A row that gives an
-    /// edge files it (unless held unchanged); a row that gives none retires the edge held for its entity. Of a relation in
+    /// edge files it (unless held unchanged); a row that gives none retires the edge held for its entity; an entity more than
+    /// one row is gets no edge, and one held for it is retired. Of a relation in
     /// <paramref name="readInPart"/> — read only where its rows changed — no other edge is touched; of every other, a held
     /// edge no row gave is retired, as a whole pass does. <paramref name="latestChanges"/> are filed as where the next pass
     /// narrowed to changed rows reads each relation from; a relation not among them is read whole by it.
@@ -117,19 +127,15 @@ public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace
         await _forms.DeclareAsync(FormType, TableName, Fields, cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(FormType, "", Fields, cancellationToken).ConfigureAwait(false);
 
-        // The edges are read from the sources as they are enumerated, from here on.
+        // The edges are read from the sources as they are enumerated, from here on — all of them before any is written: whether an
+        // entity is one row or several is known only once every row of its relation has been read.
         var readFrom = _time.GetUtcNow();
+        var (given, contradictory, read) = await ReadAsync(rows, cancellationToken).ConfigureAwait(false);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        int written = 0, unchanged = 0, retired = 0, read = 0;
-        await foreach (var row in rows.WithCancellation(cancellationToken).ConfigureAwait(false))
+        int written = 0, unchanged = 0, retired = 0;
+        foreach (var (key, row) in given)
         {
-            read++;
-            var key = row.Relation + " " + row.From;
-            if (!seen.Add(key))
-            {
-                throw new EdgeStoreException($"Two edges of relation '{row.Relation}' leave '{row.From}'; an entity leads through a relation to one entity at most.");
-            }
-
+            seen.Add(key);
             if (row.Edge is not { } edge)
             {
                 if (held.ContainsKey(key))
@@ -150,6 +156,17 @@ public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace
 
             await _forms.FileAsync(FormType, key, Fields, fields, "Filing an edge", cancellationToken).ConfigureAwait(false);
             written++;
+        }
+
+        // No edge stands for an entity more than one row is: one the store held said what a single row said, which the sources no longer do.
+        foreach (var (key, _) in contradictory)
+        {
+            seen.Add(key);
+            if (held.ContainsKey(key))
+            {
+                await _forms.RetireAsync(FormType, key, "Retiring an edge", cancellationToken).ConfigureAwait(false);
+                retired++;
+            }
         }
 
         // A relation read whole gave every edge it holds; one read in part said nothing of the rows it did not read.
@@ -202,7 +219,14 @@ public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace
         await _forms.FileAsync(PassFormType, LatestPass, PassFields, [readFrom.ToString("O", CultureInfo.InvariantCulture)], "Filing the pass", cancellationToken).ConfigureAwait(false);
         await _forms.ProjectAsync(PassFormType, "Projecting the pass", cancellationToken).ConfigureAwait(false);
 
-        return new EdgeWrite(written, unchanged, retired) { ReadFrom = readFrom, RowsRead = read, ReadInPart = readInPart.Count };
+        return new EdgeWrite(written, unchanged, retired)
+        {
+            ReadFrom = readFrom,
+            RowsRead = read,
+            ReadInPart = readInPart.Count,
+            Contradictory = contradictory.Count,
+            Contradictions = Cited(contradictory),
+        };
     }
 
     /// <summary>
@@ -227,26 +251,38 @@ public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace
 
     /// <summary>
     /// Compares what the store holds with <paramref name="edges"/> — the edges a pass would give now — and writes
-    /// nothing: how many it holds as given, how many it lacks, holds otherwise, or holds that are no longer given,
-    /// and how many documents its projection skipped. A store that agrees holds exactly what a pass would make it
-    /// hold. Counts only: no edge is named, since an edge names entities by their keys.
+    /// nothing (<see cref="CompareAsync(IAsyncEnumerable{EdgeRow}, CancellationToken)"/>).
     /// </summary>
-    public async Task<EdgeComparison> CompareAsync(IAsyncEnumerable<MaterializedEdge> edges, CancellationToken cancellationToken = default)
+    public Task<EdgeComparison> CompareAsync(IAsyncEnumerable<MaterializedEdge> edges, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(edges);
+        return CompareAsync(RowsOf(edges, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// Compares what the store holds with <paramref name="rows"/> — what a whole pass would read now — and writes
+    /// nothing: how many edges it holds as given, how many it lacks, holds otherwise, or holds that are no longer given,
+    /// how many documents its projection skipped, and how many entities more than one row is — for which a pass keeps no
+    /// edge, so one the store holds for such an entity is one no longer given. A store that agrees holds exactly what a
+    /// pass would make it hold. Counts, and the entities more than one row is; no edge is named.
+    /// </summary>
+    public async Task<EdgeComparison> CompareAsync(IAsyncEnumerable<EdgeRow> rows, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
 
         var skipped = 0;
         var held = await _forms.HeldAsync(FormType, "", Fields, cancellationToken, readOn: count => skipped = count).ConfigureAwait(false);
+        var (read, contradictory, _) = await ReadAsync(rows, cancellationToken).ConfigureAwait(false);
         var given = new HashSet<string>(StringComparer.Ordinal);
         int matching = 0, missing = 0, differing = 0;
-        await foreach (var edge in edges.WithCancellation(cancellationToken).ConfigureAwait(false))
+        foreach (var (key, row) in read)
         {
-            var key = KeyOf(edge);
-            if (!given.Add(key))
+            if (row.Edge is not { } edge)
             {
-                throw new EdgeStoreException($"Two edges of relation '{edge.Relation}' leave '{edge.From}'; an entity leads through a relation to one entity at most.");
+                continue;
             }
 
+            given.Add(key);
             if (!held.TryGetValue(key, out var current))
             {
                 missing++;
@@ -261,8 +297,47 @@ public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace
             }
         }
 
-        return new EdgeComparison(matching, missing, differing, held.Keys.Count(k => !given.Contains(k)), skipped);
+        return new EdgeComparison(matching, missing, differing, held.Keys.Count(k => !given.Contains(k)), skipped)
+        {
+            Contradictory = contradictory.Count,
+            Contradictions = Cited(contradictory),
+        };
     }
+
+    /// <summary>
+    /// Every row of a pass, read to its end, told apart: the rows that are each one entity of their relation, by the record key
+    /// their edge is filed under and in the order read, and the entities more than one row is, in key order. Rows of one entity
+    /// need not arrive together — two keys the source orders apart can spell one key as their type spells keys.
+    /// </summary>
+    private static async Task<(List<(string Key, EdgeRow Row)> Given, List<(string Key, EdgeContradiction Entity)> Contradictory, int Read)> ReadAsync(
+        IAsyncEnumerable<EdgeRow> rows, CancellationToken cancellationToken)
+    {
+        var first = new Dictionary<string, EdgeRow>(StringComparer.Ordinal);
+        var order = new List<string>();
+        var more = new HashSet<string>(StringComparer.Ordinal);
+        var read = 0;
+        await foreach (var row in rows.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            read++;
+            var key = row.Relation + " " + row.From;
+            if (first.TryAdd(key, row))
+            {
+                order.Add(key);
+            }
+            else
+            {
+                more.Add(key);
+            }
+        }
+
+        return (
+            [.. order.Where(key => !more.Contains(key)).Select(key => (key, first[key]))],
+            [.. more.Order(StringComparer.Ordinal).Select(key => (key, new EdgeContradiction(first[key].Relation, first[key].From)))],
+            read);
+    }
+
+    private static IReadOnlyList<EdgeContradiction> Cited(List<(string Key, EdgeContradiction Entity)> contradictory) =>
+        contradictory.Count == 0 ? [] : [.. contradictory.Take(ContradictionsCited).Select(c => c.Entity)];
 
     /// <summary>
     /// When the latest pass began reading the sources — the time the held edges are as of: an edge a source
@@ -345,7 +420,21 @@ public sealed record EdgeWrite(int Written, int Unchanged, int Retired)
 
     /// <summary>How many relations the pass read only where their rows changed.</summary>
     public int ReadInPart { get; init; }
+
+    /// <summary>How many entities more than one row of the pass was, for which no edge is kept.</summary>
+    public int Contradictory { get; init; }
+
+    /// <summary>Up to <see cref="FormbaseEdgeStore.ContradictionsCited"/> of those entities, in the order of their relation and IRI.</summary>
+    public IReadOnlyList<EdgeContradiction> Contradictions { get; init; } = [];
 }
+
+/// <summary>
+/// An entity more than one row a pass read is: rows that share a key of the column the entity's type declares as its key.
+/// Which row's edge is the entity's, nothing says, so the pass keeps none.
+/// </summary>
+/// <param name="Relation">The relation the rows were read for.</param>
+/// <param name="From">The IRI of the entity the rows are.</param>
+public sealed record EdgeContradiction(string Relation, string From);
 
 /// <summary>How a store's edges compare with the ones a pass would give now.</summary>
 /// <param name="Matching">Edges the store holds as given.</param>
@@ -357,6 +446,12 @@ public sealed record EdgeComparison(int Matching, int Missing, int Differing, in
 {
     /// <summary>The store holds exactly what a pass would make it hold.</summary>
     public bool Agrees => Missing == 0 && Differing == 0 && Extra == 0 && SkippedDocuments == 0;
+
+    /// <summary>How many entities more than one row is; a pass keeps no edge for them, so they are in no other count unless the store holds one.</summary>
+    public int Contradictory { get; init; }
+
+    /// <summary>Up to <see cref="FormbaseEdgeStore.ContradictionsCited"/> of those entities, in the order of their relation and IRI.</summary>
+    public IReadOnlyList<EdgeContradiction> Contradictions { get; init; } = [];
 }
 
 /// <summary>The edges a read for a lookup found leading to an entity, and whether the store holds them all.</summary>

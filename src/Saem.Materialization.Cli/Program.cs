@@ -164,12 +164,12 @@ try
     var identityStore = new FormbaseIdentityStore(store, options.StoreNamespace);
     if (verify)
     {
-        var agrees = await MaterializeRun.VerifyAsync(ontology, sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token);
-        return agrees ? 0 : 1;
+        var verified = await MaterializeRun.VerifyAsync(ontology, sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token);
+        return !verified.Agrees ? 1 : JobOutcome.ExitCodeOf(verified.Contradictory);
     }
 
-    await MaterializeRun.RunAsync(ontology, sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token, options.ChangedOnly);
-    return 0;
+    var write = await MaterializeRun.RunAsync(ontology, sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token, options.ChangedOnly);
+    return JobOutcome.ExitCodeOf(write.Contradictory);
 }
 catch (MaterializeUsageException e)
 {

@@ -477,6 +477,13 @@ sources file saying where each system is and which login the group's account use
 the base IRI. Each account's secret comes from the environment (`SAEM_SOURCE_SECRET_<SYSTEM>`), so a run
 holds one group's secrets only. A system the relations need but the sources file does not name is refused
 before the store is touched; the run reports how many edges it wrote, left unchanged and retired.
+Rows that share a key of the column their type declares as its key do not stop the pass: nothing says
+which row's edge is that entity's, so the pass keeps no edge for it (one the store held is retired),
+writes the rest, and reports it — the result line gains `; N contradictory, skipped`, and up to twenty of
+the entities are named by IRI on the lines after it. Such a run ends with exit status 3: completed, with
+contradictions to correct in the declarations or the data — apart from 0 (completed, nothing to report)
+and 1 (failed: a source that could not be read still fails the whole pass). `saem-materialize check`
+finds the same rows before a pass does (`duplicateKey`).
 
 A type may declare `changedAt` — the column its source sets when a row changes (an `updated_at`). Every
 pass then files, per relation leaving it, the latest change it saw, asked of the source before reading
@@ -484,7 +491,8 @@ and spelled as the source spells it; `saem-materialize --changed` reads on from 
 or after that value, compared by the source as the column's own type, so saem's clock never enters. Each
 changed row corrects or retires its own edge and the rest stand; a relation the store has no latest
 change for is read whole. Identities are matched by whole passes only. A `--changed` pass cannot see a row
-deleted, one the group can no longer read, or one a long transaction wrote with an earlier change time —
+deleted, one the group can no longer read, two rows sharing a key unless both changed, or one a long
+transaction wrote with an earlier change time —
 the stale edge is only a candidate a lookup reads again as the person, so it gives no wrong answer, though
 it can mark its partition `blocked` — and a whole pass, still the default, retires them: run `--changed`
 often and whole passes now and then. `saem-materialize check` reports rows that leave `changedAt` empty
@@ -493,7 +501,10 @@ often and whole passes now and then. `saem-materialize check` reports rows that 
 `saem-materialize verify`, given a pass's own arguments, compares the group's store with the edges a pass
 would give now and writes nothing: how many it holds as given, lacks, holds otherwise or holds that are no
 longer given, and how many documents its projection skipped — counts only, since an edge names entities
-by their keys. Its exit status is 1 when the store disagrees; running the pass rebuilds it.
+by their keys. Its exit status is 1 when the store disagrees; running the pass rebuilds it. Rows that share
+a key are reported as a pass reports them (`N contradictory`, and the entities by IRI) rather than failing
+the comparison: a pass keeps no edge for such an entity, so a store that holds none for it agrees, and the
+exit status is then 3 — it agrees, and there are contradictions to correct.
 
 `saem-materialize check` checks the declarations against the sources as the account the sources file
 names — a builder's own — and writes nothing. It reads every declared table whole and reports what only
@@ -516,7 +527,9 @@ it for that group — `verify`, `check`, `pass`, `changed-pass`, `fit` and `judg
 job at a time. A caller sends `POST /jobs` with `{"kind": …, "requestedBy": "<who asked>", "arguments": {…}}`
 (`arguments` carries a fit's `identity`, and a judgment's `identity`, `first`, `second` and `same`) and reads
 the job at `GET /jobs/{id}`: its state, its exit status and the lines the command prints; `POST
-/jobs/{id}/cancel` stops it. Asking while a job runs is refused (`409`) and names the job in the way. The
+/jobs/{id}/cancel` stops it. A job's `state` is `succeeded` with `exitCode` 0 when it did its work and has
+nothing to report, `succeeded` with `exitCode` 3 when a pass or a comparison did its work and found rows
+that share a key, and `failed` (`exitCode` 1, or 2 for a request it could not read) otherwise. Asking while a job runs is refused (`409`) and names the job in the way. The
 executor reads the catalog and the sources file afresh for every job (a replaced file is taken up by the next
 job; the secrets are read from the environment when the executor starts, so rotating one takes a restart),
 holds the last twenty jobs in memory only, and does what the one-shot command does with them — the group's
@@ -751,7 +764,10 @@ A report file that is named and cannot be read is not "no report": the overview 
 who asked whatever the request says, and gives the executor's answer back: the only credential it holds for
 this is the executor's secret, which lets it ask that executor for work and reaches neither the group's
 store nor its sources. An executor that cannot be reached, or that refuses the secret, is a `502` that says
-which group and does not repeat the secret.
+which group and does not repeat the secret. A `check` job's lines cite records by key, as its report does, so
+they are not passed on as printed: its `output` is the same findings written again from the report without the
+records (`outputWithheld: true` says the lines are not the executor's own), and its `report` carries the
+findings with a count of the records each cited.
 
 The Groups screen shows each such group as a card: when its copy of the relations was last refreshed and whether the
 last verify found it matching the source, how many edges it holds, what the last pass wrote, kept and retired, and the

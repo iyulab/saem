@@ -92,6 +92,62 @@ public sealed class ExecutorJobsTests : IDisposable
         Assert.Equal(JsonValueKind.Object, report.RootElement.ValueKind);
     }
 
+    /// <summary>
+    /// A pass that skipped an entity two rows are has done its work and has something to say: it ends succeeded, with an exit status of
+    /// its own — neither the clean 0 nor a failure's 1 — and so does a comparison that agrees and found the same.
+    /// </summary>
+    [Theory]
+    [InlineData("pass")]
+    [InlineData("verify")]
+    public async Task A_job_that_completed_and_found_rows_sharing_a_key_ends_succeeded_with_an_exit_status_of_its_own(string kind)
+    {
+        var sessions = new EdgeMaterializerTests.Sessions(new Dictionary<string, List<SourceRow>>
+        {
+            ["mes/work_orders"] = [EdgeMaterializerTests.Row("WO-1", ("item_code", "I-100")), EdgeMaterializerTests.Row("WO-1", ("item_code", "I-200")), EdgeMaterializerTests.Row("WO-2", ("item_code", "I-100"))],
+        });
+        var kinds = ExecutorJobs.For(Run, _ => Task.FromResult(new GroupContext(
+            Plant,
+            new Dictionary<string, SourceOpener> { ["mes"] = ct => sessions.OpenAsync("mes", ct), ["erp"] = ct => sessions.OpenAsync("erp", ct) },
+            new HttpClient(_formbase, disposeHandler: false) { BaseAddress = _formbase.Client.BaseAddress })));
+        var store = new JobStore(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        if (kind == "verify")
+        {
+            await kinds["pass"](new JobCall("person-1", new JobArguments()), TextWriter.Null, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(store.TryStart(kind, "person-1", new JobArguments(), kinds[kind], CancellationToken.None, out var started));
+        await store.DrainAsync(TimeSpan.FromSeconds(30));
+        var job = store.Get(started.Id)!;
+
+        Assert.Equal(("succeeded", JobOutcome.CompletedWithContradictions), (job.State, job.ExitCode));
+        Assert.Equal(3, JobOutcome.CompletedWithContradictions);
+        Assert.Contains("1 contradictory", job.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>A check that finds a declaration does not hold ends failed — and says what it found, as the command does.</summary>
+    [Fact]
+    public async Task A_check_that_finds_rows_sharing_a_key_says_so_in_the_jobs_output()
+    {
+        var sessions = new EdgeMaterializerTests.Sessions(new Dictionary<string, List<SourceRow>>
+        {
+            ["mes/work_orders"] = [EdgeMaterializerTests.Row("WO-1", ("item_code", "I-100")), EdgeMaterializerTests.Row("WO-1", ("item_code", "I-200"))],
+            ["erp/items"] = [EdgeMaterializerTests.Row("I-100"), EdgeMaterializerTests.Row("I-200")],
+        });
+        var kinds = ExecutorJobs.For(Run, _ => Task.FromResult(new GroupContext(
+            Plant,
+            new Dictionary<string, SourceOpener> { ["mes"] = ct => sessions.OpenAsync("mes", ct), ["erp"] = ct => sessions.OpenAsync("erp", ct) },
+            new HttpClient(_formbase, disposeHandler: false) { BaseAddress = _formbase.Client.BaseAddress })));
+        var store = new JobStore(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        Assert.True(store.TryStart("check", "person-1", new JobArguments(), kinds["check"], CancellationToken.None, out var started));
+        await store.DrainAsync(TimeSpan.FromSeconds(30));
+        var job = store.Get(started.Id)!;
+
+        Assert.Equal(("failed", 1), (job.State, job.ExitCode));
+        Assert.Contains("WorkOrder [duplicateKey]", job.Output);
+        Assert.NotNull(job.Report);
+    }
+
     [Fact]
     public async Task A_judgment_is_filed_as_the_requesters_ground()
     {

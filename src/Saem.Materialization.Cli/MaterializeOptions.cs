@@ -63,9 +63,14 @@ internal sealed record MaterializeOptions(
         row deleted, one the group can no longer read, or one a long transaction wrote with an earlier change time —
         a whole pass does: run --changed often and whole passes now and then.
 
+        Rows that share a key of the column their type declares as its key contradict that declaration: the pass
+        keeps no edge for that entity, writes the rest, says "N contradictory, skipped" and names up to twenty of
+        them by IRI. Exit status 0: completed. 3: completed, with such contradictions to correct in the declarations
+        or the data. 1: failed — a source that could not be read fails the whole pass.
+
         To compare the store with what a pass would give now, writing nothing: saem-materialize verify <the same
         arguments> — exit status 1 when it disagrees (edges or identified things missing, different or no longer
-        given, or documents a projection skipped); the pass rebuilds it.
+        given, or documents a projection skipped); the pass rebuilds it. 3 when it agrees and rows share a key.
         To check the declarations against the sources first, as one account: saem-materialize check --help.
         To fit an identity's linkage rule to the group's records: saem-materialize fit --help.
         To keep the executor running for the administration console to ask: saem-materialize serve --help.

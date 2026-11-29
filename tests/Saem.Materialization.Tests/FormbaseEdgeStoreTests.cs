@@ -178,12 +178,109 @@ public sealed class FormbaseEdgeStoreTests
         Assert.Empty(formbase.Stream);
     }
 
-    [Fact]
-    public async Task Two_edges_of_one_relation_leaving_one_entity_are_refused()
-    {
-        var formbase = new FakeFormbase();
+    private static string Iri(string workOrder) => $"https://example.org/WorkOrder/{workOrder}";
 
-        await Assert.ThrowsAsync<EdgeStoreException>(() => new FormbaseEdgeStore(formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-1", "I-2")), TestContext.Current.CancellationToken));
+    private static readonly IReadOnlySet<string> Whole = new HashSet<string>();
+
+    private static readonly IReadOnlyDictionary<string, string> None = new Dictionary<string, string>();
+
+    private static async IAsyncEnumerable<EdgeRow> Rows(params EdgeRow[] rows)
+    {
+        foreach (var row in rows)
+        {
+            await Task.Yield();
+            yield return row;
+        }
+    }
+
+    private static EdgeRow Leading(string from, string to) => new("orders_item", Iri(from), Edge(from, to));
+
+    private static EdgeRow LeadingNowhere(string from) => new("orders_item", Iri(from), null);
+
+    /// <summary>
+    /// Two rows that are one entity contradict the declaration that its key names one row: which of them the entity leads through,
+    /// nothing says. The pass keeps no edge for that entity, writes the rest, and says which entity it was.
+    /// </summary>
+    [Fact]
+    public async Task An_entity_two_rows_are_gets_no_edge_and_the_rest_of_the_pass_is_written()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var formbase = new FakeFormbase();
+        var store = new FormbaseEdgeStore(formbase.Client);
+
+        var write = await store.ReplaceAsync(Of(Edge("WO-2", "I-3"), Edge("WO-1", "I-1"), Edge("WO-9", "I-9"), Edge("WO-1", "I-2")), ct);
+
+        Assert.Equal((2, 0, 0, 1), (write.Written, write.Unchanged, write.Retired, write.Contradictory));
+        Assert.Equal([new EdgeContradiction("orders_item", Iri("WO-1"))], write.Contradictions);
+        Assert.Equal([Edge("WO-2", "I-3"), Edge("WO-9", "I-9")], await store.ReadAsync(ct).ToListAsync(ct));
+        Assert.NotNull(await store.AsOfAsync(ct));
+    }
+
+    /// <summary>An edge the store held for an entity that two rows now are is no longer what the sources say: it is retired, not left standing.</summary>
+    [Fact]
+    public async Task An_edge_held_for_an_entity_two_rows_now_are_is_retired()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var formbase = new FakeFormbase();
+        var store = new FormbaseEdgeStore(formbase.Client);
+        await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-3")), ct);
+
+        var write = await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-1", "I-1"), Edge("WO-2", "I-3")), ct);
+        var again = await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-1", "I-1"), Edge("WO-2", "I-3")), ct);
+
+        Assert.Equal((0, 1, 1, 1), (write.Written, write.Unchanged, write.Retired, write.Contradictory));
+        Assert.Equal([Edge("WO-2", "I-3")], await store.ReadAsync(ct).ToListAsync(ct));
+        // Nothing is filed and retired over again each pass: the store already holds no edge for it.
+        Assert.Equal((0, 1, 0, 1), (again.Written, again.Unchanged, again.Retired, again.Contradictory));
+    }
+
+    /// <summary>Two rows are one entity whether or not each leads anywhere: a row with the relation's field empty counts.</summary>
+    [Fact]
+    public async Task A_row_that_leads_nowhere_and_one_that_leads_somewhere_under_one_key_contradict_too()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new FormbaseEdgeStore(new FakeFormbase().Client);
+
+        var write = await store.MergeAsync(Rows(Leading("WO-1", "I-1"), LeadingNowhere("WO-1"), Leading("WO-2", "I-3")), Whole, None, None, ct);
+
+        Assert.Equal((1, 1, 3), (write.Written, write.Contradictory, write.RowsRead));
+        Assert.Equal([Edge("WO-2", "I-3")], await store.ReadAsync(ct).ToListAsync(ct));
+    }
+
+    /// <summary>The entities are named up to a bound; all of them are counted.</summary>
+    [Fact]
+    public async Task The_entities_two_rows_are_are_counted_whole_and_named_up_to_a_bound()
+    {
+        var many = Enumerable.Range(0, FormbaseEdgeStore.ContradictionsCited + 5).SelectMany(i => new[] { Edge($"WO-{i:000}", "I-1"), Edge($"WO-{i:000}", "I-2") }).ToArray();
+
+        var write = await new FormbaseEdgeStore(new FakeFormbase().Client).ReplaceAsync(Of(many), TestContext.Current.CancellationToken);
+
+        Assert.Equal(FormbaseEdgeStore.ContradictionsCited + 5, write.Contradictory);
+        Assert.Equal(FormbaseEdgeStore.ContradictionsCited, write.Contradictions.Count);
+        Assert.Equal(Iri("WO-000"), write.Contradictions[0].From);
+    }
+
+    /// <summary>
+    /// A comparison finds the same entities and says so instead of failing. What a pass would make the store hold has no edge for
+    /// them, so a store a pass just wrote agrees — and one that still holds an edge for such an entity holds one no longer given.
+    /// </summary>
+    [Fact]
+    public async Task A_comparison_reports_an_entity_two_rows_are_and_agrees_with_what_a_pass_wrote()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var formbase = new FakeFormbase();
+        var store = new FormbaseEdgeStore(formbase.Client);
+        await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-3")), ct);
+
+        var before = await store.CompareAsync(Rows(Leading("WO-1", "I-1"), LeadingNowhere("WO-1"), Leading("WO-2", "I-3")), ct);
+        await store.MergeAsync(Rows(Leading("WO-1", "I-1"), LeadingNowhere("WO-1"), Leading("WO-2", "I-3")), Whole, None, None, ct);
+        var after = await store.CompareAsync(Rows(Leading("WO-1", "I-1"), LeadingNowhere("WO-1"), Leading("WO-2", "I-3")), ct);
+
+        Assert.Equal((1, 0, 0, 1, 1), (before.Matching, before.Missing, before.Differing, before.Extra, before.Contradictory));
+        Assert.False(before.Agrees);
+        Assert.Equal((1, 0, 0, 0, 1), (after.Matching, after.Missing, after.Differing, after.Extra, after.Contradictory));
+        Assert.True(after.Agrees);
+        Assert.Equal([new EdgeContradiction("orders_item", Iri("WO-1"))], after.Contradictions);
     }
 
     [Fact]
@@ -231,9 +328,21 @@ public sealed class FormbaseEdgeStoreTests
         await new FormbaseEdgeStore(formbase.Client, time: new FixedClock(first)).ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
 
         var failing = new FormbaseEdgeStore(formbase.Client, time: new FixedClock(first.AddHours(1)));
-        await Assert.ThrowsAsync<EdgeStoreException>(() => failing.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-1", "I-2")), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<IOException>(() => failing.ReplaceAsync(Unreadable(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken));
 
         Assert.Equal(first, await failing.AsOfAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A source that fails after the edges it gave.</summary>
+    private static async IAsyncEnumerable<MaterializedEdge> Unreadable(params MaterializedEdge[] edges)
+    {
+        foreach (var edge in edges)
+        {
+            await Task.Yield();
+            yield return edge;
+        }
+
+        throw new IOException("the source went away");
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

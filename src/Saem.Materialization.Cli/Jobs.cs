@@ -7,8 +7,22 @@ using Saem.Query;
 
 namespace Saem.Materialization.Cli;
 
-/// <summary>What a job did: whether it held, and the report it filed as JSON when it files one.</summary>
-internal sealed record JobOutcome(bool Succeeded, string? Report = null);
+/// <summary>
+/// What a job did: whether it held, the report it filed as JSON when it files one, and — for a job that held — the exit
+/// status its one-shot command ends with, which is not 0 when the job did its work and has something to report.
+/// </summary>
+internal sealed record JobOutcome(bool Succeeded, string? Report = null, int ExitCode = 0)
+{
+    /// <summary>
+    /// The exit status of a pass or a comparison that completed and found entities more than one row is: the work was done —
+    /// the rest of the store is as the sources give it — and the declarations or the data have something to be corrected.
+    /// Neither 0 (completed, nothing to report) nor 1 (failed, or a store that disagrees).
+    /// </summary>
+    public const int CompletedWithContradictions = 3;
+
+    /// <summary>The exit status of a completed pass or comparison that found <paramref name="contradictory"/> such entities.</summary>
+    public static int ExitCodeOf(int contradictory) => contradictory > 0 ? CompletedWithContradictions : 0;
+}
 
 /// <summary>What a request adds to the kind of job it names; only some kinds take any.</summary>
 /// <param name="Identity">The declared identity a fit or a judgment is for.</param>
@@ -143,7 +157,7 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
         try
         {
             var outcome = await work(new JobCall(job.RequestedBy, job.Arguments), job.Writer, job.Cancellation.Token).ConfigureAwait(false);
-            (state, exitCode, report) = outcome.Succeeded ? ("succeeded", 0, outcome.Report) : ("failed", 1, outcome.Report);
+            (state, exitCode, report) = outcome.Succeeded ? ("succeeded", outcome.ExitCode, outcome.Report) : ("failed", 1, outcome.Report);
         }
         catch (OperationCanceledException) when (job.Cancellation.IsCancellationRequested)
         {

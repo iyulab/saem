@@ -124,6 +124,60 @@ public sealed class MaterializeCliTests
         Assert.Equal($"group g-plant: 1 edge(s) written, 0 unchanged, 0 retired; as of {write.ReadFrom:O}.", output.ToString().Trim());
     }
 
+    /// <summary>
+    /// Two rows under one key do not stop the pass: the entity gets no edge, the rest are written, and the pass says how many such
+    /// entities it skipped and names them. A comparison afterwards says the same and agrees with what the pass wrote.
+    /// </summary>
+    [Fact]
+    public async Task A_pass_over_rows_that_share_a_key_skips_that_entity_writes_the_rest_and_says_so()
+    {
+        var formbase = new FakeFormbase();
+        var output = new StringWriter();
+        var openers = new Dictionary<string, SourceOpener>
+        {
+            ["mes"] = _ => ValueTask.FromResult<ISourceSession>(new Table([Row("WO-1", "I-100"), Row("WO-1", "I-200"), Row("WO-2", "I-100")])),
+        };
+        var iris = new EntityIris(new Uri("https://example.org/ontology/"));
+
+        var write = await MaterializeRun.RunAsync(Plant, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), null, output, TestContext.Current.CancellationToken);
+        var verified = new StringWriter();
+        var agrees = await MaterializeRun.VerifyAsync(Plant, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), null, verified, TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 1), (write.Written, write.Contradictory));
+        var lines = output.ToString().Trim().ReplaceLineEndings("\n").Split('\n');
+        Assert.Equal($"group g-plant: 1 edge(s) written, 0 unchanged, 0 retired; 1 contradictory, skipped; as of {write.ReadFrom:O}.", lines[0]);
+        Assert.Equal("group g-plant: more than one row is https://example.org/ontology/WorkOrder/WO-1, which 'orders_item' leaves; no edge is kept for it.", lines[1]);
+        Assert.Equal(2, lines.Length);
+        Assert.True(agrees.Agrees);
+        Assert.Equal(1, agrees.Contradictory);
+        Assert.Contains("1 contradictory", verified.ToString(), StringComparison.Ordinal);
+        Assert.Contains("https://example.org/ontology/WorkOrder/WO-1", verified.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>An identity over a type whose rows share a key is still matched by the pass that skipped that entity's edge.</summary>
+    [Fact]
+    public async Task A_pass_over_rows_that_share_a_key_still_matches_its_identities()
+    {
+        var formbase = new FakeFormbase();
+        var duplicates = Ontology.Ontology.Create(
+        [
+            .. Plant.EntityTypes.Values, .. Plant.Relations.Values,
+            new IdentityDeclaration("same_order", "WorkOrder", "WorkOrder", IdentityDecision.Automatic) { Match = [new FieldPair("item", "item")] },
+        ]);
+        var openers = new Dictionary<string, SourceOpener>
+        {
+            ["mes"] = _ => ValueTask.FromResult<ISourceSession>(new Table([Row("WO-1", "I-100"), Row("WO-1", "I-200"), Row("WO-2", "I-100")])),
+        };
+        var output = new StringWriter();
+
+        var write = await MaterializeRun.RunAsync(
+            duplicates, openers, "g-plant", new EntityIris(new Uri("https://example.org/ontology/")),
+            new FormbaseEdgeStore(formbase.Client), new FormbaseIdentityStore(formbase.Client), output, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, write.Contradictory);
+        Assert.Contains("identified thing(s)", output.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_pass_with_a_store_for_identities_files_what_each_finds_after_the_edges()
     {
@@ -187,7 +241,7 @@ public sealed class MaterializeCliTests
         Assert.All(formbase.Type("identity_grounds").Rows, r => Assert.Equal("supplier-names", (string?)r.Body!["rule"]));
 
         var verified = new StringWriter();
-        Assert.True(await MaterializeRun.VerifyAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), store, verified, ct));
+        Assert.True((await MaterializeRun.VerifyAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), store, verified, ct)).Agrees);
 
         // The identity dropped from the catalog leaves no fit behind.
         await MaterializeRun.RunAsync(

@@ -57,10 +57,10 @@ internal static class ExecutorJobs
         async Task<JobOutcome> PassAsync(bool changedOnly, TextWriter output, CancellationToken cancellationToken)
         {
             using var group = await open(cancellationToken).ConfigureAwait(false);
-            await MaterializeRun.RunAsync(
+            var write = await MaterializeRun.RunAsync(
                 group.Ontology, group.Openers, run.Group, iris,
                 new FormbaseEdgeStore(group.Store, run.StoreNamespace), new FormbaseIdentityStore(group.Store, run.StoreNamespace), output, cancellationToken, changedOnly).ConfigureAwait(false);
-            return new JobOutcome(true);
+            return new JobOutcome(true, ExitCode: JobOutcome.ExitCodeOf(write.Contradictory));
         }
 
         return new Dictionary<string, JobWork>(StringComparer.Ordinal)
@@ -69,10 +69,10 @@ internal static class ExecutorJobs
             ["verify"] = async (_, output, cancellationToken) =>
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
-                var agrees = await MaterializeRun.VerifyAsync(
+                var verified = await MaterializeRun.VerifyAsync(
                     group.Ontology, group.Openers, run.Group, iris,
                     new FormbaseEdgeStore(group.Store, run.StoreNamespace), new FormbaseIdentityStore(group.Store, run.StoreNamespace), output, cancellationToken).ConfigureAwait(false);
-                return new JobOutcome(agrees);
+                return new JobOutcome(verified.Agrees, ExitCode: JobOutcome.ExitCodeOf(verified.Contradictory));
             },
 
             // A pass: the group's edges, then what its identities find, made to be what the sources give now.

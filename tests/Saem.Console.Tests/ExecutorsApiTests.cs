@@ -112,15 +112,46 @@ public sealed class ExecutorsApiTests
         Assert.Empty(executors.Requests);
     }
 
+    /// <summary>
+    /// A check's lines cite records by key, which the builder may not be able to read at the source, so they are not passed on as
+    /// printed. What the check found is still said: the same lines, made from the report without the records.
+    /// </summary>
     [Fact]
-    public async Task A_check_is_shown_without_the_records_it_cites_and_without_its_lines()
+    public async Task A_check_is_shown_without_the_records_it_cites_and_says_what_it_found()
     {
         var executors = new FakeExecutors
         {
             Reply = new ExecutorReply(200, JsonNode.Parse(
                 """
-                {"id":"0123456789abcdef0123456789abcdef","kind":"check","state":"failed","output":"  FAIL Item [key] 2 rows share a key — e.g. I-100, I-200\n",
-                 "report":"{\"holds\":false,\"findings\":[{\"type\":\"Item\",\"kind\":\"key\",\"violation\":true,\"records\":[\"I-100\",\"I-200\"]}]}"}
+                {"id":"0123456789abcdef0123456789abcdef","kind":"check","state":"failed","exitCode":1,
+                 "output":"  FAIL Item [duplicateKey] rows share a key of 'item_code' — e.g. I-100, I-200\n  ok   Item [read] 3 row(s) read\n1 declaration finding(s) do not hold for the rows this account reads.\n",
+                 "report":"{\"holds\":false,\"findings\":[{\"type\":\"Item\",\"relation\":null,\"kind\":\"duplicateKey\",\"violation\":true,\"what\":\"rows share a key of 'item_code'\",\"count\":2,\"records\":[\"I-100\",\"I-200\"]},{\"type\":\"WorkOrder\",\"relation\":\"orders_item\",\"kind\":\"resolved\",\"violation\":false,\"what\":\"3 of 3 value(s) name an 'Item'\",\"count\":0,\"records\":[]}]}"}
+                """)),
+        };
+        var (server, builder, _) = await StartAsync(executors);
+        await using var scope = server;
+
+        var job = await builder.GetFromJsonAsync<JsonElement>("api/executors/plant/jobs/0123456789abcdef0123456789abcdef", TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            "  FAIL Item [duplicateKey] rows share a key of 'item_code' (2)\n  ok   WorkOrder.orders_item [resolved] 3 of 3 value(s) name an 'Item'\n1 declaration finding(s) do not hold for the rows the group's account reads.\n",
+            job.GetProperty("output").GetString());
+        Assert.True(job.GetProperty("outputWithheld").GetBoolean());
+        var finding = job.GetProperty("report").GetProperty("findings")[0];
+        Assert.Equal(2, finding.GetProperty("recordsCited").GetInt32());
+        Assert.False(finding.TryGetProperty("records", out _));
+        Assert.DoesNotContain("I-100", job.GetRawText());
+    }
+
+    /// <summary>A check whose report cannot be read has nothing to make its lines from: they stay withheld, and the job says so.</summary>
+    [Fact]
+    public async Task A_check_whose_report_cannot_be_read_shows_no_lines()
+    {
+        var executors = new FakeExecutors
+        {
+            Reply = new ExecutorReply(200, JsonNode.Parse(
+                """
+                {"id":"0123456789abcdef0123456789abcdef","kind":"check","state":"failed","output":"  FAIL Item [duplicateKey] rows share a key — e.g. I-100\n","report":"not json"}
                 """)),
         };
         var (server, builder, _) = await StartAsync(executors);
@@ -130,9 +161,6 @@ public sealed class ExecutorsApiTests
 
         Assert.Equal("", job.GetProperty("output").GetString());
         Assert.True(job.GetProperty("outputWithheld").GetBoolean());
-        var finding = job.GetProperty("report").GetProperty("findings")[0];
-        Assert.Equal(2, finding.GetProperty("recordsCited").GetInt32());
-        Assert.False(finding.TryGetProperty("records", out _));
         Assert.DoesNotContain("I-100", job.GetRawText());
     }
 

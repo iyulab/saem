@@ -235,7 +235,9 @@ internal static partial class ExecutorsApi
     /// <summary>
     /// A job as a builder sees it. A check's lines and report cite the records that broke a declaration, which the group's
     /// account read and the builder may not be able to read at the source — they are cut as they are from the report file
-    /// the console shows (saem constitution §2), and the report is JSON, not a string holding JSON.
+    /// the console shows (saem constitution §2), and the report is JSON, not a string holding JSON. The lines are not passed
+    /// on as printed; they are made again from the report without its records (<see cref="CheckLines"/>), so a check still
+    /// says what it found, and <c>outputWithheld</c> says the lines are not the executor's own.
     /// </summary>
     internal static JsonNode? Shape(JsonNode? reply)
     {
@@ -262,9 +264,9 @@ internal static partial class ExecutorsApi
                     }
                 }
 
-                if (shown["kind"]?.GetValue<string>() == "check")
+                if (shown["kind"] is JsonValue kind && kind.TryGetValue<string>(out var named) && named == "check")
                 {
-                    shown["output"] = "";
+                    shown["output"] = CheckLines(shown["report"] as JsonObject);
                     shown["outputWithheld"] = true;
                 }
 
@@ -272,5 +274,36 @@ internal static partial class ExecutorsApi
             default:
                 return reply;
         }
+    }
+
+    /// <summary>
+    /// What a check found, as its command prints it and without the records each line cites: one line a finding — whether it
+    /// holds, what it is about, its kind and what was found, with how many rows a violation is about — then how many do not
+    /// hold. Made from the report, never from the executor's lines, so no key a line cited can come through; empty when
+    /// there is no report to make them from.
+    /// </summary>
+    internal static string CheckLines(JsonObject? report)
+    {
+        if (report?["findings"] is not JsonArray findings)
+        {
+            return "";
+        }
+
+        static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        var lines = new System.Text.StringBuilder();
+        var violations = 0;
+        foreach (var finding in findings.OfType<JsonObject>())
+        {
+            var violation = finding["violation"] is JsonValue flag && flag.TryGetValue<bool>(out var isViolation) && isViolation;
+            violations += violation ? 1 : 0;
+            var subject = Text(finding["relation"]) is { } relation ? $"{Text(finding["type"])}.{relation}" : Text(finding["type"]);
+            var count = violation && finding["count"] is JsonValue counted && counted.TryGetValue<int>(out var rows) ? $" ({rows})" : "";
+            lines.Append(violation ? "  FAIL " : "  ok   ").Append(subject).Append(" [").Append(Text(finding["kind"])).Append("] ").Append(Text(finding["what"])).Append(count).Append('\n');
+        }
+
+        lines.Append(violations == 0
+            ? "Every declaration holds for the rows the group's account reads."
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{violations} declaration finding(s) do not hold for the rows the group's account reads.")).Append('\n');
+        return lines.ToString();
     }
 }
