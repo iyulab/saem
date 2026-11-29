@@ -84,7 +84,7 @@ services:
     restart: "no"
 
   formbase:
-    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.37.0}
+    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.38.0}
     environment:
       Formbase__Store: Durable
       ConnectionStrings__Formbase: Host=forms-db;Database=formbase;Username=formbase;Password=${SAEM_FORMBASE_DB_PASSWORD}
@@ -115,7 +115,7 @@ services:
     restart: "no"
 
   formbase-g-plant: &group-store
-    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.37.0}
+    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.38.0}
     entrypoint: ["sh", "-c", ". /secrets/g-plant.env && exec dotnet Formbase.Host.dll"]
     environment: &group-store-env
       Formbase__Store: Durable
@@ -191,6 +191,11 @@ services:
       Saem__Sources__MorphDb__forms__Url: http://forms:8080
       Saem__Sources__MorphDb__forms__ProjectId: ${SAEM_SOURCE_PROJECT_ID}
       Saem__Sources__MorphDb__forms__Audience: morphdb
+      # The Formbase that projects the source's tables: the server asks it whether a projection is current and what it
+      # could not put in a column, so a value the table lacks is not stated as empty.
+      Saem__Sources__Projections__forms__Url: http://formbase:8080
+      Saem__Sources__Projections__forms__FormTypes__items: items
+      Saem__Sources__Projections__forms__FormTypes__work_orders: work_orders
       Saem__Sources__TokenExchange__TokenEndpoint: http://issuer.localhost:${SAEM_ISSUER_PORT}/rig/token
       Saem__Sources__TokenExchange__ClientId: saem
       Saem__Sources__TokenExchange__ClientSecret: ${SAEM_EXCHANGE_CLIENT_SECRET}
