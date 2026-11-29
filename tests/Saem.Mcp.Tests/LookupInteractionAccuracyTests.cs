@@ -134,18 +134,37 @@ public sealed class LookupInteractionAccuracyTests
         Assert.Equal([("WorkOrder", "read"), ("Item", "failed")], accessed);
     }
 
-    /// <summary>A source that answers a key with two rows is a fault; its message names the key to nobody who reads the log.</summary>
+    /// <summary>
+    /// A key that two rows answer is the declaration and the data disagreeing — an error of its own, not a source that failed and not a
+    /// refusal — and the key is in nothing a reader of the message, the log, the event or the span sees.
+    /// </summary>
     [Fact]
-    public async Task A_key_that_two_rows_answer_is_not_written_to_the_log()
+    public async Task A_key_that_two_rows_answer_is_an_error_of_its_own_and_is_written_nowhere()
     {
         var ct = TestContext.Current.CancellationToken;
+        var tags = new List<string>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Saem.Mcp",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => tags.AddRange(activity.Tags.Select(t => $"{t.Key}={t.Value}")),
+        };
+        ActivitySource.AddActivityListener(listener);
         await using var server = await TestServer.StartAsync(OntologyJson, new FailingOn(failure: null, twoRowsFor: "work_orders"), Audit);
         await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
 
         var result = await alice.CallToolAsync("lookup", Call("WorkOrder", "WO-3", [], ["note"]), cancellationToken: ct);
 
         Assert.True(result.IsError);
-        Assert.DoesNotContain("WO-3", string.Join('\n', server.Logs.Lines), StringComparison.Ordinal);
+        var said = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("'wo_no' as the key of 'WorkOrder'", said, StringComparison.Ordinal);
+        Assert.Contains("more than one row for one key", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("A source failed", said, StringComparison.Ordinal);
+        var interaction = Interaction(Assert.Single(Interactions(server)));
+        Assert.Equal(("invalid", "ambiguous_key"), (interaction.GetProperty("outcome").GetString(), interaction.GetProperty("errorType").GetString()));
+        Assert.False(interaction.TryGetProperty("refusal", out _));
+        Assert.Contains("\"status_detail\":\"ambiguous_key\"", string.Join('\n', server.Logs.Lines), StringComparison.Ordinal);
+        Assert.DoesNotContain("WO-3", string.Join('\n', server.Logs.Lines.Concat(tags)) + said, StringComparison.Ordinal);
     }
 
     /// <summary>The trace is the caller's to choose: two calls under one trace are still two interactions, each with its own id.</summary>

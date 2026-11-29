@@ -206,7 +206,11 @@ backwards, the edges built for groups — so a reference written `0007` reaches 
 claim carries its field's declared kind (`fieldKind`), and the tool's description lists the kinds: a
 `freeText` value is whatever a person typed, so a consumer can hold it apart from instructions. A lookup is checked
 against the declarations before any source is asked: a type, relation or field the ontology does
-not declare is a malformed question, answered as an error rather than as a refusal. The
+not declare is a malformed question, answered as an error rather than as a refusal. A key that the
+source answers with more than one row is an error of its own too: the ontology declares the column as
+the type's key and the data says otherwise, so nothing is stated — said as that mismatch, naming the
+type and its key column and never the key, not as a source that failed and not as a refusal (the
+interaction log records it as `invalid` with the error type `ambiguous_key`). The
 declarations are read behind a catalog port; the first adapter reads a JSON file and is re-read on
 every lookup. The walk itself (`Saem.Query`) reads one source row at a time through sessions opened
 as the person the lookup is for, follows each relation by the value it read, and builds the answer

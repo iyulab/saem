@@ -52,7 +52,52 @@ public class LookupWalkerTests
         ("mes", "jobs", "J-1", new() { ["part_ref"] = "0007" }, ["alice"]),
         ("mes", "materials", "M-1", new() { ["mat_name"] = "Bracket" }, ["alice", "bob"]),
         ("mes", "materials", "M-2", new() { ["mat_name"] = "Bracket (old code)" }, ["alice"]),
+        // Two rows under one key of the column their type declares as its key.
+        ("mes", "readings", "R-1", new() { ["line"] = "L-1", ["value"] = 4 }, ["alice"]),
+        ("mes", "readings", "R-1", new() { ["line"] = "L-1", ["value"] = 6 }, ["alice"]),
+        ("mes", "readings", "R-2", new() { ["line"] = "L-2", ["value"] = 8 }, ["alice"]),
+        ("mes", "samples", "SM-1", new() { ["reading_ref"] = "R-1" }, ["alice"]),
     ];
+
+    private static readonly LookupWalker Measured = new(new FixedCatalog(Ontology.Ontology.Create(
+    [
+        new EntityTypeDeclaration("Reading", "mes", "readings", "reading_no", new Dictionary<string, string> { ["line"] = "line", ["value"] = "value" }),
+        new EntityTypeDeclaration("Sample", "mes", "samples", "sample_no", new Dictionary<string, string> { ["reading"] = "reading_ref" }),
+        new RelationDeclaration("taken_as", "Sample", "reading", "Reading"),
+    ])), new FixedClock(ReadAt));
+
+    /// <summary>
+    /// A key that more than one row answers is neither a refusal nor a source that failed: the declaration says the column names one
+    /// row and the data says otherwise. Said as that, wherever the walk meets it, and never with the key.
+    /// </summary>
+    [Theory]
+    [InlineData("by its key")]
+    [InlineData("by a field whose matches share one key")]
+    [InlineData("at the end of a relation")]
+    public async Task A_key_that_more_than_one_row_answers_is_a_mismatch_of_the_declaration_and_the_data(string reached)
+    {
+        var sessions = new FakeSessions("alice");
+        LookupCall call = reached switch
+        {
+            "by its key" => new(new EntityKey("Reading", "R-1"), [], ["value"]),
+            "by a field whose matches share one key" => new(new LookupStart("Reading", where: new FieldMatch("line", "L-1")), [], ["value"]),
+            _ => new(new EntityKey("Sample", "SM-1"), ["taken_as"], ["value"]),
+        };
+
+        var thrown = await Assert.ThrowsAsync<AmbiguousKeyException>(() => Measured.RunAsync(call, sessions, TestContext.Current.CancellationToken));
+
+        Assert.Equal(("Reading", "reading_no"), (thrown.Type, thrown.KeyColumn));
+        Assert.Contains("'reading_no' as the key of 'Reading'", thrown.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("R-1", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_key_one_row_answers_is_read_beside_keys_that_are_not()
+    {
+        var answer = Assert.IsType<Answered>(await Measured.RunAsync(new LookupCall(new EntityKey("Reading", "R-2"), [], ["value"]), new FakeSessions("alice"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(8, Assert.Single(answer.Claims).Value.GetInt32());
+    }
 
     private static Task<LookupAnswer> Run(FakeSessions sessions, string start, string key, string[] path, string[] read) =>
         Walker.RunAsync(new LookupCall(new EntityKey(start, key), path, read), sessions, TestContext.Current.CancellationToken);

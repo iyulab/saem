@@ -199,6 +199,14 @@ internal sealed partial class LookupTool
             Record("invalid", errorType: "too_broad");
             return Error(e.Message);
         }
+        catch (AmbiguousKeyException e)
+        {
+            // The declaration and the data disagree: no source failed and nothing is refused. Said with the type and its key column; the key
+            // asked for is in neither the message nor the log.
+            LogAmbiguousKey(lookupId, e.Type ?? Undeclared, e.KeyColumn ?? Undeclared);
+            Record("invalid", errorType: "ambiguous_key");
+            return Error(e.Message);
+        }
         catch (UnknownTermException e)
         {
             // The question is malformed, which is not a refusal: a refusal is an answer about the sources.
@@ -419,6 +427,9 @@ internal sealed partial class LookupTool
 
     /// <summary>What the log says in place of a name the ontology does not declare.</summary>
     private const string Undeclared = "(undeclared)";
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "lookup {LookupId} read more than one row for one key of '{Type}', whose declared key is '{KeyColumn}'; the declaration and the data disagree")]
+    private partial void LogAmbiguousKey(string lookupId, string type, string keyColumn);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "lookup {LookupId} for {Person} failed at a source")]
     private partial void LogLookupFailed(Exception exception, string lookupId, string person);
