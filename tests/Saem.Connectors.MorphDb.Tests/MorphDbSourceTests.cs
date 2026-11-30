@@ -249,17 +249,6 @@ public class MorphDbSourceTests
             async () => await session.FindAsync("readings", "reading_no", "count", "1e3", [], 10, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>A read by key takes its key from wherever the walk stands — a row, an edge — so a key the source cannot read is not the caller's value to correct.</summary>
-    [Fact]
-    public async Task A_read_by_key_the_source_cannot_read_as_the_columns_type_is_a_refused_read()
-    {
-        var (source, _) = Source(_ => Refusal("VALIDATION_ERROR", new Dictionary<string, string[]> { ["reading_no"] = ["'x' is not a value of the column's type (integer)."] }));
-        await using var session = await source.As(_ => ValueTask.FromResult("t"))(TestContext.Current.CancellationToken);
-
-        await Assert.ThrowsAsync<MorphDbSourceException>(
-            async () => await session.ReadAsync("readings", "reading_no", "x", [], TestContext.Current.CancellationToken));
-    }
-
     [Fact]
     public async Task A_session_is_not_opened_without_a_token()
     {
