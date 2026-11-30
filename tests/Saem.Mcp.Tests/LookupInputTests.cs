@@ -13,6 +13,9 @@ public sealed class LookupInputTests
         ]
         """;
 
+    private static readonly string[] ThroughOf = ["of"];
+    private static readonly string[] ReadName = ["name"];
+
     private static FakeLogins Alice() => new(new()
     {
         ["alice"] = new() { ["work_orders"] = [FakeLogins.Row("WO-3", ("note", "n"), ("item_code", "I-200"))] },
@@ -110,16 +113,83 @@ public sealed class LookupInputTests
         Assert.Contains("A source failed", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
     }
 
-    /// <summary>A source whose every find is refused as comparing <paramref name="column"/> with a value it cannot hold.</summary>
-    private sealed class Uncomparable(string column) : ISourceLogins
+    /// <summary>
+    /// A key the source cannot read as the key column's kind — text where the key is a number — is the caller's to correct, as a
+    /// value is: an error about the arguments naming the key, not a source that failed, and with nothing of the key in the log.
+    /// </summary>
+    [Fact]
+    public async Task A_key_the_source_cannot_read_as_the_keys_kind_is_an_error_about_the_arguments()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(OntologyJson, new Uncomparable("wo_no", keys: true));
+        await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var result = await alice.CallToolAsync("lookup", Call(["note"], key: "CANARY-not-a-number"), cancellationToken: ct);
+
+        Assert.True(result.IsError);
+        var message = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.StartsWith("The arguments are not a lookup", message, StringComparison.Ordinal);
+        Assert.Contains("'key'", message, StringComparison.Ordinal);
+        Assert.Contains("'WorkOrder'", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("source failed", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(server.Logs.Lines, l => l.StartsWith("interaction ", StringComparison.Ordinal)
+            && l.Contains("\"outcome\":\"invalid\"", StringComparison.Ordinal) && l.Contains("\"errorType\":\"malformed_arguments\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("CANARY", message + string.Join('\n', server.Logs.Lines), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The same refusal for a key the walk took from a row — a reference whose value the next type's key cannot hold — is the data's,
+    /// not the caller's: it stays a source that failed.
+    /// </summary>
+    [Fact]
+    public async Task A_key_the_walk_took_from_a_row_that_the_source_cannot_read_is_still_a_source_failure()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string twoTypes = """
+            [
+              { "kind": "entityType", "name": "WorkOrder", "system": "mes", "table": "work_orders", "key": "wo_no",
+                "fields": { "note": "note", "item": "item_code" } },
+              { "kind": "entityType", "name": "Item", "system": "mes", "table": "items", "key": "code", "fields": { "name": "name" } },
+              { "kind": "relation", "name": "of", "from": "WorkOrder", "to": "Item", "via": "item" }
+            ]
+            """;
+        await using var server = await TestServer.StartAsync(twoTypes, new Uncomparable("code", keys: true, exceptTable: "work_orders"));
+        await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var result = await alice.CallToolAsync("lookup", new Dictionary<string, object?>
+        {
+            ["start"] = new Dictionary<string, object?> { ["type"] = "WorkOrder", ["key"] = "WO-3" },
+            ["path"] = ThroughOf,
+            ["read"] = ReadName,
+        }, cancellationToken: ct);
+
+        Assert.True(result.IsError);
+        Assert.Contains("A source failed", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A source whose every find — or, with <paramref name="keys"/>, every read by key outside <paramref name="exceptTable"/> — is
+    /// refused as comparing <paramref name="column"/> with a value it cannot hold.
+    /// </summary>
+    private sealed class Uncomparable(string column, bool keys = false, string? exceptTable = null) : ISourceLogins
     {
         public Saem.Query.ISourceSessions SessionsFor(Person person, PresentedToken token, string lookupId) => new Saem.Query.PersonSessions(
-            new Dictionary<string, Saem.Query.SourceOpener> { ["mes"] = _ => ValueTask.FromResult<Saem.Query.ISourceSession>(new Session(column)) });
+            new Dictionary<string, Saem.Query.SourceOpener> { ["mes"] = _ => ValueTask.FromResult<Saem.Query.ISourceSession>(new Session(column, keys, exceptTable)) });
 
-        private sealed class Session(string column) : Saem.Query.ISourceSession
+        private sealed class Session(string column, bool keys, string? exceptTable) : Saem.Query.ISourceSession
         {
-            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
-                ValueTask.FromResult<IReadOnlyList<Saem.Query.SourceRow>>([]);
+            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            {
+                if (table == exceptTable)
+                {
+                    var values = columns.ToDictionary(c => c, _ => System.Text.Json.JsonSerializer.SerializeToElement("x"), StringComparer.Ordinal);
+                    return ValueTask.FromResult<IReadOnlyList<Saem.Query.SourceRow>>([new Saem.Query.SourceRow(key, values)]);
+                }
+
+                return keys
+                    ? throw new Saem.Query.UncomparableValueException(column)
+                    : ValueTask.FromResult<IReadOnlyList<Saem.Query.SourceRow>>([]);
+            }
 
             public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> FindAsync(string table, string keyColumn, string column1, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
                 throw new Saem.Query.UncomparableValueException(column);

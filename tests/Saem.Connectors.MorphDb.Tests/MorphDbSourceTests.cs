@@ -212,6 +212,20 @@ public class MorphDbSourceTests
         Assert.DoesNotContain("1e3", refused.ToString(), StringComparison.Ordinal);
     }
 
+    /// <summary>A read by key compares the key column with a key the caller may have written: the same refusal is said the same way.</summary>
+    [Fact]
+    public async Task A_read_whose_key_the_source_cannot_read_as_the_key_columns_type_says_so_by_the_column()
+    {
+        var (source, _) = Source(_ => Refusal("VALIDATION_ERROR", new Dictionary<string, string[]> { ["reading_no"] = ["'abc' is not a value of the column's type (integer)."] }));
+        await using var session = await source.As(_ => ValueTask.FromResult("t"))(TestContext.Current.CancellationToken);
+
+        var refused = await Assert.ThrowsAsync<Saem.Query.UncomparableValueException>(
+            async () => await session.ReadAsync("readings", "reading_no", "abc", [], TestContext.Current.CancellationToken));
+
+        Assert.Equal("reading_no", refused.Column);
+        Assert.DoesNotContain("abc", refused.ToString(), StringComparison.Ordinal);
+    }
+
     /// <summary>Anything else the source refuses a find with is still the source refusing: another code, another column, no body to read.</summary>
     [Theory]
     [InlineData("another code")]

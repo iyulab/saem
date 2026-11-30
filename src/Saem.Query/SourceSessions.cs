@@ -24,6 +24,10 @@ public interface ISourceSession : IAsyncDisposable
     /// <paramref name="key"/>, with the named columns. Returns no row when there is none the person
     /// may see.
     /// </summary>
+    /// <exception cref="UncomparableValueException">
+    /// The source can tell that it refused the read because <paramref name="key"/> is not a value <paramref name="keyColumn"/> holds.
+    /// A source that cannot tell fails the read as it fails any other.
+    /// </exception>
     ValueTask<IReadOnlyList<SourceRow>> ReadAsync(
         string table,
         string keyColumn,
@@ -201,9 +205,9 @@ public sealed class SkippedFields
 public sealed record SourceRow(string Key, IReadOnlyDictionary<string, JsonElement> Values);
 
 /// <summary>
-/// A source refused to compare a column with the value a find gave it: the value is not one the column's type holds —
-/// text where the column holds a number, say. The source did not fail and no row was looked at; the value is what to
-/// correct. It carries the column and nothing of the value.
+/// A source refused to compare a column with the value a find or a read by key gave it: the value is not one the column's
+/// type holds — text where the column holds a number, say. The source did not fail and no row was looked at; the value is
+/// what to correct. It carries the column and nothing of the value.
 /// </summary>
 public sealed class UncomparableValueException : Exception
 {
@@ -223,6 +227,22 @@ public sealed class UncomparableValueException : Exception
         Column = column;
     }
 
-    /// <summary>The column the find compared.</summary>
+    /// <summary>
+    /// Creates the exception for the read of the entity a lookup starts from by its key: <paramref name="column"/> is that
+    /// type's key column, and the key is the one the caller wrote.
+    /// </summary>
+    public UncomparableValueException(string column, bool startKey)
+        : this(column)
+    {
+        StartKey = startKey;
+    }
+
+    /// <summary>The column the find or the read compared.</summary>
     public string? Column { get; }
+
+    /// <summary>
+    /// Whether what could not be compared is the key a lookup starts from — the caller's own, where a key the walk took
+    /// from a row is the data's.
+    /// </summary>
+    public bool StartKey { get; }
 }

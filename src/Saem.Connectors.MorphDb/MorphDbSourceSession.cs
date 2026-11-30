@@ -41,7 +41,7 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
         ArgumentNullException.ThrowIfNull(columns);
 
         var rows = new List<SourceRow>();
-        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadByKey(table, keyColumn, key, columns, page), cancellationToken).ConfigureAwait(false))
+        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadByKey(table, keyColumn, key, columns, page), cancellationToken, compared: keyColumn).ConfigureAwait(false))
         {
             rows.Add(row);
         }

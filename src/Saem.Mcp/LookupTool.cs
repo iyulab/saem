@@ -215,6 +215,13 @@ internal sealed partial class LookupTool
             return Error($"The arguments are not a lookup: the 'value' given for '{asked.Field}' of '{call.Start.Type}' is not a value that field holds — "
                 + "its source reads the field as another kind of value (a number, a date) and could not read this one as that. Nothing was read.");
         }
+        catch (UncomparableValueException e) when (e.StartKey && call.Start.Where is null)
+        {
+            // The same for the key the lookup starts from: the caller wrote it, and nothing of it is said or logged.
+            Record("invalid", errorType: "malformed_arguments");
+            return Error($"The arguments are not a lookup: the 'key' given for '{call.Start.Type}' is not a value that type's key holds — "
+                + "its source reads the key as another kind of value (a number, a date) and could not read this one as that. Nothing was read.");
+        }
         catch (AmbiguousKeyException e)
         {
             // The declaration and the data disagree: no source failed and nothing is refused. Said with the type and its key column; the key

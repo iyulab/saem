@@ -227,7 +227,7 @@ public sealed class LookupWalker
             var survivors = new List<(Branch Branch, SourceRow Row)>();
             foreach (var branch in frontier)
             {
-                if ((branch.Row ?? await ReadAsync(open, sessions, trace, at, branch.Key, fields, cancellationToken).ConfigureAwait(false)) is { } row)
+                if ((branch.Row ?? await ReadAsync(open, sessions, trace, at, branch.Key, fields, cancellationToken, startKey: branch.Hops.Count == 0).ConfigureAwait(false)) is { } row)
                 {
                     survivors.Add((branch, row));
                 }
@@ -327,7 +327,7 @@ public sealed class LookupWalker
             var seen = new List<Branch>();
             foreach (var branch in frontier)
             {
-                if (branch.Row is not null || await ReadAsync(open, sessions, trace, leaves, branch.Key, [], cancellationToken).ConfigureAwait(false) is not null)
+                if (branch.Row is not null || await ReadAsync(open, sessions, trace, leaves, branch.Key, [], cancellationToken, startKey: branch.Hops.Count == 0).ConfigureAwait(false) is not null)
                 {
                     seen.Add(branch);
                 }
@@ -445,7 +445,8 @@ public sealed class LookupWalker
         EntityTypeDeclaration type,
         string key,
         IReadOnlyList<string> fields,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool startKey = false)
     {
         var session = await SessionAsync(open, sessions, type.System, cancellationToken).ConfigureAwait(false);
 
@@ -455,6 +456,12 @@ public sealed class LookupWalker
         try
         {
             rows = await session.ReadAsync(type.Table, type.Key, key, columns, cancellationToken).ConfigureAwait(false);
+        }
+        catch (UncomparableValueException e) when (startKey && e.Column == type.Key)
+        {
+            // The entity the walk starts from, asked for by a key its key column cannot hold: no record was asked for — there
+            // is no record such a key could name — so the trace gets none, and the caller is told which member to correct.
+            throw new UncomparableValueException(type.Key, startKey: true);
         }
         catch
         {
