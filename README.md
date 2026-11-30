@@ -218,9 +218,10 @@ source answers with more than one row is an error of its own too: the ontology d
 the type's key and the data says otherwise, so nothing is stated — said as that mismatch, naming the
 type and its key column and never the key, not as a source that failed and not as a refusal (the
 interaction log records it as `invalid` with the error type `ambiguous_key`). A start's `key`
-and a `where`'s `value` are written as strings whatever the field holds, and a value the source says
-its column cannot hold — text where the column is a number — is an error about the arguments naming
-the field, where the source can tell (a MorphDB source does), rather than a source that failed. The
+and a `where`'s `value` are written as strings whatever the field holds, and a value or a start key the
+source says its column cannot hold — text where the column is a number — is an error about the arguments
+naming the field or the key, where the source can tell (a MorphDB source does), rather than a source
+that failed. A key the walk took from a row is the data's, and a source that refuses it has failed. The
 declarations are read behind a catalog port; the first adapter reads a JSON file and is re-read on
 every lookup. The walk itself (`Saem.Query`) reads one source row at a time through sessions opened
 as the person the lookup is for, follows each relation by the value it read, and builds the answer
