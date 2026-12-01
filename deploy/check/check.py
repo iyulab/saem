@@ -280,6 +280,15 @@ def main() -> None:
     sys.exit(1 if failed else 0)
 
 
+def agrees(verify: dict) -> bool:
+    """Whether a verify job found the copy equal to what a whole pass gives.
+
+    Its state says so, not its exit code: a copy that agrees while the source holds contradictory records
+    ends `succeeded` with exit code 3, and only a copy that differs ends `failed`.
+    """
+    return verify.get("state") == "succeeded"
+
+
 def change(inst: Install) -> None:
     """A record corrected and another retired (both appends), then the changed-rows pass and the whole pass."""
     before = {i: http("GET", f"{FORMBASE}/documents/{i}")[1] for i in inst.doc_ids}
@@ -289,7 +298,7 @@ def change(inst: Install) -> None:
     for g in GROUPS:
         j = inst.job(g, "changed-pass")
         row(f"change changed-pass {g}", j["state"] == "succeeded", first_line(j))
-        differ += inst.job(g, "verify")["exitCode"] != 0
+        differ += not agrees(inst.job(g, "verify"))
     row("change incremental = whole", differ == 0, f"groups whose copy after the changed-rows pass differs from what a whole pass gives: {differ} (threshold = 0)")
     http("DELETE", f"{FORMBASE}/formtypes/work_orders/records?recordKey=WO-2702")
     http("POST", f"{FORMBASE}/formtypes/work_orders/projection")
@@ -302,7 +311,7 @@ def change(inst: Install) -> None:
     for g in GROUPS:
         inst.job(g, "pass")
         v = inst.job(g, "verify")
-        row(f"change whole pass then verify {g}", v["exitCode"] == 0, first_line(v))
+        row(f"change whole pass then verify {g}", agrees(v), first_line(v))
     p500, _ = inst.reverse("pat", "I-500")
     row("change after the whole pass", "WO-2702" not in claims_of(p500), f"I-500 answers {sorted(claims_of(p500))}")
     same = sum(1 for i, was in before.items() if http("GET", f"{FORMBASE}/documents/{i}")[1] == was)
