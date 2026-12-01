@@ -31,11 +31,36 @@
     "changedAt": "_updated_at"
   },
   {
+    "kind": "entityType",
+    "name": "readings",
+    "system": "forms",
+    "table": "readings",
+    "key": "reading_no",
+    "fields": {
+      "amount": "amount",
+      "count": "count",
+      "taken_at": "taken_at",
+      "wo_no": "wo_no",
+      "owner": "owner"
+    },
+    "record": [
+      "fb_doc_id"
+    ]
+  },
+  {
     "kind": "relation",
     "name": "item",
     "from": "work_orders",
     "via": "item_code",
     "to": "items",
     "inverse": "produced_by"
+  },
+  {
+    "kind": "relation",
+    "name": "order",
+    "from": "readings",
+    "via": "wo_no",
+    "to": "work_orders",
+    "inverse": "readings_of"
   }
 ]

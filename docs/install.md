@@ -31,9 +31,11 @@ add `127.0.0.1 issuer.localhost` to your hosts file. Change the ports in `deploy
 
 ## Try the sample
 
-The install files sixteen documents into the forms source (items and work orders, filed by `alice`, `bob`, `olive`, `pat` and
-`nobody`) and leaves a sample catalog waiting as a draft. Some rows carry a `CANARY` value: a mark that must reach no one who may
-not read its row.
+The install files twenty-two documents into the forms source (items, work orders and readings, filed by `alice`, `bob`, `olive`,
+`pat` and `nobody`) and leaves a sample catalog waiting as a draft. Some rows carry a `CANARY` value: a mark that must reach no one
+who may not read its row. The readings are `pat`'s and hard to carry: an exact whole number past 2^53, an offset time, a decimal and a
+date the table cannot hold (an answer lists them as unread, never as empty), a key with spaces, and a key that two rows share (the
+copy keeps no edge for it, and a pass that skips it ends with exit code 3 and still succeeds).
 
 1. In the console, open **Draft** and press **Confirm the draft**: that puts the sample catalog in force.
 2. Open **Groups** and, for `g-plant` and for `g-office`, press **Refresh from the source**. Each group reads the source through an

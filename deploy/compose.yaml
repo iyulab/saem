@@ -196,6 +196,7 @@ services:
       Saem__Sources__Projections__forms__Url: http://formbase:8080
       Saem__Sources__Projections__forms__FormTypes__items: items
       Saem__Sources__Projections__forms__FormTypes__work_orders: work_orders
+      Saem__Sources__Projections__forms__FormTypes__readings: readings
       Saem__Sources__TokenExchange__TokenEndpoint: http://issuer.localhost:${SAEM_ISSUER_PORT}/rig/token
       Saem__Sources__TokenExchange__ClientId: saem
       Saem__Sources__TokenExchange__ClientSecret: ${SAEM_EXCHANGE_CLIENT_SECRET}

@@ -6,9 +6,10 @@
     docker compose -f deploy/compose.yaml run --rm check --short-read   # last: files ~1050 rows and breaks a source read (see short_read)
 
 What it asks, as the people the sample names: the answer key as alice and the refusals for bob; the groups' partitions as
-pat, quinn, olive and a person in no group; that no CANARY mark reaches anyone who may not read its row; that every cited
-source is a filed document saying the value; that one group's confined secrets reach nothing of the other's; and, with
---change, that a corrected row reaches the answers and a changed-rows pass agrees with a whole one.
+pat, quinn, olive and a person in no group; the readings, which are values that are hard to carry (an exact number, an offset time,
+a value the source table could not hold, a key with spaces, a key that two rows share); that no CANARY mark reaches anyone who
+may not read its row; that every cited source is a filed document saying the value; that one group's confined secrets reach
+nothing of the other's; and, with --change, that a corrected row reaches the answers and a changed-rows pass agrees with a whole one.
 
 It needs the catalog in force to be the sample's (confirm the draft in the console first). Standard library only. Exits non-zero
 on any FAIL; prints counts, never a key a person may not read.
@@ -17,13 +18,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from decimal import Decimal
 from pathlib import Path
 
+READINGS = "readings"
 CANARIES = ["CANARY-5e02-hex-bolt", "CANARY-8c3d-wo-restricted"]
 GROUPS = ["g-plant", "g-office"]
 ROWS: list[dict] = []
@@ -63,9 +67,10 @@ def group_env(group: str) -> dict:
 class Install:
     def __init__(self) -> None:
         self.catalog = json.loads((DATA / "catalog.json").read_text())
-        rel = next((c for c in self.catalog if c["kind"] == "relation" and c.get("inverse")), None)
+        rel = next((c for c in self.catalog if c["kind"] == "relation" and c.get("inverse") and c["from"] != READINGS), None)
         if not rel:
             raise SystemExit("The catalog in force names no relation with an `inverse` — confirm the sample draft in the console first.")
+        self.readings_of = next((c["inverse"] for c in self.catalog if c["kind"] == "relation" and c["from"] == READINGS and c.get("inverse")), None)
         self.relation, self.inverse = rel["name"], rel["inverse"]
         types = {c["name"]: c for c in self.catalog if c["kind"] == "entityType"}
         self.wo, self.item = types[rel["from"]], types[rel["to"]]
@@ -182,8 +187,9 @@ def main() -> None:
             f"pat I-500 before any pass -> {a.get('kind')} {refusal.get('reason', '')}; groups asked {[(p.get('name'), p.get('asOf')) for p in asked]} (expected noMaterializedEdge, no read time)")
 
     # The groups' copies: a whole pass for each, so the partitions answer (a pass is safe to repeat).
+    passes = {}
     for g in GROUPS:
-        j = inst.job(g, "pass")
+        passes[g] = j = inst.job(g, "pass")
         row(f"pass {g}", j.get("state") == "succeeded", first_line(j))
 
     # -- First half: the answer key as alice, the refusals for bob, undeclared asks -------------------------------------------
@@ -245,6 +251,8 @@ def main() -> None:
     row("groups one bit only", bool(parts) and set(parts[0]) <= {"name", "asOf", "blocked", "incomplete", "statements"}, "the partition says its name, read time, blocked and incomplete — no key, no count")
     row("groups pat reads the canary row", "CANARY-8c3d-wo-restricted" in claims_of(seen["Q1"]), "the same query as pat reaches the row quinn is not shown")
 
+    hard_values(inst, received, passes)
+
     # -- The canaries, the citations, the confinement ----------------------------------------------------------------------
     a, raw = inst.reverse("bob", "I-300")
     keep("bob", a, raw)
@@ -287,6 +295,69 @@ def agrees(verify: dict) -> bool:
     ends `succeeded` with exit code 3, and only a copy that differs ends `failed`.
     """
     return verify.get("state") == "succeeded"
+
+
+def hard_values(inst: Install, received: dict[str, list[str]], passes: dict[str, dict]) -> None:
+    """The readings: what the sample filed is hard to carry, and each answer is the filed value, or says it could not read it.
+
+    pat files them and the plant's account reads them; nobody else may. Expected values are the ones written in provision/seed.sh, not
+    what an answer happens to say: a value the table could not hold is `unread` (never an answer of «empty»), and an exact number stays
+    exact. These answers are held apart from the citation count above, which compares a value to a filed text as written.
+    """
+    fields = ["amount", "count", "taken_at"]
+
+    def ask(who: str, key: str) -> dict:
+        a, raw = inst.call(who, {"start": {"type": READINGS, "key": key}, "path": [], "read": fields})
+        received[who].append(raw)
+        return a
+
+    def got(a: dict) -> dict:
+        return {c["field"]: c["value"] for c in a.get("claims", [])}
+
+    def unread(a: dict) -> list:
+        return sorted(u["field"] for u in a.get("unread", []))
+
+    def filed(a: dict, label: str) -> bool:
+        """Every source the answer cites is the document filed under that label."""
+        cited = [s for c in a.get("claims", []) for s in c["sources"]] + [s for u in a.get("unread", []) for s in u["sources"]]
+        return bool(cited) and all(s["table"] == READINGS and s["record"] == inst.documents[label] for s in cited)
+
+    def num(value, text: str) -> bool:
+        return value is not None and not isinstance(value, bool) and Decimal(str(value)) == Decimal(text)
+
+    a = ask("pat", "R-01")
+    v = got(a)
+    row("readings R-01 exact values", a.get("kind") == "answered" and num(v.get("amount"), "0.1") and num(v.get("count"), "7") and v.get("taken_at") == "2026-11-29T01:00:00Z" and not unread(a),
+        f"amount {v.get('amount')} · count {v.get('count')} · taken_at {v.get('taken_at')} (filed with the offset +09:00 — the same instant is 01:00 UTC)")
+    a2 = ask("pat", "R-02")
+    v2 = got(a2)
+    row("readings R-02 whole number past 2^53 · time finer than the store", a2.get("kind") == "answered" and v2.get("count") == 9007199254740993 and isinstance(v2.get("count"), int) and v2.get("taken_at") == "2026-12-31T23:59:59.999999Z",
+        f"count {v2.get('count')} · taken_at {v2.get('taken_at')} (filed 23:59:59.99999999Z: cut to the microsecond the store holds, never carried into the next year)")
+    row("readings R-02 a decimal too fine is unread", unread(a2) == ["amount"] and "amount" not in v2, f"unread {unread(a2)} · answered fields {sorted(v2)} (the filed 1e-30 is not answered as 0 or as empty)")
+    a3 = ask("pat", "R-03")
+    row("readings R-03 values the table could not hold are unread", a3.get("kind") == "answered" and unread(a3) == ["amount", "taken_at"] and got(a3) == {"count": 3},
+        f"unread {unread(a3)} · answered {sorted(got(a3))} (a decimal with more digits than the store holds, a date written «2026. 1. 16.»)")
+    spaced, bare = ask("pat", " R-06 "), ask("pat", "R-06")
+    row("readings a key with spaces is that key", spaced.get("kind") == "answered" and num(got(spaced).get("count"), "1") and bare.get("kind") == "refused",
+        f"« R-06 » -> {spaced.get('kind')} · «R-06» -> {bare.get('kind')} {(bare.get('refusal') or {}).get('reason', '')} (the key is not trimmed to another)")
+    row("readings every source is the filed document", filed(a, "readings/R-01") and filed(a2, "readings/R-02") and filed(a3, "readings/R-03") and filed(spaced, "readings/ R-06 "),
+        "each answer, and each field it leaves unread, cites the document filed under that key")
+    dup = ask("pat", "R-12")
+    text = dup.get("text", "")
+    row("readings a key two rows share", dup.get("kind") == "error" and "more than one row for one key" in text and "R-12" not in text,
+        f"{dup.get('kind')}: {text[:90]} (a mismatch between declaration and data, not a failure of the source; the key is not repeated)")
+    people = {who: ask(who, "R-01") for who in ("alice", "bob", "quinn", "olive", "nobody")}
+    row("readings read by no one else", all(a_.get("kind") == "refused" and (a_.get("refusal") or {}).get("reason") == "noVisibleResult" for a_ in people.values()),
+        "; ".join(f"{w} -> {a_.get('kind')}" for w, a_ in people.items()) + " (the rows are pat's)")
+    marks = sum(raw.count("9007199254740993") for who in ("alice", "bob", "quinn", "olive", "nobody") for raw in received[who])
+    row("readings no value reaches them", marks == 0, f"the number only pat's R-02 holds, in what alice, bob, quinn, olive and nobody received: {marks} (threshold = 0)")
+    if inst.readings_of:
+        back = inst.lookup("pat", inst.wo["name"], "WO-2401", [inst.readings_of], "count")[0]
+        keys = sorted(c["entity"]["key"] for c in back.get("claims", []))
+        row("readings the shared key leaves no edge", keys == [" R-06 ", "R-01"], f"readings reaching WO-2401 through the copy: {keys} (R-12 files two rows and has none)")
+    plant, office = passes["g-plant"], passes["g-office"]
+    row("pass names the contradictory row", plant.get("exitCode") == 3 and "contradictory" in (plant.get("output") or "") and office.get("exitCode") == 0,
+        f"g-plant exit {plant.get('exitCode')} ({next(iter(re.findall(r'[0-9]+ contradictory, skipped', plant.get('output') or '')), 'says nothing of it')}) · g-office exit {office.get('exitCode')} (a pass that skips a row ends 3 and still succeeds)")
 
 
 def change(inst: Install) -> None:
