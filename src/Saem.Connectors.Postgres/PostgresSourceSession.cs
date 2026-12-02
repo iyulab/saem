@@ -11,7 +11,7 @@ namespace Saem.Connectors.Postgres;
 /// is rolled back when the session ends. A write cannot happen here even if a grant would allow it —
 /// the transaction refuses it at the source.
 /// </summary>
-internal sealed class PostgresSourceSession : ISourceSession, IChangedRows
+internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRowSecurity
 {
     private readonly NpgsqlDataSource _dataSource;
     private readonly NpgsqlConnection _connection;
@@ -85,6 +85,15 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows
         {
             throw new InsecureSourceRoleException(reader.GetString(0), table);
         }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool?> IsEnabledAsync(string table, CancellationToken cancellationToken = default)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass(@name) AND c.relkind IN ('r', 'p')", _connection, _transaction);
+        command.Parameters.AddWithValue("name", QualifiedTable(table));
+        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as bool?;
     }
 
     /// <inheritdoc />

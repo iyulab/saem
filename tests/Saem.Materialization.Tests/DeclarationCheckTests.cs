@@ -175,14 +175,49 @@ public sealed class DeclarationCheckTests
         Assert.Equal(JsonValueKind.Null, worse.GetProperty("before").ValueKind);
     }
 
+    [Fact]
+    public async Task A_table_the_source_applies_no_row_security_to_is_noted_and_is_no_violation()
+    {
+        var sessions = new Tables(new()
+        {
+            ["mes/work_orders"] = [Row("WO-1", ("item_code", "0100"))],
+            ["erp/items"] = [Row("100", ("item_name", "Bracket"))],
+            ["forms/inspections"] = [Row("IN-1", ("wo_no", "WO-1"), ("fb_doc_id", "d-1"))],
+        }, rowSecurityOff: ["mes/work_orders"]);
+
+        var report = await new DeclarationCheck(Plant).RunAsync(sessions, TestContext.Current.CancellationToken);
+
+        Assert.Empty(report.Violations);
+        var note = Assert.Single(report.Findings, f => f.Kind == "openTable");
+        Assert.Equal("WorkOrder", note.Type);
+        Assert.Contains("'mes'.'work_orders'", note.What, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_source_that_cannot_say_leaves_no_note()
+    {
+        var sessions = new Tables(new()
+        {
+            ["mes/work_orders"] = [Row("WO-1", ("item_code", "0100"))],
+            ["erp/items"] = [Row("100", ("item_name", "Bracket"))],
+            ["forms/inspections"] = [Row("IN-1", ("wo_no", "WO-1"), ("fb_doc_id", "d-1"))],
+        });
+
+        var report = await new DeclarationCheck(Plant).RunAsync(sessions, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(report.Findings, f => f.Kind == "openTable");
+    }
+
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private sealed class Tables(Dictionary<string, List<SourceRow>> tables, string? failing = null) : ISourceSessions
+    private sealed class Tables(Dictionary<string, List<SourceRow>> tables, string? failing = null, HashSet<string>? rowSecurityOff = null) : ISourceSessions
     {
         public int Closed { get; private set; }
+
+        internal HashSet<string> RowSecurityOffTables => rowSecurityOff ?? [];
 
         public List<string> Opened { get; } = [];
 
@@ -194,10 +229,19 @@ public sealed class DeclarationCheckTests
         public ValueTask<ISourceSession> OpenAsync(string system, CancellationToken cancellationToken = default)
         {
             Opened.Add(system);
-            return ValueTask.FromResult<ISourceSession>(new Session(this, system));
+            return ValueTask.FromResult<ISourceSession>(rowSecurityOff is null ? new Session(this, system) : new SecuredSession(this, system));
         }
 
-        private sealed class Session(Tables owner, string system) : ISourceSession
+        private sealed class SecuredSession(Tables owner, string system) : Session(owner, system), IRowSecurity
+        {
+            private readonly Tables _tables = owner;
+            private readonly string _system = system;
+
+            public ValueTask<bool?> IsEnabledAsync(string table, CancellationToken cancellationToken = default) =>
+                ValueTask.FromResult<bool?>(!_tables.RowSecurityOffTables.Contains($"{_system}/{table}"));
+        }
+
+        private class Session(Tables owner, string system) : ISourceSession
         {
             public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException("A check scans.");

@@ -275,6 +275,40 @@ public class PostgresSourceLiveTests
         }
     }
 
+    /// <summary>
+    /// The session says whether the source applies row-level security to a table — what the executor's check notes when it does not.
+    /// A table that is not there is one it cannot say for.
+    /// </summary>
+    [Fact]
+    public async Task The_session_says_whether_a_table_has_row_security_on()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var plain = $"q10_plain_{Guid.NewGuid():N}"[..20];
+        var secured = $"q10_secured_{Guid.NewGuid():N}"[..20];
+        await using var super = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("SAEM_RIG_MES")) { Username = "super_pw", Password = "rig-super-local-only", Pooling = false }.ConnectionString);
+        await super.OpenAsync(ct);
+        await Execute(super, $"""
+            CREATE TABLE {plain} (wo_no text PRIMARY KEY);
+            CREATE TABLE {secured} (wo_no text PRIMARY KEY, who text);
+            ALTER TABLE {secured} ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY mine ON {secured} USING (who = current_user);
+            GRANT SELECT ON {plain}, {secured} TO alice;
+            """, ct);
+        try
+        {
+            await using var alice = await As("alice")(ct);
+            var security = Assert.IsAssignableFrom<IRowSecurity>(alice);
+
+            Assert.False(await security.IsEnabledAsync(plain, ct));
+            Assert.True(await security.IsEnabledAsync(secured, ct));
+            Assert.Null(await security.IsEnabledAsync("q10_not_there", ct));
+        }
+        finally
+        {
+            await Execute(super, $"DROP TABLE {plain}, {secured}", CancellationToken.None);
+        }
+    }
+
     private sealed class Fixed(Ontology.Ontology ontology) : IOntologyCatalog
     {
         public ValueTask<Ontology.Ontology> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(ontology);

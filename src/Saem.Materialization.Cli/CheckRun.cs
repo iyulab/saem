@@ -27,7 +27,8 @@ internal static class CheckRun
                                          file the administration console shows.
 
         Every declared table is read whole as that account: whether it and its columns are there, whether a key
-        names one row, whether a number key spells an integer, whether the record columns are filled, and how many
+        names one row, whether a number key spells an integer, whether the record columns are filled, whether the source narrows the table by row-level security (a note
+        when it does not — the account's own findings hold for every row then), and how many
         of each relation's values name an entity of the type it leads to. Findings cite up to five records by key —
         source values: keep the report as you keep the server's logs. Exit status 1 when a declaration does not hold —
         with --before, when the change makes one hold for fewer rows than it did.
@@ -88,7 +89,7 @@ internal static class CheckRun
         {
             var subject = finding.Relation is null ? finding.Type : $"{finding.Type}.{finding.Relation}";
             var cited = finding.Records.Count > 0 ? $" — e.g. {string.Join(", ", finding.Records)}" : "";
-            await output.WriteLineAsync($"{(finding.Kind is "read" or "resolved" ? "  ok  " : "  FAIL")} {subject} [{finding.Kind}] {finding.What}{cited}").ConfigureAwait(false);
+            await output.WriteLineAsync($"{(!finding.IsViolation ? (finding.Kind == "openTable" ? "  note" : "  ok  ") : "  FAIL")} {subject} [{finding.Kind}] {finding.What}{cited}").ConfigureAwait(false);
         }
 
         var violations = findings.Violations.Count;

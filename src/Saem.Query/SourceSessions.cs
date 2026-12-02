@@ -68,6 +68,19 @@ public interface ISourceSession : IAsyncDisposable
 }
 
 /// <summary>
+/// A session that can say whether its source applies row-level security to a table — whether what the person may read
+/// is narrowed by the source's own rules there. A source with no such rules to speak of does not implement it.
+/// </summary>
+public interface IRowSecurity
+{
+    /// <summary>
+    /// Whether the source's row-level security is on for <paramref name="table"/>; false when every login that may read the table
+    /// reads all of it; null when the source cannot say (the table is not there, or is not one a policy can be set on).
+    /// </summary>
+    ValueTask<bool?> IsEnabledAsync(string table, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// A session that can narrow a pass over a table to the rows changed since the last one, by a column the source sets
 /// when a row changes (an entity type's <c>changedAt</c>). The value it is compared by is the source's own, spelled as
 /// the source spells it, and compared by the source — never by saem's clock, so a source whose clock differs from
