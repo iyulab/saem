@@ -50,6 +50,34 @@ public sealed class CatalogSourcesCheckTests : IDisposable
         Assert.Empty(await WarningsAsync(sources));
     }
 
+    [Fact]
+    public async Task A_table_of_a_projected_system_with_no_form_type_is_warned_about()
+    {
+        var sources = new SourceOptions();
+        sources.Postgres["erp"] = "Host=erp";
+        sources.Postgres["mes"] = "Host=mes";
+        var mes = new ProjectionSourceOptions { Url = "http://formbase" };
+        sources.Projections["mes"] = mes;
+
+        var warnings = await WarningsAsync(sources);
+
+        var warning = Assert.Single(warnings);
+        Assert.Contains("'mes'.'work_orders'", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_projected_system_whose_tables_all_name_a_form_type_is_not_warned_about()
+    {
+        var sources = new SourceOptions();
+        sources.Postgres["erp"] = "Host=erp";
+        sources.Postgres["mes"] = "Host=mes";
+        var mes = new ProjectionSourceOptions { Url = "http://formbase" };
+        mes.FormTypes["work_orders"] = "work-order";
+        sources.Projections["mes"] = mes;
+
+        Assert.Empty(await WarningsAsync(sources));
+    }
+
     private sealed class Capturing : ILogger<CatalogSourcesCheck>
     {
         public List<string> Warnings { get; } = [];
