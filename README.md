@@ -193,7 +193,7 @@ and that projection is behind its documents or left some of them out, a source r
 not map some documents, which are then in no row, or some values, which are then in no column), and so
 does a refusal at it: the value is what the table holds, and the documents may say more. The server asks
 the Formbase that projects the table (`Saem:Sources:Projections:<system>`: its URL, and the form type
-each table is projected from) once per table per lookup, over the deployment's own key, since the state
+each table is projected from; a table of such a system that names no form type is warned about at start) once per table per lookup, over the deployment's own key, since the state
 is about the form type and not about anyone's rows — and what the projection skipped: at once for a
 current projection, and for one behind its documents only when the lookup read an empty column. The
 list of skipped values names documents, so it is matched against the records this person read (by the
@@ -515,7 +515,8 @@ exit status is then 3 — it agrees, and there are contradictions to correct.
 names — a builder's own — and writes nothing. It reads every declared table whole and reports what only
 the sources can say: a table or column that is not there, rows that share a key or have none, a number
 key that spells no integer, an empty record column, and how many of each relation's values name an
-entity of the type it leads to. Findings hold for the rows that account may read, cite up to five
+entity of the type it leads to. It also notes — as a note, not a violation — a PostgreSQL table the source
+applies no row-level security to: every login the source takes reads every row there. Findings hold for the rows that account may read, cite up to five
 records by key (keep the report as you keep the server's logs), and the exit status is 1 when a
 declaration does not hold. With `--before <file>` — the declarations a change is to replace — both are
 checked against the same sources and what changes is listed after the findings: each finding whose count
