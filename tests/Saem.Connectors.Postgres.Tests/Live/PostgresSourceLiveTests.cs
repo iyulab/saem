@@ -216,6 +216,33 @@ public class PostgresSourceLiveTests
         }
     }
 
+    /// <summary>
+    /// A date column is compared as text, so text that is no date names no row — by key and by field alike — and the session
+    /// still reads afterwards: nothing was refused that would abort its transaction.
+    /// </summary>
+    [Fact]
+    public async Task Text_that_is_no_date_names_no_row_of_a_date_column()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var table = $"days_{Guid.NewGuid():N}"[..19];
+        await using var super = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("SAEM_RIG_MES")) { Username = "super_pw", Password = "rig-super-local-only", Pooling = false }.ConnectionString);
+        await super.OpenAsync(ct);
+        await Execute(super, $"CREATE TABLE {table} (day date PRIMARY KEY, n int NOT NULL); INSERT INTO {table} VALUES ('2026-01-02', 7); GRANT SELECT ON {table} TO alice;", ct);
+        try
+        {
+            await using var alice = await As("alice")(ct);
+
+            Assert.Empty(await alice.ReadAsync(table, "day", "soon", ["n"], ct));
+            Assert.Empty(await alice.FindAsync(table, "day", "n", "seven", ["n"], 10, ct));
+            Assert.Empty(await alice.FindAsync(table, "day", "day", "2026-13-45", ["n"], 10, ct));
+            Assert.Equal("2026-01-02", Assert.Single(await alice.ReadAsync(table, "day", "2026-01-02", ["n"], ct)).Key);
+        }
+        finally
+        {
+            await Execute(super, $"DROP TABLE {table}", CancellationToken.None);
+        }
+    }
+
     private static async Task Execute(NpgsqlConnection connection, string sql, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand(sql, connection);

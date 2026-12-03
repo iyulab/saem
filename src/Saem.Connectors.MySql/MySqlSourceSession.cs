@@ -48,14 +48,7 @@ internal sealed class MySqlSourceSession : ISourceSession, IChangedRows
 
         await using var command = new MySqlCommand(SelectByKey(table, keyColumn, columns), _connection);
         command.Parameters.AddWithValue("@key", key);
-
-        var rows = new List<SourceRow>();
-        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
-        {
-            rows.Add(row);
-        }
-
-        return rows;
+        return await ComparedRowsAsync(command, keyColumn, columns, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -73,14 +66,7 @@ internal sealed class MySqlSourceSession : ISourceSession, IChangedRows
 
         await using var command = new MySqlCommand(SelectWhere(table, keyColumn, column, columns, limit), _connection);
         command.Parameters.AddWithValue("@value", value);
-
-        var rows = new List<SourceRow>();
-        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
-        {
-            rows.Add(row);
-        }
-
-        return rows;
+        return await ComparedRowsAsync(command, column, columns, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -125,6 +111,32 @@ internal sealed class MySqlSourceSession : ISourceSession, IChangedRows
         {
             yield return row;
         }
+    }
+
+    /// <summary>
+    /// The rows of a read that compares <paramref name="compared"/> with a value it was given. A <c>date</c>, <c>datetime</c> or
+    /// <c>timestamp</c> column refuses text it cannot read as one with <c>ER_WRONG_VALUE</c> before it looks at a row; the
+    /// source did not fail, and the value is what to correct. A numeric, <c>time</c> or <c>year</c> column takes the same text
+    /// and names no row.
+    /// </summary>
+    private static async Task<IReadOnlyList<SourceRow>> ComparedRowsAsync(
+        MySqlCommand command, string compared, IReadOnlyList<string> columns, CancellationToken cancellationToken)
+    {
+        var rows = new List<SourceRow>();
+        try
+        {
+            await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add(row);
+            }
+        }
+        catch (MySqlException e) when (e.ErrorCode == MySqlErrorCode.WrongValue)
+        {
+            // The server's message quotes the value, so it is not carried along.
+            throw new UncomparableValueException(compared);
+        }
+
+        return rows;
     }
 
     private static async IAsyncEnumerable<SourceRow> RowsAsync(

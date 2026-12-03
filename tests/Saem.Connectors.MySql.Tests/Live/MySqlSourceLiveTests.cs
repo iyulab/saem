@@ -80,6 +80,44 @@ public class MySqlSourceLiveTests
         }
     }
 
+    /// <summary>
+    /// Text that is not a date, compared with a date, datetime or timestamp column, is refused by the source before any row
+    /// is looked at. The adapter says which column and that the value is the thing to correct — by key and by field alike —
+    /// where a number or a time column given the same text simply has no such row.
+    /// </summary>
+    [Fact]
+    public async Task A_value_a_date_column_cannot_hold_is_said_to_be_uncomparable_and_a_number_column_just_names_no_row()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var table = $"days_{Guid.NewGuid():N}"[..19];
+        await using var root = new MySqlConnection(new MySqlConnectionStringBuilder(Required("SAEM_RIG_ERP")) { UserID = "root", Password = "rig-superuser-local-only", Pooling = false }.ConnectionString);
+        await root.OpenAsync(ct);
+        await Execute(root, $"CREATE TABLE {table} (day date PRIMARY KEY, seen datetime NOT NULL, stamped timestamp NOT NULL, at time NOT NULL, n int NOT NULL)", ct);
+        try
+        {
+            await Execute(root, $"INSERT INTO {table} VALUES ('2026-01-02', '2026-01-02 03:04:05', '2026-01-02 03:04:05', '03:04:05', 7)", ct);
+            await Execute(root, $"GRANT SELECT ON {table} TO 'alice_pw'@'%'", ct);
+            await using var alice = await Erp.As("alice_pw", _ => ValueTask.FromResult(Secret("alice")))(ct);
+
+            var byKey = await Assert.ThrowsAsync<UncomparableValueException>(async () => await alice.ReadAsync(table, "day", "soon", ["n"], ct));
+            var byField = await Assert.ThrowsAsync<UncomparableValueException>(async () => await alice.FindAsync(table, "day", "seen", "2026-13-45", ["n"], 10, ct));
+
+            var byStamp = await Assert.ThrowsAsync<UncomparableValueException>(async () => await alice.FindAsync(table, "day", "stamped", "soon", ["n"], 10, ct));
+
+            Assert.Equal("day", byKey.Column);
+            Assert.Equal("seen", byField.Column);
+            Assert.Equal("stamped", byStamp.Column);
+            Assert.DoesNotContain("soon", byKey.ToString());
+            Assert.Empty(await alice.FindAsync(table, "day", "n", "seven", ["n"], 10, ct));
+            Assert.Empty(await alice.FindAsync(table, "day", "at", "soon", ["n"], 10, ct));
+            Assert.Equal("2026-01-02", Assert.Single(await alice.ReadAsync(table, "day", "2026-01-02", ["n"], ct)).Key);
+        }
+        finally
+        {
+            await Execute(root, $"DROP TABLE {table}", CancellationToken.None);
+        }
+    }
+
     private static async Task Execute(MySqlConnection connection, string sql, CancellationToken ct)
     {
         await using var command = new MySqlCommand(sql, connection);
