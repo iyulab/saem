@@ -2,10 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Saem.Ontology;
@@ -14,7 +11,7 @@ namespace Saem.Console;
 
 /// <summary>
 /// The issuer the console trusts, the audience a token must name to be accepted here, and the console's own client at
-/// that issuer — the confidential client that signs people in and exchanges their tokens.
+/// that issuer — the confidential client that exchanges a person's token for one the MCP server accepts.
 /// </summary>
 public sealed class ConsoleIdentityOptions
 {
@@ -30,13 +27,7 @@ public sealed class ConsoleIdentityOptions
     /// <summary>The console's client secret at the issuer.</summary>
     public string ClientSecret { get; set; } = "";
 
-    /// <summary>The scopes asked for at sign-in besides <c>openid</c>.</summary>
-    public List<string> Scopes { get; set; } = [];
-
-    /// <summary>
-    /// Whether the issuer must be reached over HTTPS — and the console's session cookie sent over HTTPS only. Off only
-    /// for a local development issuer and console.
-    /// </summary>
+    /// <summary>Whether the issuer must be reached over HTTPS. Off only for a local development issuer.</summary>
     public bool RequireHttpsMetadata { get; set; } = true;
 }
 
@@ -67,31 +58,14 @@ public static class ConsoleRoles
 }
 
 /// <summary>
-/// How a request reaches the console (saem `c838-01`, backend-for-frontend): a browser holds a session cookie and never
-/// a token — the console signs the person in with the authorization code flow as a confidential client and keeps their
-/// tokens in the session — while a program presents a bearer token for the console's audience.
-/// </summary>
-public static class ConsoleAuthentication
-{
-    /// <summary>The scheme every endpoint authenticates with: the bearer scheme when a bearer token is presented, else the session.</summary>
-    public const string Scheme = "saem-console";
-
-    /// <summary>
-    /// The header a browser's state-changing request carries. A cross-origin page cannot add it without a preflight the
-    /// console never approves, so a forged form post or fetch from another site is refused (CSRF).
-    /// </summary>
-    public const string RequestHeader = "X-Saem-Console";
-}
-
-/// <summary>
-/// Wires the console: a browser session signed in at the configured issuer or a bearer token for the console's own
-/// audience, and the person's roles from the groups the token names. Configuration lives under <c>Saem:Console</c>: <c>Ontology</c> (the catalog file),
+/// Wires the console: a bearer token for the console's own audience, from the configured issuer, and the person's roles
+/// from the groups the token names. There is no browser session and no page: the console is an API. Configuration lives under <c>Saem:Console</c>: <c>Ontology</c> (the catalog file),
 /// <c>Identity</c> (<see cref="ConsoleIdentityOptions"/>) and <c>Roles</c> (<see cref="ConsoleRoleOptions"/>). Nothing here names a source
 /// or a store: the console reads neither (saem D-89).
 /// </summary>
 public static class SaemConsole
 {
-    /// <summary>Where the console answers that it is up, without a session (a probe carries none).</summary>
+    /// <summary>Where the console answers that it is up, without a token (a probe carries none).</summary>
     public const string HealthPath = "/health";
 
     /// <summary>Adds the console's services, read from <paramref name="configuration"/>.</summary>
@@ -140,70 +114,8 @@ public static class SaemConsole
             .Validate(r => r.Builders.Count > 0, "Saem:Console:Roles:Builders names at least one group; a console no one may use is a mistake, not a lock.")
             .ValidateOnStart();
 
-        // The session cookie carries the session, sealed with the data-protection key ring: instances that are to read one
-        // another's cookies share the ring (a directory they all reach) and the application name, which by default is the
-        // install path — so it is fixed here, not left to differ from one host to the next.
-        var keyRing = services.AddDataProtection().SetApplicationName(console["DataProtection:ApplicationName"] is { Length: > 0 } name ? name : "saem-console");
-        if (console["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
-        {
-            keyRing.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
-        }
-
-        services.AddAuthentication(options =>
-            {
-                options.DefaultScheme = ConsoleAuthentication.Scheme;
-                options.DefaultChallengeScheme = ConsoleAuthentication.Scheme;
-            })
-            .AddPolicyScheme(ConsoleAuthentication.Scheme, null, policy => policy.ForwardDefaultSelector = http =>
-                PresentedBearer(http.Request) is not null ? JwtBearerDefaults.AuthenticationScheme : CookieAuthenticationDefaults.AuthenticationScheme)
-            .AddCookie()
-            .AddOpenIdConnect()
-            .AddJwtBearer();
-        services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
-            .Configure<IOptions<ConsoleIdentityOptions>>((cookie, identity) =>
-            {
-                // A session cookie as the IETF browser-based apps BCP has a BFF's: Secure, HttpOnly, SameSite=Strict, path /.
-                var secure = identity.Value.RequireHttpsMetadata;
-                cookie.Cookie.Name = secure ? "__Host-saem-console" : "saem-console";
-                cookie.Cookie.HttpOnly = true;
-                cookie.Cookie.SameSite = SameSiteMode.Strict;
-                cookie.Cookie.SecurePolicy = secure ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-                cookie.Cookie.Path = "/";
-                cookie.Events.OnRedirectToLogin = context => Status(context.Response, StatusCodes.Status401Unauthorized);
-                cookie.Events.OnRedirectToAccessDenied = context => Status(context.Response, StatusCodes.Status403Forbidden);
-            });
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<SessionTokens>();
-        services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
-            .Configure<SessionTokens>((cookie, tokens) => cookie.Events.OnValidatePrincipal = tokens.ValidateAsync);
-        services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme)
-            .Configure<IOptions<ConsoleIdentityOptions>>((oidc, identity) =>
-            {
-                var id = identity.Value;
-                oidc.Authority = id.Authority;
-                oidc.ClientId = id.ClientId;
-                oidc.ClientSecret = id.ClientSecret;
-                oidc.RequireHttpsMetadata = id.RequireHttpsMetadata;
-                oidc.ResponseType = "code";
-                oidc.UsePkce = true;
-                // The code comes back on a top-level GET, so the handler's correlation and nonce cookies need only Lax.
-                oidc.ResponseMode = "query";
-                oidc.CorrelationCookie.SameSite = SameSiteMode.Lax;
-                oidc.NonceCookie.SameSite = SameSiteMode.Lax;
-                oidc.CorrelationCookie.SecurePolicy = oidc.NonceCookie.SecurePolicy = id.RequireHttpsMetadata ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-                oidc.SaveTokens = true;
-                oidc.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-                oidc.MapInboundClaims = false;
-                oidc.GetClaimsFromUserInfoEndpoint = false;
-                oidc.TokenValidationParameters.NameClaimType = "sub";
-                oidc.TokenValidationParameters.RoleClaimType = ClaimTypes.Role;
-                oidc.Scope.Clear();
-                oidc.Scope.Add("openid");
-                foreach (var scope in id.Scopes)
-                {
-                    oidc.Scope.Add(scope);
-                }
-            });
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             .Configure<IOptions<ConsoleIdentityOptions>>((jwt, identity) =>
             {
@@ -229,80 +141,24 @@ public static class SaemConsole
             ? header["Bearer ".Length..].Trim()
             : null;
 
-    /// <summary>The token the person reached the console with: the presented bearer token, or the one their session keeps.</summary>
-    internal static async Task<string?> PersonsTokenAsync(HttpContext http) =>
-        PresentedBearer(http.Request) ?? await http.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token");
-
-    private static Task Status(HttpResponse response, int status)
-    {
-        response.StatusCode = status;
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Serves the web UI, and maps the console's sign-in and sign-out under <c>/login</c> and <c>/logout</c> and its API
-    /// under <c>/api</c>.
-    /// </summary>
+    /// <summary>Maps the console's API under <c>/api</c>, and the health probe.</summary>
     public static WebApplication MapSaemConsole(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
         app.Use(async (http, next) =>
         {
-            // The browser's session is only as safe as the page is from injected script: everything here comes from the
-            // console's own origin, and no other site may frame it.
+            // The console answers with JSON and never with a page: nothing it sends is to be run, framed or sniffed as one.
             var headers = http.Response.Headers;
-            // The one inline style allowed is the graph library's own, by its hash: the rule it adds to its container.
-            headers.ContentSecurityPolicy = "default-src 'self'; style-src 'self' 'sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8='; "
-                + "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
+            headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'";
             headers.XContentTypeOptions = "nosniff";
             headers["Referrer-Policy"] = "no-referrer";
             await next(http);
         });
 
-        // The web UI (web/, built into wwwroot): a page that holds no data — what it shows it asks the API for.
-        app.UseDefaultFiles();
-        app.UseStaticFiles();
         app.UseAuthentication();
-        app.Use(async (http, next) =>
-        {
-            // A browser's state-changing request must carry the console's header (CSRF); a program's bearer request needs none.
-            if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method) && !HttpMethods.IsOptions(http.Request.Method)
-                && PresentedBearer(http.Request) is null && !http.Request.Headers.ContainsKey(ConsoleAuthentication.RequestHeader))
-            {
-                http.Response.StatusCode = StatusCodes.Status400BadRequest;
-                return;
-            }
-
-            await next(http);
-        });
         app.UseAuthorization();
 
-        // Sign-in sends the browser to the issuer and back (authorization code flow with PKCE); only a local return
-        // address is followed, so the console is never an open redirect.
-        app.MapGet("/login", (string? returnUrl) => Results.Challenge(
-            new AuthenticationProperties { RedirectUri = returnUrl is { Length: > 0 } && Uri.IsWellFormedUriString(returnUrl, UriKind.Relative) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//", StringComparison.Ordinal) ? returnUrl : "/" },
-            [OpenIdConnectDefaults.AuthenticationScheme]));
-        app.MapPost("/logout", async (HttpContext http, ConsoleIssuer issuer, ILogger<ConsoleIssuer> log) =>
-        {
-            // The session cookie is stateless: ending it here does not stop a copy of it, which renews its tokens for as long as
-            // the issuer honours the refresh token. So the refresh token goes to the issuer to be revoked — best effort and
-            // bounded, since signing out must not wait on, or fail with, an issuer that does not answer.
-            var refresh = await http.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "refresh_token");
-            await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            if (refresh is { Length: > 0 })
-            {
-                using var bound = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
-                bound.CancelAfter(TimeSpan.FromSeconds(5));
-                if (await issuer.RevokeAsync(refresh, bound.Token) == RevocationOutcome.Failed)
-                {
-                    SignOutLog.RevocationFailed(log);
-                }
-            }
-
-            return Results.NoContent();
-        });
-
-        // A container orchestrator's probe: it says the host is up and nothing else — no catalog, no session, no person.
+        // A container orchestrator's probe: it says the host is up and nothing else — no catalog, no person.
         app.MapGet(HealthPath, () => Results.Ok()).AllowAnonymous();
 
         var api = app.MapGroup("/api").RequireAuthorization(ConsoleRoles.AnyRole);
@@ -316,7 +172,7 @@ public static class SaemConsole
         // the MCP server gives it to that person — the console adds nothing and reads no source (saem D-89 ①).
         api.MapPost("/graph/local", async (HttpContext http, IConsoleLookups lookups, JsonElement call, CancellationToken ct) =>
         {
-            var presented = await PersonsTokenAsync(http) ?? "";
+            var presented = PresentedBearer(http.Request) ?? "";
             try
             {
                 return Results.Json(await lookups.LookupAsync(presented, call, ct));
@@ -370,11 +226,4 @@ internal sealed class GroupRoles(IOptions<ConsoleRoleOptions> roles) : IClaimsTr
 
         return Task.FromResult(mapped);
     }
-}
-
-/// <summary>What signing out says in the log.</summary>
-internal static partial class SignOutLog
-{
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Signing out could not revoke the session's refresh token at the issuer; the issuer may honour it until it expires.")]
-    internal static partial void RevocationFailed(ILogger logger);
 }

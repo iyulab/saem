@@ -52,12 +52,11 @@ public sealed class ConsoleAccessTests : IAsyncLifetime
 
     /// <summary>
     /// "No token is unauthorized" held to the routes as the host maps them, not to the one named above: a route that
-    /// answers a caller presenting nothing is an unlisted member of the public surface. The two a browser needs before
-    /// it has a session — sign in and sign out — and the probe an orchestrator asks (<c>/health</c>, which says the host is
-    /// up and nothing else) are the only routes that are not behind a token.
+    /// answers a caller presenting nothing is an unlisted member of the public surface. The probe an orchestrator asks
+    /// (<c>/health</c>, which says the host is up and nothing else) is the only route that is not behind a token.
     /// </summary>
     [Fact]
-    public async Task Every_mapped_route_but_sign_in_sign_out_and_the_health_probe_is_unauthorized_without_a_token()
+    public async Task Every_mapped_route_but_the_health_probe_is_unauthorized_without_a_token()
     {
         using var anonymous = _server.Client();
         var answered = new List<string>();
@@ -71,7 +70,7 @@ public sealed class ConsoleAccessTests : IAsyncLifetime
                     RoutePatternParameterPart => "probe",
                     _ => string.Empty,
                 }))));
-            if (path is "/login" or "/logout" or SaemConsole.HealthPath)
+            if (path is SaemConsole.HealthPath)
             {
                 continue;
             }
@@ -81,8 +80,6 @@ public sealed class ConsoleAccessTests : IAsyncLifetime
                 using var request = new HttpRequestMessage(new HttpMethod(method), path.TrimStart('/'));
                 if (method is "POST" or "PUT" or "PATCH")
                 {
-                    // The console's own header, so the request is held by the token and not by the browser guard ahead of it.
-                    request.Headers.Add(ConsoleAuthentication.RequestHeader, "1");
                     request.Content = JsonContent.Create(new { });
                 }
 

@@ -1,16 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!--
-    The administration console (saem D-88 · D-89): a management API, and later the web UI that calls it, for the
-    people who keep the ontology — builders and auditors, as the customer's identity provider names their groups.
+    The administration console: a management API for the people who keep the ontology — builders and auditors, as the
+    customer's identity provider names their groups. It serves no page: the screens that call it belong to the
+    applications built on it.
     It holds no credential to any source and no key to any group's store: what a person may read of the sources it
     asks the MCP server for, as that person, and what a group's store holds it asks that group's runner for.
   -->
-
-  <!-- The web UI's sources and tooling are not the console's content; what it builds into wwwroot is. -->
-  <PropertyGroup>
-    <DefaultItemExcludes>$(DefaultItemExcludes);web/**</DefaultItemExcludes>
-  </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Saem.Ontology\Saem.Ontology.csproj" />
@@ -18,7 +14,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <!-- The MCP client the console asks the server's lookup with — the package the server itself is built on. -->
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>

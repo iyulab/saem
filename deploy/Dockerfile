@@ -7,19 +7,10 @@
 ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.403
 ARG DOTNET_RUNTIME=mcr.microsoft.com/dotnet/aspnet:10.0
 
-# The console's screens. A publish without this step serves the API and no page.
-FROM node:22-alpine AS web
-WORKDIR /src/src/Saem.Console/web
-COPY src/Saem.Console/web/package.json src/Saem.Console/web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY src/Saem.Console/web/ ./
-RUN npm run build
-
 FROM ${DOTNET_SDK} AS build
 WORKDIR /src
 COPY global.json nuget.config Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
-COPY --from=web /src/src/Saem.Console/wwwroot src/Saem.Console/wwwroot
 RUN dotnet publish src/Saem.Mcp -c Release -o /out/mcp \
  && dotnet publish src/Saem.Console -c Release -o /out/console \
  && dotnet publish src/Saem.Materialization.Cli -c Release -o /out/executor \
@@ -28,7 +19,7 @@ RUN dotnet publish src/Saem.Mcp -c Release -o /out/mcp \
 # Each host runs as the image's unprivileged user and listens where ASPNETCORE_URLS says (the compose file sets it).
 FROM ${DOTNET_RUNTIME} AS runtime-base
 WORKDIR /app
-# /data holds what a host keeps between runs (the catalog, the draft, the sessions' keys); a named volume mounted there
+# /data holds what a host keeps between runs (the catalog, the draft, the records); a named volume mounted there
 # starts with this owner.
 RUN mkdir /data && chown app:app /data
 USER app

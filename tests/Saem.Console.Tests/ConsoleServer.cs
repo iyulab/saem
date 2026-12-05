@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -54,7 +53,6 @@ internal sealed class ConsoleServer : IAsyncDisposable
             ["Saem:Console:Identity:Audience"] = Audience,
             ["Saem:Console:Identity:ClientId"] = "saem-console",
             ["Saem:Console:Identity:ClientSecret"] = "rig-local-only",
-            ["Saem:Console:Identity:Scopes:0"] = "saem-rig",
             ["Saem:Console:Roles:Auditors:0"] = "privacy-office",
             ["Saem:Console:Ontology"] = ontologyFile,
         });
@@ -73,15 +71,9 @@ internal sealed class ConsoleServer : IAsyncDisposable
         {
             builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwt =>
             {
-                var configuration = new OpenIdConnectConfiguration { Issuer = Issuer };
+                var configuration = new OpenIdConnectConfiguration { Issuer = Issuer, TokenEndpoint = Issuer + "/token" };
                 configuration.SigningKeys.Add(Key);
                 jwt.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
-            });
-            builder.Services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, oidc =>
-            {
-                var configuration = new OpenIdConnectConfiguration { Issuer = Issuer, AuthorizationEndpoint = Issuer + "/authorize", TokenEndpoint = Issuer + "/token" };
-                configuration.SigningKeys.Add(Key);
-                oidc.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
             });
         }
 
