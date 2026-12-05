@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
 /// saem D-88 C4 · D-91: a builder's draft goes into force only as the one that was shown, against the catalog the builder
@@ -37,7 +37,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
         ]
         """;
 
-    private ConsoleServer _server = null!;
+    private AdminServer _server = null!;
     private string _draft = "";
     private string _confirmations = "";
 
@@ -46,9 +46,9 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
         _draft = Path.GetTempFileName();
         _confirmations = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl");
         await File.WriteAllTextAsync(_draft, Additive, TestContext.Current.CancellationToken);
-        _server = await ConsoleServer.StartAsync(
+        _server = await AdminServer.StartAsync(
             ontologyJson: InForce,
-            settings: new Dictionary<string, string?> { ["Saem:Console:Draft"] = _draft, ["Saem:Console:Confirmations"] = _confirmations });
+            settings: new Dictionary<string, string?> { ["Saem:Admin:Draft"] = _draft, ["Saem:Admin:Confirmations"] = _confirmations });
     }
 
     public async ValueTask DisposeAsync()
@@ -62,7 +62,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     public async Task The_draft_is_read_against_the_catalog_in_force_with_breaking_changes_first()
     {
         await File.WriteAllTextAsync(_draft, Breaking, TestContext.Current.CancellationToken);
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
 
@@ -77,7 +77,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     [Fact]
     public async Task Confirming_replaces_the_catalog_with_the_draft_that_was_shown_and_records_who_did_it()
     {
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
 
         using var response = await builder.PostAsJsonAsync(
@@ -99,7 +99,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     [Fact]
     public async Task A_catalog_that_changed_since_the_builder_started_is_not_replaced()
     {
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(_server.OntologyFile, Breaking, TestContext.Current.CancellationToken);
 
@@ -116,7 +116,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     [Fact]
     public async Task A_draft_that_changed_since_the_builder_read_it_is_not_confirmed()
     {
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(_draft, Breaking, TestContext.Current.CancellationToken);
 
@@ -133,7 +133,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     public async Task Breaking_changes_go_in_force_only_when_the_builder_acknowledges_them()
     {
         await File.WriteAllTextAsync(_draft, Breaking, TestContext.Current.CancellationToken);
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
         var ask = new { @base = view.GetProperty("inForce").GetString(), draft = view.GetProperty("draft").GetString() };
 
@@ -159,7 +159,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     public async Task An_acknowledgement_that_is_not_a_boolean_is_a_malformed_request(string value)
     {
         await File.WriteAllTextAsync(_draft, Breaking, TestContext.Current.CancellationToken);
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
         var body = $$"""{ "base": "{{view.GetProperty("inForce").GetString()}}", "draft": "{{view.GetProperty("draft").GetString()}}", "acknowledgeBreaking": {{value}} }""";
 
@@ -179,7 +179,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     public async Task A_confirmation_with_a_member_nobody_reads_is_refused_and_names_it(string member, string value)
     {
         await File.WriteAllTextAsync(_draft, Breaking, TestContext.Current.CancellationToken);
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
         var body = $$"""{ "base": "{{view.GetProperty("inForce").GetString()}}", "draft": "{{view.GetProperty("draft").GetString()}}", "acknowledgeBreaking": true, "{{member}}": {{value}} }""";
 
@@ -194,7 +194,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     public async Task A_draft_that_declares_what_is_in_force_has_nothing_to_confirm()
     {
         await File.WriteAllTextAsync(_draft, InForce, TestContext.Current.CancellationToken);
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
         var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
 
         using var response = await builder.PostAsJsonAsync(
@@ -209,7 +209,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     public async Task A_draft_the_ontology_refuses_is_shown_with_why_and_never_confirmed()
     {
         await File.WriteAllTextAsync(_draft, """[ { "kind": "relation", "name": "r", "from": "Nowhere", "via": "x", "to": "Nowhere" } ]""", TestContext.Current.CancellationToken);
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
         using var shown = await builder.GetAsync("api/catalog/draft", TestContext.Current.CancellationToken);
         using var confirmed = await builder.PostAsJsonAsync("api/catalog/confirm", new { @base = "a", draft = "b" }, TestContext.Current.CancellationToken);
@@ -222,8 +222,8 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     [Fact]
     public async Task Two_builders_confirming_from_the_same_catalog_cannot_both_win()
     {
-        using var alice = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
-        using var bob = _server.Client(ConsoleServer.Token("bob", ["ontology-builders"]));
+        using var alice = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
+        using var bob = _server.Client(AdminServer.Token("bob", ["ontology-builders"]));
         var view = await alice.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
         var ask = new { @base = view.GetProperty("inForce").GetString(), draft = view.GetProperty("draft").GetString() };
 
@@ -238,7 +238,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     [Fact]
     public async Task Only_builders_see_or_confirm_a_draft()
     {
-        using var auditor = _server.Client(ConsoleServer.Token("ann", ["privacy-office"]));
+        using var auditor = _server.Client(AdminServer.Token("ann", ["privacy-office"]));
         using var anonymous = _server.Client();
 
         using var seen = await auditor.GetAsync("api/catalog/draft", TestContext.Current.CancellationToken);
@@ -251,10 +251,10 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_console_without_a_draft_setting_confirms_nothing()
+    public async Task An_admin_api_without_a_draft_setting_confirms_nothing()
     {
-        await using var plain = await ConsoleServer.StartAsync(ontologyJson: InForce);
-        using var builder = plain.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        await using var plain = await AdminServer.StartAsync(ontologyJson: InForce);
+        using var builder = plain.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
         using var shown = await builder.GetAsync("api/catalog/draft", TestContext.Current.CancellationToken);
         using var confirmed = await builder.PostAsJsonAsync("api/catalog/confirm", new { @base = "a", draft = "b" }, TestContext.Current.CancellationToken);

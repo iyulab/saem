@@ -1,10 +1,10 @@
 using System.Text.Json.Nodes;
 using Saem.Ontology;
 
-namespace Saem.Console;
+namespace Saem.Admin;
 
-/// <summary>Where the console finds the last check of the declarations against the sources (<c>saem-materialize check --report</c>).</summary>
-public sealed class ConsoleCheckOptions
+/// <summary>Where the admin API finds the last check of the declarations against the sources (<c>saem-materialize check --report</c>).</summary>
+public sealed class AdminCheckOptions
 {
     /// <summary>The report file; empty when this deployment keeps none.</summary>
     public string CheckReport { get; set; } = "";
@@ -12,14 +12,14 @@ public sealed class ConsoleCheckOptions
 
 /// <summary>
 /// What is waiting at a glance (saem D-88 · PLAN slice 4): the catalog in force, how much it declares, and the last check
-/// of it against the sources — run by a builder with their own account, which the console only shows. The console reads
+/// of it against the sources — run by a builder with their own account, which the admin API only shows. The admin API reads
 /// no source to say any of it.
 /// </summary>
 internal static class OverviewApi
 {
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/overview", async (IOntologyCatalog catalog, Microsoft.Extensions.Options.IOptions<ConsoleCheckOptions> check, CancellationToken ct) =>
+        api.MapGet("/overview", async (IOntologyCatalog catalog, Microsoft.Extensions.Options.IOptions<AdminCheckOptions> check, CancellationToken ct) =>
         {
             Ontology.Ontology ontology;
             try
@@ -48,21 +48,21 @@ internal static class OverviewApi
 
         // The findings as the check reported them, but not the records it cites: those are rows the checking account
         // read, and a builder looking here may not be able to read them at the source (saem constitution §2).
-        api.MapGet("/check", async (Microsoft.Extensions.Options.IOptions<ConsoleCheckOptions> check, CancellationToken ct) =>
+        api.MapGet("/check", async (Microsoft.Extensions.Options.IOptions<AdminCheckOptions> check, CancellationToken ct) =>
             await ReadAsync(check.Value, ct) switch
             {
                 (_, { } unreadable) => Results.Problem(title: "The check report cannot be read.", detail: unreadable, statusCode: StatusCodes.Status503ServiceUnavailable),
                 ({ } report, _) => Results.Text(WithoutRecords(report).ToJsonString(), "application/json"),
-                _ => Results.Problem(title: "No check report.", detail: "Run saem-materialize check --report <file> and name the file in Saem:Console:CheckReport.", statusCode: StatusCodes.Status404NotFound),
+                _ => Results.Problem(title: "No check report.", detail: "Run saem-materialize check --report <file> and name the file in Saem:Admin:CheckReport.", statusCode: StatusCodes.Status404NotFound),
             })
-            .RequireAuthorization(ConsoleRoles.Builder);
+            .RequireAuthorization(AdminRoles.Builder);
     }
 
     /// <summary>
     /// The check report the deployment names: the report, nothing when it names none or the file is not there, or why the file
     /// cannot be read — a file that is there and not a check report is said so, not taken for «no report» and not a server error.
     /// </summary>
-    private static async Task<(JsonObject? Report, string? Unreadable)> ReadAsync(ConsoleCheckOptions options, CancellationToken ct)
+    private static async Task<(JsonObject? Report, string? Unreadable)> ReadAsync(AdminCheckOptions options, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(options.CheckReport) || !File.Exists(options.CheckReport))
         {
@@ -82,7 +82,7 @@ internal static class OverviewApi
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
-            return (null, "The check report cannot be read: it is not a check report the console understands.");
+            return (null, "The check report cannot be read: it is not a check report the admin API understands.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -115,7 +115,7 @@ internal static class OverviewApi
     }
 }
 
-/// <summary>The console's overview.</summary>
+/// <summary>The admin API's overview.</summary>
 /// <param name="CatalogVersion">The catalog in force.</param>
 /// <param name="Declarations">How many declarations of each kind it holds.</param>
 /// <param name="Check">The last check against the sources, or null when the deployment keeps no report or it cannot be read.</param>

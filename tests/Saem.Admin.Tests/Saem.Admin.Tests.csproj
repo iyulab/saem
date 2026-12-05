@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <!--
-    The console started in-process on a loopback port, with tokens signed by a key the test holds. Live/ runs it
+    The admin API started in-process on a loopback port, with tokens signed by a key the test holds. Live/ runs it
     against the rig's issuer — see tests/rig/compose.password-login.yaml — excluded unless IncludeRigLiveTests=true.
   -->
   <ItemGroup Condition="'$(IncludeRigLiveTests)' != 'true'">
@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Saem.Console\Saem.Console.csproj" />
+    <ProjectReference Include="..\..\src\Saem.Admin\Saem.Admin.csproj" />
   </ItemGroup>
 
   <ItemGroup>

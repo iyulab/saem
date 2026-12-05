@@ -283,7 +283,7 @@ internal sealed partial class LookupTool
 
     /// <summary>What a caller is told while no ontology is in force: an empty list of types is not an answer to «what can I ask».</summary>
     private const string NothingDeclared =
-        "No ontology is in force yet: nothing has been declared, so there is nothing to ask. A builder confirms a draft in the administration console, and a later listing of this tool names the entity types.";
+        "No ontology is in force yet: nothing has been declared, so there is nothing to ask. A builder confirms a draft through the admin API, and a later listing of this tool names the entity types.";
 
     private static CallToolResult Error(string message) => new()
     {

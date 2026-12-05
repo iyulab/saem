@@ -3,7 +3,7 @@
 #   sh deploy/install.sh                                    # writes deploy/.env with generated secrets
 #   docker compose -f deploy/compose.yaml up -d --build --wait
 #
-# EVALUATION ONLY. The issuer mints a token for anyone who asks and the console is served over plain HTTP on this machine's
+# EVALUATION ONLY. The issuer mints a token for anyone who asks and the admin API is served over plain HTTP on this machine's
 # loopback address: neither belongs on a network. See docs/install.md for what to change before they do.
 
 name: saem
@@ -216,34 +216,34 @@ services:
       seed: {condition: service_completed_successfully}
     healthcheck: *http-health
 
-  console:
-    build: {context: .., dockerfile: deploy/Dockerfile, target: console}
+  admin:
+    build: {context: .., dockerfile: deploy/Dockerfile, target: admin}
     init: true  # a .NET process that is PID 1 keeps spinning after an unhandled exception (dotnet/runtime#112580); with an init it exits
     environment:
       ASPNETCORE_URLS: http://+:8080
-      Saem__Console__Identity__Authority: *issuer
-      Saem__Console__Identity__RequireHttpsMetadata: "false"
-      Saem__Console__Identity__Audience: saem-console
-      Saem__Console__Identity__ClientId: saem-console
-      Saem__Console__Identity__ClientSecret: ${SAEM_CONSOLE_CLIENT_SECRET}
-      Saem__Console__Roles__Builders__0: g-plant
-      Saem__Console__Lookup__McpEndpoint: http://mcp:8080/mcp
-      Saem__Console__Ontology: /data/catalog.json
-      Saem__Console__Draft: /data/draft.json
-      Saem__Console__Proposals: /data/proposals.json
-      Saem__Console__Confirmations: /data/confirmations.jsonl
-      Saem__Console__SettledRecords: /data/settled.jsonl
-      Saem__Console__Executors__g-plant__Address: http://executor-g-plant:8080
-      Saem__Console__Executors__g-plant__AllowPlainHttp: "true"
-      Saem__Console__Executors__g-plant__Secret: ${SAEM_G_PLANT_EXECUTOR_SECRET}
-      Saem__Console__Executors__g-office__Address: http://executor-g-office:8080
-      Saem__Console__Executors__g-office__AllowPlainHttp: "true"
-      Saem__Console__Executors__g-office__Secret: ${SAEM_G_OFFICE_EXECUTOR_SECRET}
+      Saem__Admin__Identity__Authority: *issuer
+      Saem__Admin__Identity__RequireHttpsMetadata: "false"
+      Saem__Admin__Identity__Audience: saem-admin
+      Saem__Admin__Identity__ClientId: saem-admin
+      Saem__Admin__Identity__ClientSecret: ${SAEM_ADMIN_CLIENT_SECRET}
+      Saem__Admin__Roles__Builders__0: g-plant
+      Saem__Admin__Lookup__McpEndpoint: http://mcp:8080/mcp
+      Saem__Admin__Ontology: /data/catalog.json
+      Saem__Admin__Draft: /data/draft.json
+      Saem__Admin__Proposals: /data/proposals.json
+      Saem__Admin__Confirmations: /data/confirmations.jsonl
+      Saem__Admin__SettledRecords: /data/settled.jsonl
+      Saem__Admin__Executors__g-plant__Address: http://executor-g-plant:8080
+      Saem__Admin__Executors__g-plant__AllowPlainHttp: "true"
+      Saem__Admin__Executors__g-plant__Secret: ${SAEM_G_PLANT_EXECUTOR_SECRET}
+      Saem__Admin__Executors__g-office__Address: http://executor-g-office:8080
+      Saem__Admin__Executors__g-office__AllowPlainHttp: "true"
+      Saem__Admin__Executors__g-office__Secret: ${SAEM_G_OFFICE_EXECUTOR_SECRET}
       <<: *quiet-probes
     volumes:
       - state:/data
     ports:
-      - "127.0.0.1:${SAEM_CONSOLE_PORT}:8080"
+      - "127.0.0.1:${SAEM_ADMIN_PORT}:8080"
     depends_on:
       issuer: {condition: service_started}
       seed: {condition: service_completed_successfully}
@@ -283,7 +283,7 @@ services:
     restart: "no"
 
   # Optional: drafts the ontology from the filed forms with a model you name in deploy/.env (docs/install.md). A sample of the
-  # forms' documents goes to that endpoint and nowhere else; the draft it writes waits for a person to confirm it in the console.
+  # forms' documents goes to that endpoint and nowhere else; the draft it writes waits for a person to confirm it through the admin API.
   author:
     build: {context: .., dockerfile: deploy/Dockerfile, target: author}
     init: true  # a .NET process that is PID 1 keeps spinning after an unhandled exception (dotnet/runtime#112580); with an init it exits

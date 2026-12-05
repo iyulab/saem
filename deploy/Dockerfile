@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # saem's hosts, built from this source tree — nothing needs to be installed on the machine but Docker.
-# Build from the repository root:   docker build -f deploy/Dockerfile --target <mcp|console|executor|author> .
+# Build from the repository root:   docker build -f deploy/Dockerfile --target <mcp|admin|executor|author> .
 # The reference compose file (deploy/compose.yaml) builds the targets it needs.
 
 ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.403
@@ -12,7 +12,7 @@ WORKDIR /src
 COPY global.json nuget.config Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
 RUN dotnet publish src/Saem.Mcp -c Release -o /out/mcp \
- && dotnet publish src/Saem.Console -c Release -o /out/console \
+ && dotnet publish src/Saem.Admin -c Release -o /out/admin \
  && dotnet publish src/Saem.Materialization.Cli -c Release -o /out/executor \
  && dotnet publish src/Saem.Authoring.Cli -c Release -o /out/author
 
@@ -28,9 +28,9 @@ FROM runtime-base AS mcp
 COPY --from=build /out/mcp ./
 ENTRYPOINT ["dotnet", "Saem.Mcp.dll"]
 
-FROM runtime-base AS console
-COPY --from=build /out/console ./
-ENTRYPOINT ["dotnet", "Saem.Console.dll"]
+FROM runtime-base AS admin
+COPY --from=build /out/admin ./
+ENTRYPOINT ["dotnet", "Saem.Admin.dll"]
 
 FROM runtime-base AS executor
 COPY --from=build /out/executor ./

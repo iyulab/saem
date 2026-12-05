@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
 /// A logger provider that keeps nothing but says it is listening. A host that hosts the MCP server needs one: the server refuses to run

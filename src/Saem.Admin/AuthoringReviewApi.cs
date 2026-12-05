@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using Saem.Ontology;
 
-namespace Saem.Console;
+namespace Saem.Admin;
 
 /// <summary>
 /// A builder reviews the declarations an authoring pass proposed, one by one (saem D-88 C4). The draft file is the state of
@@ -16,16 +16,16 @@ internal static class AuthoringReviewApi
 {
     public static void Map(RouteGroupBuilder api)
     {
-        var review = api.MapGroup("/authoring").RequireAuthorization(ConsoleRoles.Builder);
+        var review = api.MapGroup("/authoring").RequireAuthorization(AdminRoles.Builder);
 
-        review.MapGet("/review", async (IOptions<ConsoleCatalogOptions> options, CancellationToken ct) =>
+        review.MapGet("/review", async (IOptions<AdminCatalogOptions> options, CancellationToken ct) =>
             await Show(options.Value, ct));
 
-        review.MapPost("/review", async (IOptions<ConsoleCatalogOptions> options, JsonElement request, CancellationToken ct) =>
+        review.MapPost("/review", async (IOptions<AdminCatalogOptions> options, JsonElement request, CancellationToken ct) =>
         {
-            if (ConsoleBody.Unknown(request, ReviewMembers) is { } unread)
+            if (AdminBody.Unknown(request, ReviewMembers) is { } unread)
             {
-                return TypedResults.Problem(title: "The review is refused.", detail: ConsoleBody.Refusal(unread, ReviewMembers), statusCode: StatusCodes.Status400BadRequest);
+                return TypedResults.Problem(title: "The review is refused.", detail: AdminBody.Refusal(unread, ReviewMembers), statusCode: StatusCodes.Status400BadRequest);
             }
 
             if (Read(request) is not { } ask)
@@ -48,13 +48,13 @@ internal static class AuthoringReviewApi
         });
     }
 
-    private static async Task<IResult> Show(ConsoleCatalogOptions options, CancellationToken ct)
+    private static async Task<IResult> Show(AdminCatalogOptions options, CancellationToken ct)
     {
         var loaded = await Load(options, ct);
         return loaded.Problem ?? TypedResults.Ok(View(loaded));
     }
 
-    private static async Task<IResult> Decide(ConsoleCatalogOptions options, ReviewAsk ask, CancellationToken ct)
+    private static async Task<IResult> Decide(AdminCatalogOptions options, ReviewAsk ask, CancellationToken ct)
     {
         var loaded = await Load(options, ct);
         if (loaded.Problem is not null)
@@ -159,7 +159,7 @@ internal static class AuthoringReviewApi
             {
                 return TypedResults.Problem(
                     title: "The draft could not be written.",
-                    detail: $"The console must be able to write the draft file: {e.Message}",
+                    detail: $"The admin API must be able to write the draft file: {e.Message}",
                     statusCode: StatusCodes.Status500InternalServerError);
             }
         }
@@ -201,7 +201,7 @@ internal static class AuthoringReviewApi
         static JsonNode Node(Declaration declaration) => JsonSerializer.SerializeToNode<IReadOnlyList<Declaration>>([declaration], OntologyJson.Default.IReadOnlyListDeclaration)!.AsArray()[0]!;
     }
 
-    private static async Task<Loaded> Load(ConsoleCatalogOptions options, CancellationToken ct)
+    private static async Task<Loaded> Load(AdminCatalogOptions options, CancellationToken ct)
     {
         if (options.Draft.Length == 0 || options.Proposals.Length == 0)
         {
@@ -209,7 +209,7 @@ internal static class AuthoringReviewApi
             {
                 Problem = TypedResults.Problem(
                     title: "No review is set up.",
-                    detail: "Saem:Console:Draft names the draft file and Saem:Console:Proposals the proposals of the pass that wrote it.",
+                    detail: "Saem:Admin:Draft names the draft file and Saem:Admin:Proposals the proposals of the pass that wrote it.",
                     statusCode: StatusCodes.Status404NotFound),
             };
         }

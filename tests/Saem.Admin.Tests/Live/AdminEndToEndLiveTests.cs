@@ -8,18 +8,23 @@ using Microsoft.Extensions.Logging;
 using Saem.Mcp;
 using Xunit;
 
-namespace Saem.Console.Tests.Live;
+namespace Saem.Admin.Tests.Live;
 
 /// <summary>
-/// A confirmed draft is the catalog a real MCP server answers by (saem D-88 C4): the console and the server read one
-/// catalog file, a builder signed in at the rig's issuer confirms a draft that declares a type, and the very next
-/// lookup — a person's, through the console, to mes — is answered where it was refused before.
+/// The admin API end to end against the rig (saem D-89 ①): a person's admin API token, exchanged at the rig's issuer for one
+/// meant for the MCP server with the admin API as the actor, and the lookup answered by a real MCP server reading mes
+/// (PostgreSQL, row-level security) as that person. The admin API's answer is the server's — what the source lets the
+/// person see — and says the admin API asked for them.
+/// <para>
+/// The source login is the rig's interim password login: the deployment here maps pat to alice's mes login and quinn to
+/// bob's, so two builders see what two different source accounts may.
+/// </para>
 /// </summary>
-public sealed class CatalogConfirmLiveTests : IAsyncLifetime
+public sealed class AdminEndToEndLiveTests : IAsyncLifetime
 {
     private const string Canary = "CANARY-7f3a-line2-only";
 
-    private const string Draft = """
+    private const string OntologyJson = """
         [
           { "kind": "entityType", "name": "WorkOrder", "system": "mes", "table": "work_orders", "key": "wo_no",
             "fields": { "note": "note" } }
@@ -39,29 +44,29 @@ public sealed class CatalogConfirmLiveTests : IAsyncLifetime
         read = new[] { "note" },
     });
 
-    private readonly string _catalog = Path.GetTempFileName();
-    private readonly string _draft = Path.GetTempFileName();
-    private readonly string _confirmations = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl");
     private WebApplication _mcp = null!;
-    private ConsoleServer _console = null!;
+    private string _mcpOntology = "";
+    private AdminServer _admin = null!;
 
     public async ValueTask InitializeAsync()
     {
-        await File.WriteAllTextAsync(_catalog, "[]");
-        await File.WriteAllTextAsync(_draft, Draft);
+        _mcpOntology = Path.GetTempFileName();
+        await File.WriteAllTextAsync(_mcpOntology, OntologyJson);
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(new DiscardingLogs());
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Saem:Ontology"] = _catalog,
+            ["Saem:Ontology"] = _mcpOntology,
             ["Saem:Identity:Authority"] = Issuer,
             ["Saem:Identity:Audience"] = "saem",
             ["Saem:Identity:RequireHttpsMetadata"] = "false",
             ["Saem:Sources:Postgres:mes"] = Mes,
             ["Saem:Sources:PasswordLogins:mes:pat:User"] = "alice_pw",
             ["Saem:Sources:PasswordLogins:mes:pat:Password"] = "rig-alice-local-only",
+            ["Saem:Sources:PasswordLogins:mes:quinn:User"] = "bob_pw",
+            ["Saem:Sources:PasswordLogins:mes:quinn:Password"] = "rig-bob-local-only",
         });
         builder.Services.AddSaemMcp(builder.Configuration);
         _mcp = builder.Build();
@@ -69,51 +74,41 @@ public sealed class CatalogConfirmLiveTests : IAsyncLifetime
         await _mcp.StartAsync();
 
         var mcpEndpoint = _mcp.Urls.First() + "/mcp";
-        _console = await ConsoleServer.StartAsync(
-            builders: "g-plant",
-            liveIssuer: Issuer,
-            settings: new Dictionary<string, string?>
+        _admin = await AdminServer.StartAsync(builders: "g-plant", liveIssuer: Issuer, ontologyJson: OntologyJson, configure: services =>
+            services.Configure<AdminLookupOptions>(lookup =>
             {
-                ["Saem:Console:Ontology"] = _catalog,
-                ["Saem:Console:Draft"] = _draft,
-                ["Saem:Console:Confirmations"] = _confirmations,
-            },
-            configure: services => services.Configure<ConsoleLookupOptions>(lookup => lookup.McpEndpoint = mcpEndpoint));
+                lookup.McpEndpoint = mcpEndpoint;
+            }));
     }
 
     public async ValueTask DisposeAsync()
     {
-        await _console.DisposeAsync();
+        await _admin.DisposeAsync();
         await _mcp.DisposeAsync();
-        File.Delete(_catalog);
-        File.Delete(_draft);
-        File.Delete(_confirmations);
+        File.Delete(_mcpOntology);
     }
 
     [Fact]
-    public async Task A_confirmed_draft_is_what_the_server_answers_by_from_the_next_lookup()
+    public async Task A_builders_local_graph_is_the_servers_answer_for_them_asked_through_the_admin_api()
     {
         var ct = TestContext.Current.CancellationToken;
-        using var pat = _console.Client(await TokenAsync("pat", ct));
+        using var pat = _admin.Client(await TokenAsync("pat", ct));
+        using var quinn = _admin.Client(await TokenAsync("quinn", ct));
 
-        using var before = await pat.PostAsJsonAsync("api/graph/local", Call, ct);
-        Assert.DoesNotContain(Canary, await before.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
+        using var forPat = await pat.PostAsJsonAsync("api/graph/local", Call, ct);
+        using var forQuinn = await quinn.PostAsJsonAsync("api/graph/local", Call, ct);
+        var answered = await forPat.Content.ReadFromJsonAsync<JsonElement>(ct);
+        var refused = await forQuinn.Content.ReadFromJsonAsync<JsonElement>(ct);
 
-        var view = await pat.GetFromJsonAsync<JsonElement>("api/catalog/draft", ct);
-        Assert.Equal(0, view.GetProperty("breaking").GetInt32());
-        using var confirmed = await pat.PostAsJsonAsync(
-            "api/catalog/confirm",
-            new { @base = view.GetProperty("inForce").GetString(), draft = view.GetProperty("draft").GetString() },
-            ct);
-        confirmed.EnsureSuccessStatusCode();
-
-        using var after = await pat.PostAsJsonAsync("api/graph/local", Call, ct);
-        after.EnsureSuccessStatusCode();
-        var answered = await after.Content.ReadFromJsonAsync<JsonElement>(ct);
+        forPat.EnsureSuccessStatusCode();
         Assert.Equal("answered", answered.GetProperty("kind").GetString());
         Assert.Equal(Canary, Assert.Single(answered.GetProperty("claims").EnumerateArray()).GetProperty("value").GetString());
-        Assert.Equal(view.GetProperty("draft").GetString(), answered.GetProperty("catalogVersion").GetString());
-        Assert.Equal("pat", JsonDocument.Parse(Assert.Single(await File.ReadAllLinesAsync(_confirmations, ct))).RootElement.GetProperty("by").GetString());
+        // The server answered pat, and knows the admin API asked: the exchange named it the actor.
+        Assert.Equal("pat", answered.GetProperty("answeredFor").GetProperty("subject").GetString());
+        Assert.Equal("saem-admin", answered.GetProperty("answeredFor").GetProperty("actedBy").GetString());
+
+        Assert.Equal("refused", refused.GetProperty("kind").GetString());
+        Assert.DoesNotContain(Canary, refused.GetRawText(), StringComparison.Ordinal);
     }
 
     private static async Task<string> TokenAsync(string person, CancellationToken ct)
@@ -125,7 +120,7 @@ public sealed class CatalogConfirmLiveTests : IAsyncLifetime
             ["client_id"] = person,
             ["client_secret"] = "rig-local-only",
             ["scope"] = "saem-rig",
-            ["audience"] = ConsoleServer.Audience,
+            ["audience"] = AdminServer.Audience,
         }), ct);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("access_token").GetString()!;

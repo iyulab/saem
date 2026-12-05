@@ -2,15 +2,15 @@ using System.Security.Claims;
 using Microsoft.Extensions.Options;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
-/// The console roles a caller holds come from the groups their token carries and from nothing else, and mapping them never
+/// The admin API roles a caller holds come from the groups their token carries and from nothing else, and mapping them never
 /// changes the principal it was handed: the transformation runs more than once per request, each time from the token's claims.
 /// </summary>
 public sealed class GroupRolesTests
 {
-    private static GroupRoles Mapping() => new(Options.Create(new ConsoleRoleOptions { Builders = ["keepers"], Auditors = ["watchers"] }));
+    private static GroupRoles Mapping() => new(Options.Create(new AdminRoleOptions { Builders = ["keepers"], Auditors = ["watchers"] }));
 
     private static ClaimsPrincipal Caller(params Claim[] claims) =>
         new(new ClaimsIdentity(claims, "test", "sub", ClaimsIdentity.DefaultRoleClaimType));
@@ -20,11 +20,11 @@ public sealed class GroupRolesTests
     [Fact]
     public async Task A_role_the_token_carries_itself_is_dropped_and_the_roles_come_from_its_groups()
     {
-        var caller = Caller(new Claim("sub", "alice"), new Claim(ClaimsIdentity.DefaultRoleClaimType, ConsoleRoles.Builder), new Claim("groups", "watchers"));
+        var caller = Caller(new Claim("sub", "alice"), new Claim(ClaimsIdentity.DefaultRoleClaimType, AdminRoles.Builder), new Claim("groups", "watchers"));
 
         var mapped = await Mapping().TransformAsync(caller);
 
-        Assert.Equal([ConsoleRoles.Auditor], RolesOf(mapped));
+        Assert.Equal([AdminRoles.Auditor], RolesOf(mapped));
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class GroupRolesTests
         var second = await Mapping().TransformAsync(caller);
 
         Assert.Equal(["carried"], RolesOf(caller));
-        Assert.Equal([ConsoleRoles.Builder], RolesOf(first));
+        Assert.Equal([AdminRoles.Builder], RolesOf(first));
         Assert.Equal(RolesOf(first), RolesOf(second));
     }
 }

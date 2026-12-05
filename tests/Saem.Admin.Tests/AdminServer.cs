@@ -11,35 +11,35 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
-/// <summary>The console on a loopback port, trusting a test issuer whose signing key the test holds.</summary>
-internal sealed class ConsoleServer : IAsyncDisposable
+/// <summary>The admin API on a loopback port, trusting a test issuer whose signing key the test holds.</summary>
+internal sealed class AdminServer : IAsyncDisposable
 {
     internal const string Issuer = "https://issuer.test/rig";
-    internal const string Audience = "saem-console";
+    internal const string Audience = "saem-admin";
 
     private static readonly SymmetricSecurityKey Key = new(Encoding.UTF8.GetBytes("a-test-only-signing-key-of-at-least-256-bits!!"));
 
     private readonly WebApplication _app;
 
-    private ConsoleServer(WebApplication app) => _app = app;
+    private AdminServer(WebApplication app) => _app = app;
 
-    /// <summary>The catalog file the console reads — the test may rewrite it; it is read on every request.</summary>
+    /// <summary>The catalog file the admin API reads — the test may rewrite it; it is read on every request.</summary>
     public string OntologyFile { get; private init; } = "";
 
     public Uri Address => new(_app.Urls.First() + "/");
 
-    /// <summary>Every route the console maps, as the host registers them.</summary>
+    /// <summary>Every route the admin API maps, as the host registers them.</summary>
     public IReadOnlyList<Microsoft.AspNetCore.Routing.RouteEndpoint> Endpoints =>
         _app.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
             .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().ToList();
 
     /// <summary>
-    /// The console with the identity and roles settings only — no source and no store is configured, so whatever it
+    /// The admin API with the identity and roles settings only — no source and no store is configured, so whatever it
     /// serves it serves without either (saem D-89).
     /// </summary>
-    public static async Task<ConsoleServer> StartAsync(string? builders = "ontology-builders", string? liveIssuer = null, string ontologyJson = "[]", Action<IServiceCollection>? configure = null, IReadOnlyDictionary<string, string?>? settings = null)
+    public static async Task<AdminServer> StartAsync(string? builders = "ontology-builders", string? liveIssuer = null, string ontologyJson = "[]", Action<IServiceCollection>? configure = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
         var ontologyFile = Path.GetTempFileName();
         await File.WriteAllTextAsync(ontologyFile, ontologyJson);
@@ -48,13 +48,13 @@ internal sealed class ConsoleServer : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Saem:Console:Identity:Authority"] = liveIssuer ?? Issuer,
-            ["Saem:Console:Identity:RequireHttpsMetadata"] = liveIssuer is null ? "true" : "false",
-            ["Saem:Console:Identity:Audience"] = Audience,
-            ["Saem:Console:Identity:ClientId"] = "saem-console",
-            ["Saem:Console:Identity:ClientSecret"] = "rig-local-only",
-            ["Saem:Console:Roles:Auditors:0"] = "privacy-office",
-            ["Saem:Console:Ontology"] = ontologyFile,
+            ["Saem:Admin:Identity:Authority"] = liveIssuer ?? Issuer,
+            ["Saem:Admin:Identity:RequireHttpsMetadata"] = liveIssuer is null ? "true" : "false",
+            ["Saem:Admin:Identity:Audience"] = Audience,
+            ["Saem:Admin:Identity:ClientId"] = "saem-admin",
+            ["Saem:Admin:Identity:ClientSecret"] = "rig-local-only",
+            ["Saem:Admin:Roles:Auditors:0"] = "privacy-office",
+            ["Saem:Admin:Ontology"] = ontologyFile,
         });
         if (settings is not null)
         {
@@ -63,9 +63,9 @@ internal sealed class ConsoleServer : IAsyncDisposable
 
         if (builders is not null)
         {
-            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Saem:Console:Roles:Builders:0"] = builders });
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Saem:Admin:Roles:Builders:0"] = builders });
         }
-        builder.Services.AddSaemConsole(builder.Configuration);
+        builder.Services.AddSaemAdmin(builder.Configuration);
         configure?.Invoke(builder.Services);
         if (liveIssuer is null)
         {
@@ -78,9 +78,9 @@ internal sealed class ConsoleServer : IAsyncDisposable
         }
 
         var app = builder.Build();
-        app.MapSaemConsole();
+        app.MapSaemAdmin();
         await app.StartAsync();
-        return new ConsoleServer(app) { OntologyFile = ontologyFile };
+        return new AdminServer(app) { OntologyFile = ontologyFile };
     }
 
     public HttpClient Client(string? token = null, HttpMessageHandler? handler = null)

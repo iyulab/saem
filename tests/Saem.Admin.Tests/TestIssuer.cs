@@ -3,9 +3,9 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
-/// <summary>The console's issuer client with its token endpoint answered by <c>handler</c> — no discovery, no network.</summary>
+/// <summary>The admin API's issuer client with its token endpoint answered by <c>handler</c> — no discovery, no network.</summary>
 internal static class TestIssuer
 {
     public const string IssuerName = "https://issuer.test";
@@ -13,15 +13,15 @@ internal static class TestIssuer
     public const string TokenEndpoint = "https://issuer.test/token";
 
     /// <param name="handler">Answers the issuer's endpoints.</param>
-    /// <param name="clientId">The console's client at the issuer.</param>
-    /// <param name="clientSecret">The console's secret there.</param>
-    public static ConsoleIssuer For(HttpMessageHandler handler, string clientId = "saem-console", string clientSecret = "")
+    /// <param name="clientId">The admin API's client at the issuer.</param>
+    /// <param name="clientSecret">The admin API's secret there.</param>
+    public static AdminIssuer For(HttpMessageHandler handler, string clientId = "saem-admin", string clientSecret = "")
     {
         var configuration = new OpenIdConnectConfiguration { Issuer = IssuerName, TokenEndpoint = TokenEndpoint };
         return new(
             new Clients(handler),
             new Monitor(new JwtBearerOptions { ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration) }),
-            Options.Create(new ConsoleIdentityOptions { ClientId = clientId, ClientSecret = clientSecret }));
+            Options.Create(new AdminIdentityOptions { ClientId = clientId, ClientSecret = clientSecret }));
     }
 
     private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory

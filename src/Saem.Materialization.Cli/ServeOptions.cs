@@ -16,7 +16,7 @@ internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnl
     public const int MinimumSecretLength = 24;
 
     public const string Usage = """
-        saem-materialize serve — keep one group's executor running, to be asked for work by the administration console.
+        saem-materialize serve — keep one group's executor running, to be asked for work by the admin API.
 
         Usage:
           saem-materialize serve --catalog <file> --sources <file> --group <name> --base-iri <iri> --store <url> --listen <url> [options]

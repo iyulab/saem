@@ -11,7 +11,7 @@ a value the source table could not hold, a key with spaces, a key that two rows 
 may not read its row; that every cited source is a filed document saying the value; that one group's confined secrets reach
 nothing of the other's; and, with --change, that a corrected row reaches the answers and a changed-rows pass agrees with a whole one.
 
-It needs the catalog in force to be the sample's (confirm the draft in the console first). Standard library only. Exits non-zero
+It needs the catalog in force to be the sample's (confirm the draft through the admin API first). Standard library only. Exits non-zero
 on any FAIL; prints counts, never a key a person may not read.
 """
 from __future__ import annotations
@@ -69,7 +69,7 @@ class Install:
         self.catalog = json.loads((DATA / "catalog.json").read_text())
         rel = next((c for c in self.catalog if c["kind"] == "relation" and c.get("inverse") and c["from"] != READINGS), None)
         if not rel:
-            raise SystemExit("The catalog in force names no relation with an `inverse` — confirm the sample draft in the console first.")
+            raise SystemExit("The catalog in force names no relation with an `inverse` — confirm the sample draft through the admin API first.")
         self.readings_of = next((c["inverse"] for c in self.catalog if c["kind"] == "relation" and c["from"] == READINGS and c.get("inverse")), None)
         self.relation, self.inverse = rel["name"], rel["inverse"]
         types = {c["name"]: c for c in self.catalog if c["kind"] == "entityType"}

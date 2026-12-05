@@ -12,7 +12,7 @@ namespace Saem.Mcp.Tests.LiveForms;
 /// <summary>
 /// The executor's reads and judgments over a group's real store (saem D-90): the grounds an identity found are filed in a
 /// Formbase projecting into a MorphDB project of its own, and the executor lists the pairs no one has judged, takes a
-/// person's judgment, and reports what the store holds — the same jobs a console asks for, over the store a deployment has.
+/// person's judgment, and reports what the store holds — the same jobs an admin API asks for, over the store a deployment has.
 /// </summary>
 public sealed class ExecutorJudgmentLiveTests : IAsyncLifetime
 {

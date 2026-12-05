@@ -157,7 +157,7 @@ public sealed class DeclarationCheckTests
         Assert.Contains("  WORSE WorkOrder.orders_item [unresolved] - -> 1", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("1 finding(s) are worse with the change.", output.ToString(), StringComparison.Ordinal);
 
-        // The same as JSON, for the administration console: findings, and what the change makes worse.
+        // The same as JSON, for the admin API: findings, and what the change makes worse.
         using var file = new MemoryStream();
         var at = new DateTimeOffset(2026, 10, 25, 3, 0, 0, TimeSpan.Zero);
         await Cli.CheckRun.RunAsync(textKeyed, openers, TextWriter.Null, TestContext.Current.CancellationToken, before: Plant, report: file, time: new FixedTime(at));

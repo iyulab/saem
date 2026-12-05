@@ -4,29 +4,29 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-88 C2 · C3: the console takes a person from the identity provider's token — for the console's own audience —
+/// saem D-88 C2 · C3: the admin API takes a person from the identity provider's token — for the admin API's own audience —
 /// and their roles from the groups the token names; a person in neither mapped group is turned away.
 /// </summary>
-public sealed class ConsoleAccessTests : IAsyncLifetime
+public sealed class AdminAccessTests : IAsyncLifetime
 {
-    private ConsoleServer _server = null!;
+    private AdminServer _server = null!;
 
-    public async ValueTask InitializeAsync() => _server = await ConsoleServer.StartAsync();
+    public async ValueTask InitializeAsync() => _server = await AdminServer.StartAsync();
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
     [Fact]
     public async Task A_person_in_a_mapped_group_is_told_who_they_are_and_the_roles_their_groups_hold()
     {
-        using var client = _server.Client(ConsoleServer.Token("alice", ["ontology-builders", "privacy-office", "sales"]));
+        using var client = _server.Client(AdminServer.Token("alice", ["ontology-builders", "privacy-office", "sales"]));
 
         var me = await client.GetFromJsonAsync<Caller>("api/me", TestContext.Current.CancellationToken);
 
         Assert.Equal("alice", me!.Subject);
-        Assert.Equal([ConsoleRoles.Auditor, ConsoleRoles.Builder], me.Roles);
+        Assert.Equal([AdminRoles.Auditor, AdminRoles.Builder], me.Roles);
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class ConsoleAccessTests : IAsyncLifetime
     public async Task No_token_is_unauthorized_and_a_token_in_no_mapped_group_is_forbidden()
     {
         using var anonymous = _server.Client();
-        using var outsider = _server.Client(ConsoleServer.Token("carol", ["sales"]));
+        using var outsider = _server.Client(AdminServer.Token("carol", ["sales"]));
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("api/me", TestContext.Current.CancellationToken)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync("api/me", TestContext.Current.CancellationToken)).StatusCode);
@@ -70,7 +70,7 @@ public sealed class ConsoleAccessTests : IAsyncLifetime
                     RoutePatternParameterPart => "probe",
                     _ => string.Empty,
                 }))));
-            if (path is SaemConsole.HealthPath)
+            if (path is SaemAdmin.HealthPath)
             {
                 continue;
             }
@@ -92,15 +92,15 @@ public sealed class ConsoleAccessTests : IAsyncLifetime
             }
         }
 
-        Assert.True(probed >= 10, $"the console maps more than a handful of route and method pairs; a walk that found {probed} is not walking the host");
+        Assert.True(probed >= 10, $"the admin API maps more than a handful of route and method pairs; a walk that found {probed} is not walking the host");
         Assert.Empty(answered);
     }
 
     [Fact]
-    public async Task A_role_the_token_carries_itself_is_not_a_console_role()
+    public async Task A_role_the_token_carries_itself_is_not_an_admin_api_role()
     {
-        using var client = _server.Client(ConsoleServer.Token(
-            "mallory", ["sales"], more: new() { [System.Security.Claims.ClaimTypes.Role] = ConsoleRoles.Builder, ["role"] = ConsoleRoles.Builder }));
+        using var client = _server.Client(AdminServer.Token(
+            "mallory", ["sales"], more: new() { [System.Security.Claims.ClaimTypes.Role] = AdminRoles.Builder, ["role"] = AdminRoles.Builder }));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("api/me", TestContext.Current.CancellationToken)).StatusCode);
     }
@@ -108,15 +108,15 @@ public sealed class ConsoleAccessTests : IAsyncLifetime
     [Fact]
     public async Task A_token_meant_for_the_mcp_server_is_not_accepted_here()
     {
-        using var client = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"], audience: "saem"));
+        using var client = _server.Client(AdminServer.Token("alice", ["ontology-builders"], audience: "saem"));
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("api/me", TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
-    public async Task A_console_no_group_may_use_does_not_start()
+    public async Task An_admin_api_no_group_may_use_does_not_start()
     {
-        var refused = await Assert.ThrowsAnyAsync<Exception>(() => ConsoleServer.StartAsync(builders: null));
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => AdminServer.StartAsync(builders: null));
 
         Assert.Contains("Builders names at least one group", refused.Message, StringComparison.Ordinal);
     }

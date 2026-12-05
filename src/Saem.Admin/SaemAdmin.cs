@@ -7,24 +7,24 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Saem.Ontology;
 
-namespace Saem.Console;
+namespace Saem.Admin;
 
 /// <summary>
-/// The issuer the console trusts, the audience a token must name to be accepted here, and the console's own client at
+/// The issuer the admin API trusts, the audience a token must name to be accepted here, and the admin API's own client at
 /// that issuer — the confidential client that exchanges a person's token for one the MCP server accepts.
 /// </summary>
-public sealed class ConsoleIdentityOptions
+public sealed class AdminIdentityOptions
 {
     /// <summary>The issuer, as its tokens' <c>iss</c> names it; its discovery document is read from here.</summary>
     public string Authority { get; set; } = "";
 
-    /// <summary>The console's own audience — not the MCP server's: a token meant for one is never accepted by the other.</summary>
+    /// <summary>The admin API's own audience — not the MCP server's: a token meant for one is never accepted by the other.</summary>
     public string Audience { get; set; } = "";
 
-    /// <summary>The console's client id at the issuer.</summary>
+    /// <summary>The admin API's client id at the issuer.</summary>
     public string ClientId { get; set; } = "";
 
-    /// <summary>The console's client secret at the issuer.</summary>
+    /// <summary>The admin API's client secret at the issuer.</summary>
     public string ClientSecret { get; set; } = "";
 
     /// <summary>Whether the issuer must be reached over HTTPS. Off only for a local development issuer.</summary>
@@ -32,10 +32,10 @@ public sealed class ConsoleIdentityOptions
 }
 
 /// <summary>
-/// Which of the identity provider's groups hold which console role (saem D-88 C3). saem keeps the mapping and nothing
+/// Which of the identity provider's groups hold which admin role (saem D-88 C3). saem keeps the mapping and nothing
 /// else about a person (D-31): who belongs to a group is the provider's to say.
 /// </summary>
-public sealed class ConsoleRoleOptions
+public sealed class AdminRoleOptions
 {
     /// <summary>The groups whose members keep the ontology: read and, later, change the declarations.</summary>
     public List<string> Builders { get; set; } = [];
@@ -44,8 +44,8 @@ public sealed class ConsoleRoleOptions
     public List<string> Auditors { get; set; } = [];
 }
 
-/// <summary>The console's roles, as the API names them.</summary>
-public static class ConsoleRoles
+/// <summary>The admin roles, as the API names them.</summary>
+public static class AdminRoles
 {
     /// <summary>Keeps the ontology.</summary>
     public const string Builder = "builder";
@@ -53,71 +53,71 @@ public static class ConsoleRoles
     /// <summary>Reads who read what.</summary>
     public const string Auditor = "auditor";
 
-    /// <summary>The policy every console endpoint requires: one role or the other.</summary>
-    public const string AnyRole = "console";
+    /// <summary>The policy every admin API endpoint requires: one role or the other.</summary>
+    public const string AnyRole = "admin";
 }
 
 /// <summary>
-/// Wires the console: a bearer token for the console's own audience, from the configured issuer, and the person's roles
-/// from the groups the token names. There is no browser session and no page: the console is an API. Configuration lives under <c>Saem:Console</c>: <c>Ontology</c> (the catalog file),
-/// <c>Identity</c> (<see cref="ConsoleIdentityOptions"/>) and <c>Roles</c> (<see cref="ConsoleRoleOptions"/>). Nothing here names a source
-/// or a store: the console reads neither (saem D-89).
+/// Wires the admin API: a bearer token for the admin API's own audience, from the configured issuer, and the person's roles
+/// from the groups the token names. There is no browser session and no page. Configuration lives under <c>Saem:Admin</c>: <c>Ontology</c> (the catalog file),
+/// <c>Identity</c> (<see cref="AdminIdentityOptions"/>) and <c>Roles</c> (<see cref="AdminRoleOptions"/>). Nothing here names a source
+/// or a store: the admin API reads neither (saem D-89).
 /// </summary>
-public static class SaemConsole
+public static class SaemAdmin
 {
-    /// <summary>Where the console answers that it is up, without a token (a probe carries none).</summary>
+    /// <summary>Where the admin API answers that it is up, without a token (a probe carries none).</summary>
     public const string HealthPath = "/health";
 
-    /// <summary>Adds the console's services, read from <paramref name="configuration"/>.</summary>
-    public static IServiceCollection AddSaemConsole(this IServiceCollection services, IConfiguration configuration)
+    /// <summary>Adds the admin API's services, read from <paramref name="configuration"/>.</summary>
+    public static IServiceCollection AddSaemAdmin(this IServiceCollection services, IConfiguration configuration)
     {
-        var console = configuration.GetSection("Saem:Console");
-        services.AddOptions<ConsoleIdentityOptions>()
-            .Bind(console.GetSection("Identity"))
+        var admin = configuration.GetSection("Saem:Admin");
+        services.AddOptions<AdminIdentityOptions>()
+            .Bind(admin.GetSection("Identity"))
             .Validate(
                 i => !string.IsNullOrEmpty(i.Authority) && !string.IsNullOrEmpty(i.Audience) && !string.IsNullOrEmpty(i.ClientId),
-                "Saem:Console:Identity names the trusted issuer (Authority), the console's audience (Audience) and its client there (ClientId, and ClientSecret when the issuer asks the client for one).")
+                "Saem:Admin:Identity names the trusted issuer (Authority), the admin API's audience (Audience) and its client there (ClientId, and ClientSecret when the issuer asks the client for one).")
             .ValidateOnStart();
-        services.AddOptions<ConsoleCatalogOptions>()
-            .Bind(console)
-            .Validate(c => !string.IsNullOrEmpty(c.Ontology), "Saem:Console:Ontology names the catalog file the console shows.")
+        services.AddOptions<AdminCatalogOptions>()
+            .Bind(admin)
+            .Validate(c => !string.IsNullOrEmpty(c.Ontology), "Saem:Admin:Ontology names the catalog file the admin API shows.")
             .Validate(
                 c => (c.Draft.Length > 0) == (c.Confirmations.Length > 0) && !string.Equals(c.Draft, c.Ontology, StringComparison.Ordinal),
-                "Saem:Console:Draft (a file other than the catalog) and Saem:Console:Confirmations are set together or not at all.")
+                "Saem:Admin:Draft (a file other than the catalog) and Saem:Admin:Confirmations are set together or not at all.")
             .Validate(
                 c => c.Proposals.Length == 0 || c.Draft.Length > 0,
-                "Saem:Console:Proposals are the proposals of the pass that wrote the draft: it needs Saem:Console:Draft.")
+                "Saem:Admin:Proposals are the proposals of the pass that wrote the draft: it needs Saem:Admin:Draft.")
             .Validate(
                 c => c.SettledRecords.Length == 0 || c.Proposals.Length > 0,
-                "Saem:Console:SettledRecords records what the review took of the pass's proposals: it needs Saem:Console:Proposals.")
+                "Saem:Admin:SettledRecords records what the review took of the pass's proposals: it needs Saem:Admin:Proposals.")
             .ValidateOnStart();
-        services.AddSingleton<IOntologyCatalog>(provider => new FileOntologyCatalog(provider.GetRequiredService<IOptions<ConsoleCatalogOptions>>().Value.Ontology));
-        services.Configure<ConsoleLookupOptions>(console.GetSection("Lookup"));
-        services.AddOptions<ConsoleExecutors>()
+        services.AddSingleton<IOntologyCatalog>(provider => new FileOntologyCatalog(provider.GetRequiredService<IOptions<AdminCatalogOptions>>().Value.Ontology));
+        services.Configure<AdminLookupOptions>(admin.GetSection("Lookup"));
+        services.AddOptions<AdminExecutors>()
             .Configure(executors =>
             {
-                foreach (var group in console.GetSection("Executors").GetChildren())
+                foreach (var group in admin.GetSection("Executors").GetChildren())
                 {
-                    executors[group.Key] = new ConsoleExecutorOptions { Address = group["Address"] ?? "", Secret = group["Secret"] ?? "", AllowPlainHttp = bool.TryParse(group["AllowPlainHttp"], out var plain) && plain };
+                    executors[group.Key] = new AdminExecutorOptions { Address = group["Address"] ?? "", Secret = group["Secret"] ?? "", AllowPlainHttp = bool.TryParse(group["AllowPlainHttp"], out var plain) && plain };
                 }
             })
-            .Validate(executors => executors.Problem() is null, "Saem:Console:Executors names each group's executor: an https Address (plain http only to this machine, or with AllowPlainHttp set) and a Secret of at least 24 characters.")
+            .Validate(executors => executors.Problem() is null, "Saem:Admin:Executors names each group's executor: an https Address (plain http only to this machine, or with AllowPlainHttp set) and a Secret of at least 24 characters.")
             .ValidateOnStart();
-        services.AddHttpClient(nameof(HttpConsoleExecutors));
-        services.AddSingleton<IConsoleExecutors, HttpConsoleExecutors>();
-        services.Configure<ConsoleCheckOptions>(console);
-        services.AddHttpClient(nameof(ConsoleIssuer));
-        services.AddSingleton<ConsoleIssuer>();
-        services.AddSingleton<IConsoleLookups, McpConsoleLookups>();
-        services.AddOptions<ConsoleRoleOptions>()
-            .Bind(console.GetSection("Roles"))
-            .Validate(r => r.Builders.Count > 0, "Saem:Console:Roles:Builders names at least one group; a console no one may use is a mistake, not a lock.")
+        services.AddHttpClient(nameof(HttpAdminExecutors));
+        services.AddSingleton<IAdminExecutors, HttpAdminExecutors>();
+        services.Configure<AdminCheckOptions>(admin);
+        services.AddHttpClient(nameof(AdminIssuer));
+        services.AddSingleton<AdminIssuer>();
+        services.AddSingleton<IAdminLookups, McpAdminLookups>();
+        services.AddOptions<AdminRoleOptions>()
+            .Bind(admin.GetSection("Roles"))
+            .Validate(r => r.Builders.Count > 0, "Saem:Admin:Roles:Builders names at least one group; an admin API that no one may use is a mistake, not a lock.")
             .ValidateOnStart();
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-            .Configure<IOptions<ConsoleIdentityOptions>>((jwt, identity) =>
+            .Configure<IOptions<AdminIdentityOptions>>((jwt, identity) =>
             {
                 var id = identity.Value;
                 jwt.Authority = id.Authority;
@@ -130,8 +130,8 @@ public static class SaemConsole
             });
         services.AddTransient<IClaimsTransformation, GroupRoles>();
         services.AddAuthorizationBuilder()
-            .AddPolicy(ConsoleRoles.AnyRole, policy => policy.RequireAuthenticatedUser().RequireRole(ConsoleRoles.Builder, ConsoleRoles.Auditor))
-            .AddPolicy(ConsoleRoles.Builder, policy => policy.RequireAuthenticatedUser().RequireRole(ConsoleRoles.Builder));
+            .AddPolicy(AdminRoles.AnyRole, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder, AdminRoles.Auditor))
+            .AddPolicy(AdminRoles.Builder, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder));
         return services;
     }
 
@@ -141,13 +141,13 @@ public static class SaemConsole
             ? header["Bearer ".Length..].Trim()
             : null;
 
-    /// <summary>Maps the console's API under <c>/api</c>, and the health probe.</summary>
-    public static WebApplication MapSaemConsole(this WebApplication app)
+    /// <summary>Maps the admin API under <c>/api</c>, and the health probe.</summary>
+    public static WebApplication MapSaemAdmin(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
         app.Use(async (http, next) =>
         {
-            // The console answers with JSON and never with a page: nothing it sends is to be run, framed or sniffed as one.
+            // The admin API answers with JSON and never with a page: nothing it sends is to be run, framed or sniffed as one.
             var headers = http.Response.Headers;
             headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'";
             headers.XContentTypeOptions = "nosniff";
@@ -161,7 +161,7 @@ public static class SaemConsole
         // A container orchestrator's probe: it says the host is up and nothing else — no catalog, no person.
         app.MapGet(HealthPath, () => Results.Ok()).AllowAnonymous();
 
-        var api = app.MapGroup("/api").RequireAuthorization(ConsoleRoles.AnyRole);
+        var api = app.MapGroup("/api").RequireAuthorization(AdminRoles.AnyRole);
         CatalogApi.Map(api);
         CatalogConfirmApi.Map(api);
         AuthoringReviewApi.Map(api);
@@ -169,8 +169,8 @@ public static class SaemConsole
         ExecutorsApi.Map(api);
 
         // A local graph is a lookup asked as the person looking: the answer, partition reports and refusals included, as
-        // the MCP server gives it to that person — the console adds nothing and reads no source (saem D-89 ①).
-        api.MapPost("/graph/local", async (HttpContext http, IConsoleLookups lookups, JsonElement call, CancellationToken ct) =>
+        // the MCP server gives it to that person — the admin API adds nothing and reads no source (saem D-89 ①).
+        api.MapPost("/graph/local", async (HttpContext http, IAdminLookups lookups, JsonElement call, CancellationToken ct) =>
         {
             var presented = PresentedBearer(http.Request) ?? "";
             try
@@ -181,7 +181,7 @@ public static class SaemConsole
             {
                 return TypedResults.Problem(title: "The lookup could not be asked.", detail: e.Message, statusCode: StatusCodes.Status502BadGateway);
             }
-        }).RequireAuthorization(ConsoleRoles.Builder);
+        }).RequireAuthorization(AdminRoles.Builder);
         api.MapGet("/me", (ClaimsPrincipal user) => TypedResults.Ok(new Caller(
             user.FindFirstValue("sub") ?? "",
             [.. user.FindAll(ClaimTypes.Role).Select(c => c.Value).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])));
@@ -189,17 +189,17 @@ public static class SaemConsole
     }
 }
 
-/// <summary>Who the console takes the caller to be.</summary>
+/// <summary>Who the admin API takes the caller to be.</summary>
 /// <param name="Subject">The person, as the token's <c>sub</c> names them.</param>
-/// <param name="Roles">The console roles their groups hold.</param>
+/// <param name="Roles">The admin roles their groups hold.</param>
 public sealed record Caller(string Subject, IReadOnlyList<string> Roles);
 
 /// <summary>
-/// Gives the caller the console roles their token's groups hold — and only those: a role claim the token carries itself
-/// is dropped, so no issuer setting can grant a console role the mapping does not. A group the mapping does not name
+/// Gives the caller the admin roles their token's groups hold — and only those: a role claim the token carries itself
+/// is dropped, so no issuer setting can grant an admin role the mapping does not. A group the mapping does not name
 /// holds none.
 /// </summary>
-internal sealed class GroupRoles(IOptions<ConsoleRoleOptions> roles) : IClaimsTransformation
+internal sealed class GroupRoles(IOptions<AdminRoleOptions> roles) : IClaimsTransformation
 {
     public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
@@ -216,7 +216,7 @@ internal sealed class GroupRoles(IOptions<ConsoleRoleOptions> roles) : IClaimsTr
         var mapped = new ClaimsPrincipal([identity, .. principal.Identities.Skip(1)]);
 
         var groups = identity.FindAll("groups").Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-        foreach (var (role, holders) in new[] { (ConsoleRoles.Builder, roles.Value.Builders), (ConsoleRoles.Auditor, roles.Value.Auditors) })
+        foreach (var (role, holders) in new[] { (AdminRoles.Builder, roles.Value.Builders), (AdminRoles.Auditor, roles.Value.Auditors) })
         {
             if (holders.Any(groups.Contains))
             {

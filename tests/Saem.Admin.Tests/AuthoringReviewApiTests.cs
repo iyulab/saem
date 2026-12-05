@@ -4,7 +4,7 @@ using System.Text.Json;
 using Saem.Ontology;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
 /// saem D-88 C4: a builder reviews the declarations an authoring pass proposed one by one, and the draft file is the whole
@@ -22,7 +22,7 @@ public sealed class AuthoringReviewApiTests : IAsyncLifetime
     private static readonly string[] EquipmentId = ["entityType:Equipment"];
     private static readonly string[] EquipmentAndRelation = ["entityType:Equipment", "relation:on_line"];
 
-    private ConsoleServer _server = null!;
+    private AdminServer _server = null!;
     private string _draft = "";
     private string _proposals = "";
 
@@ -41,13 +41,13 @@ public sealed class AuthoringReviewApiTests : IAsyncLifetime
               "generation": { "model": "m", "proposerVersion": "0.23.0", "promptFingerprint": "a1b2c3d4", "startedAt": "2026-10-30T01:02:03.0000000Z", "modelCallsRetried": 0 }
             }
             """, ct);
-        _server = await ConsoleServer.StartAsync(
+        _server = await AdminServer.StartAsync(
             ontologyJson: $"[{Line}]",
             settings: new Dictionary<string, string?>
             {
-                ["Saem:Console:Draft"] = _draft,
-                ["Saem:Console:Proposals"] = _proposals,
-                ["Saem:Console:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl"),
+                ["Saem:Admin:Draft"] = _draft,
+                ["Saem:Admin:Proposals"] = _proposals,
+                ["Saem:Admin:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl"),
             });
     }
 
@@ -280,18 +280,18 @@ public sealed class AuthoringReviewApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_builders_review_and_a_console_without_proposals_has_nothing_to_review()
+    public async Task Only_builders_review_and_an_admin_api_without_proposals_has_nothing_to_review()
     {
-        using var auditor = _server.Client(ConsoleServer.Token("ann", ["privacy-office"]));
+        using var auditor = _server.Client(AdminServer.Token("ann", ["privacy-office"]));
         using var seen = await auditor.GetAsync("api/authoring/review", TestContext.Current.CancellationToken);
         using var asked = await auditor.PostAsJsonAsync("api/authoring/review", new { draft = "a", take = ShiftId }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, seen.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, asked.StatusCode);
 
-        await using var bare = await ConsoleServer.StartAsync(
+        await using var bare = await AdminServer.StartAsync(
             ontologyJson: $"[{Line}]",
-            settings: new Dictionary<string, string?> { ["Saem:Console:Draft"] = _draft, ["Saem:Console:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl") });
-        using var builder = bare.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+            settings: new Dictionary<string, string?> { ["Saem:Admin:Draft"] = _draft, ["Saem:Admin:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl") });
+        using var builder = bare.Client(AdminServer.Token("alice", ["ontology-builders"]));
         using var none = await builder.GetAsync("api/authoring/review", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
     }
@@ -300,12 +300,12 @@ public sealed class AuthoringReviewApiTests : IAsyncLifetime
     public async Task Proposals_without_the_draft_they_belong_to_are_refused_at_start()
     {
         var refused = await Assert.ThrowsAsync<Microsoft.Extensions.Options.OptionsValidationException>(() =>
-            ConsoleServer.StartAsync(ontologyJson: $"[{Line}]", settings: new Dictionary<string, string?> { ["Saem:Console:Proposals"] = _proposals }));
+            AdminServer.StartAsync(ontologyJson: $"[{Line}]", settings: new Dictionary<string, string?> { ["Saem:Admin:Proposals"] = _proposals }));
 
-        Assert.Contains("needs Saem:Console:Draft", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("needs Saem:Admin:Draft", refused.Message, StringComparison.Ordinal);
     }
 
-    private HttpClient Builder() => _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+    private HttpClient Builder() => _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
     private static async Task<(string Draft, JsonElement View)> Read(HttpClient builder)
     {

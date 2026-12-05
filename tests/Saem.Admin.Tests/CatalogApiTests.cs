@@ -3,10 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-88 · D-89: the catalog in force and its declaration graph, as every console role sees them — read from the
+/// saem D-88 · D-89: the catalog in force and its declaration graph, as every admin role sees them — read from the
 /// catalog file alone, no source touched; a catalog the ontology refuses is reported with its problems.
 /// </summary>
 public sealed class CatalogApiTests : IAsyncLifetime
@@ -24,16 +24,16 @@ public sealed class CatalogApiTests : IAsyncLifetime
         ]
         """;
 
-    private ConsoleServer _server = null!;
+    private AdminServer _server = null!;
 
-    public async ValueTask InitializeAsync() => _server = await ConsoleServer.StartAsync(ontologyJson: Plant);
+    public async ValueTask InitializeAsync() => _server = await AdminServer.StartAsync(ontologyJson: Plant);
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
     [Fact]
     public async Task The_catalog_is_its_version_and_its_declarations_in_the_files_own_shape_for_any_role()
     {
-        using var auditor = _server.Client(ConsoleServer.Token("ann", ["privacy-office"]));
+        using var auditor = _server.Client(AdminServer.Token("ann", ["privacy-office"]));
 
         var catalog = await auditor.GetFromJsonAsync<JsonElement>("api/catalog", TestContext.Current.CancellationToken);
 
@@ -46,7 +46,7 @@ public sealed class CatalogApiTests : IAsyncLifetime
     [Fact]
     public async Task The_declaration_graph_has_a_node_per_type_and_grouping_sized_by_its_edges()
     {
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
         var graph = await builder.GetFromJsonAsync<DeclarationGraph>("api/catalog/graph", TestContext.Current.CancellationToken);
 
@@ -62,7 +62,7 @@ public sealed class CatalogApiTests : IAsyncLifetime
     public async Task A_catalog_the_ontology_refuses_is_reported_with_its_problems()
     {
         await File.WriteAllTextAsync(_server.OntologyFile, """[{ "kind": "relation", "name": "r", "from": "A", "via": "x", "to": "B" }]""", TestContext.Current.CancellationToken);
-        using var builder = _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
         using var response = await builder.GetAsync("api/catalog/graph", TestContext.Current.CancellationToken);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);

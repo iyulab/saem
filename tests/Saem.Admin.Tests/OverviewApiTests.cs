@@ -4,10 +4,10 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
-/// The overview and the last check of the declarations against the sources: what the console shows of a report a builder
+/// The overview and the last check of the declarations against the sources: what the admin API shows of a report a builder
 /// ran with their own account — the findings, never the records they cite.
 /// </summary>
 public sealed class OverviewApiTests
@@ -34,8 +34,8 @@ public sealed class OverviewApiTests
         var report = Path.GetTempFileName();
         try
         {
-            await using var server = await ConsoleServer.StartAsync(ontologyJson: Catalog, configure: s => s.Configure<ConsoleCheckOptions>(o => o.CheckReport = report));
-            using var auditor = server.Client(ConsoleServer.Token("ann", ["privacy-office"]));
+            await using var server = await AdminServer.StartAsync(ontologyJson: Catalog, configure: s => s.Configure<AdminCheckOptions>(o => o.CheckReport = report));
+            using var auditor = server.Client(AdminServer.Token("ann", ["privacy-office"]));
             var version = (await auditor.GetFromJsonAsync<JsonElement>("api/catalog", TestContext.Current.CancellationToken)).GetProperty("version").GetString()!;
 
             await File.WriteAllTextAsync(report, Report(version), TestContext.Current.CancellationToken);
@@ -61,9 +61,9 @@ public sealed class OverviewApiTests
         try
         {
             await File.WriteAllTextAsync(report, Report("v"), TestContext.Current.CancellationToken);
-            await using var server = await ConsoleServer.StartAsync(ontologyJson: Catalog, configure: s => s.Configure<ConsoleCheckOptions>(o => o.CheckReport = report));
-            using var builder = server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
-            using var auditor = server.Client(ConsoleServer.Token("ann", ["privacy-office"]));
+            await using var server = await AdminServer.StartAsync(ontologyJson: Catalog, configure: s => s.Configure<AdminCheckOptions>(o => o.CheckReport = report));
+            using var builder = server.Client(AdminServer.Token("alice", ["ontology-builders"]));
+            using var auditor = server.Client(AdminServer.Token("ann", ["privacy-office"]));
 
             var shown = await builder.GetFromJsonAsync<JsonElement>("api/check", TestContext.Current.CancellationToken);
 
@@ -82,8 +82,8 @@ public sealed class OverviewApiTests
     [Fact]
     public async Task Without_a_report_the_overview_has_no_check_and_the_check_is_not_found()
     {
-        await using var server = await ConsoleServer.StartAsync(ontologyJson: Catalog);
-        using var builder = server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        await using var server = await AdminServer.StartAsync(ontologyJson: Catalog);
+        using var builder = server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
         var overview = await builder.GetFromJsonAsync<Overview>("api/overview", TestContext.Current.CancellationToken);
 
@@ -104,9 +104,9 @@ public sealed class OverviewApiTests
         try
         {
             await File.WriteAllTextAsync(report, written, TestContext.Current.CancellationToken);
-            await using var server = await ConsoleServer.StartAsync(ontologyJson: Catalog, configure: s => s.Configure<ConsoleCheckOptions>(o => o.CheckReport = report));
-            using var auditor = server.Client(ConsoleServer.Token("ann", ["privacy-office"]));
-            using var builder = server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+            await using var server = await AdminServer.StartAsync(ontologyJson: Catalog, configure: s => s.Configure<AdminCheckOptions>(o => o.CheckReport = report));
+            using var auditor = server.Client(AdminServer.Token("ann", ["privacy-office"]));
+            using var builder = server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
             var overview = await auditor.GetFromJsonAsync<Overview>("api/overview", TestContext.Current.CancellationToken);
             using var check = await builder.GetAsync("api/check", TestContext.Current.CancellationToken);

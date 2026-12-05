@@ -1,16 +1,16 @@
 using System.Text.Json;
 using Saem.Ontology;
 
-namespace Saem.Console;
+namespace Saem.Admin;
 
-/// <summary>Where the console reads the declarations in force: the same catalog file the MCP server reads.</summary>
-public sealed class ConsoleCatalogOptions
+/// <summary>Where the admin API reads the declarations in force: the same catalog file the MCP server reads.</summary>
+public sealed class AdminCatalogOptions
 {
     /// <summary>The catalog file.</summary>
     public string Ontology { get; set; } = "";
 
     /// <summary>
-    /// The draft a builder confirms into the catalog (empty: the console confirms nothing). The file a catalog is drafted
+    /// The draft a builder confirms into the catalog (empty: the admin API confirms nothing). The file a catalog is drafted
     /// into (<c>saem-author --draft</c>) — reviewed, then confirmed here.
     /// </summary>
     public string Draft { get; set; } = "";
@@ -20,7 +20,7 @@ public sealed class ConsoleCatalogOptions
 
     /// <summary>
     /// The proposals of the pass that wrote <see cref="Draft"/> (<c>saem-author --proposals</c>); with it a builder reviews
-    /// the draft proposal by proposal in the console. Empty: the console shows and confirms the draft as a whole only.
+    /// the draft proposal by proposal in the admin API. Empty: the admin API shows and confirms the draft as a whole only.
     /// </summary>
     public string Proposals { get; set; } = "";
 
@@ -34,7 +34,7 @@ public sealed class ConsoleCatalogOptions
 /// <summary>
 /// The declarations in force, as builders read them (saem D-88): the catalog itself, and the declaration graph —
 /// types and groupings as nodes, relations, identities and memberships as edges. Declarations are the organization's
-/// own vocabulary (D-37 ①), so every person with a console role sees the same; no source is read for either.
+/// own vocabulary (D-37 ①), so every person with an admin role sees the same; no source is read for either.
 /// </summary>
 internal static class CatalogApi
 {
@@ -49,7 +49,7 @@ internal static class CatalogApi
 
     /// <summary>
     /// Every declaration, kind by kind in the order a catalog file lists them, each kind by name — the shape a catalog
-    /// file holds, so what the console shows is what a builder would write.
+    /// file holds, so what the admin API shows is what a builder would write.
     /// </summary>
     internal static IReadOnlyList<Declaration> Declarations(Ontology.Ontology ontology) =>
     [

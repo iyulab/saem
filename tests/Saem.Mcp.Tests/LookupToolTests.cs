@@ -431,7 +431,7 @@ public sealed class LookupToolTests : IAsyncLifetime
         Assert.True(result.IsError);
         var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.Contains("No ontology is in force yet", text, StringComparison.Ordinal);
-        Assert.Contains("administration console", text, StringComparison.Ordinal);
+        Assert.Contains("through the admin API", text, StringComparison.Ordinal);
     }
 
     [Fact]

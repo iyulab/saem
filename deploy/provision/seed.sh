@@ -1,7 +1,7 @@
 #!/bin/sh
 # The sample the install is tried on: three form types (items, work orders, readings) with documents filed into the source
 # Formbase, the source's row rules (who sees which row), the groups' files, and the sample catalog waiting as a draft for a person
-# to confirm in the console. A rig on synthetic rows, not data: the CANARY values are marks that must reach no one who may not
+# to confirm through the admin API. A rig on synthetic rows, not data: the CANARY values are marks that must reach no one who may not
 # read their row, and the readings are values that are hard to carry (see where they are filed). Safe to run again: once the sample is in, a marker says so and nothing is filed twice.
 set -eu
 fb="http://formbase:8080"; forms="http://forms:8080"; data=/data

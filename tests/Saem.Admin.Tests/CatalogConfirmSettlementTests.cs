@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
 /// Confirming the draft of a reviewed pass also records what the review took of the pass's proposals, in the form Gil reads
@@ -18,7 +18,7 @@ public sealed class CatalogConfirmSettlementTests : IAsyncLifetime
     private const string OnLine = """{ "kind": "relation", "name": "on_line", "from": "Equipment", "via": "line", "to": "Line" }""";
     private const string Pass = "pass-20261104T010203000Z";
 
-    private ConsoleServer _server = null!;
+    private AdminServer _server = null!;
     private string _draft = "";
     private string _proposals = "";
     private string _records = "";
@@ -33,14 +33,14 @@ public sealed class CatalogConfirmSettlementTests : IAsyncLifetime
         // The review left Shift out: the draft holds the catalog in force and two of the three proposals.
         await File.WriteAllTextAsync(_draft, $"[{Line},{Equipment},{OnLine}]", ct);
         await File.WriteAllTextAsync(_proposals, $$"""{ "pass": "{{Pass}}", "added": [{{Equipment}},{{Shift}},{{OnLine}}] }""", ct);
-        _server = await ConsoleServer.StartAsync(
+        _server = await AdminServer.StartAsync(
             ontologyJson: $"[{Line}]",
             settings: new Dictionary<string, string?>
             {
-                ["Saem:Console:Draft"] = _draft,
-                ["Saem:Console:Proposals"] = _proposals,
-                ["Saem:Console:SettledRecords"] = _records,
-                ["Saem:Console:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl"),
+                ["Saem:Admin:Draft"] = _draft,
+                ["Saem:Admin:Proposals"] = _proposals,
+                ["Saem:Admin:SettledRecords"] = _records,
+                ["Saem:Admin:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl"),
             });
     }
 
@@ -118,18 +118,18 @@ public sealed class CatalogConfirmSettlementTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_console_without_settled_records_confirms_without_a_settlement()
+    public async Task An_admin_api_without_settled_records_confirms_without_a_settlement()
     {
         var plainDraft = Path.GetTempFileName();
         await File.WriteAllTextAsync(plainDraft, $"[{Line},{Equipment}]", TestContext.Current.CancellationToken);
-        await using var plain = await ConsoleServer.StartAsync(
+        await using var plain = await AdminServer.StartAsync(
             ontologyJson: $"[{Line}]",
             settings: new Dictionary<string, string?>
             {
-                ["Saem:Console:Draft"] = plainDraft,
-                ["Saem:Console:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl"),
+                ["Saem:Admin:Draft"] = plainDraft,
+                ["Saem:Admin:Confirmations"] = Path.Combine(Path.GetTempPath(), $"confirmations-{Guid.NewGuid():N}.jsonl"),
             });
-        using var builder = plain.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+        using var builder = plain.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
         var (status, body) = await Confirm(builder);
 
@@ -138,7 +138,7 @@ public sealed class CatalogConfirmSettlementTests : IAsyncLifetime
         File.Delete(plainDraft);
     }
 
-    private HttpClient Builder() => _server.Client(ConsoleServer.Token("alice", ["ontology-builders"]));
+    private HttpClient Builder() => _server.Client(AdminServer.Token("alice", ["ontology-builders"]));
 
     private static async Task<(HttpStatusCode Status, JsonElement Body)> Confirm(HttpClient builder)
     {

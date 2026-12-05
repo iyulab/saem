@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using Saem.Ontology;
 
-namespace Saem.Console;
+namespace Saem.Admin;
 
 /// <summary>
 /// A builder's draft of the catalog becomes the catalog in force (saem D-88 C4, D-91): the draft is shown against the
@@ -15,27 +15,27 @@ namespace Saem.Console;
 /// </summary>
 internal static class CatalogConfirmApi
 {
-    // One console process confirms one catalog; the check and the replacement happen under this.
+    // One admin API process confirms one catalog; the check and the replacement happen under this.
     // The review of a draft writes the same file, so it waits on this too.
     internal static readonly SemaphoreSlim OneAtATime = new(1, 1);
 
     public static void Map(RouteGroupBuilder api)
     {
-        var draft = api.MapGroup("/catalog").RequireAuthorization(ConsoleRoles.Builder);
+        var draft = api.MapGroup("/catalog").RequireAuthorization(AdminRoles.Builder);
 
-        draft.MapGet("/draft", async (IOptions<ConsoleCatalogOptions> options, CancellationToken ct) =>
+        draft.MapGet("/draft", async (IOptions<AdminCatalogOptions> options, CancellationToken ct) =>
             await Show(options.Value, ct));
 
-        draft.MapPost("/confirm", async (ClaimsPrincipal user, IOptions<ConsoleCatalogOptions> options, TimeProvider time, JsonElement request, CancellationToken ct) =>
+        draft.MapPost("/confirm", async (ClaimsPrincipal user, IOptions<AdminCatalogOptions> options, TimeProvider time, JsonElement request, CancellationToken ct) =>
         {
             if (user.FindFirstValue("sub") is not { Length: > 0 } subject)
             {
                 return TypedResults.Problem(title: "The token names no one.", detail: "A confirmation is made in the name of the person confirming, and the token has no subject.", statusCode: StatusCodes.Status403Forbidden);
             }
 
-            if (ConsoleBody.Unknown(request, ConfirmMembers) is { } unread)
+            if (AdminBody.Unknown(request, ConfirmMembers) is { } unread)
             {
-                return TypedResults.Problem(title: "The confirmation is refused.", detail: ConsoleBody.Refusal(unread, ConfirmMembers), statusCode: StatusCodes.Status400BadRequest);
+                return TypedResults.Problem(title: "The confirmation is refused.", detail: AdminBody.Refusal(unread, ConfirmMembers), statusCode: StatusCodes.Status400BadRequest);
             }
 
             if (Read(request) is not { } ask)
@@ -58,7 +58,7 @@ internal static class CatalogConfirmApi
         });
     }
 
-    private static async Task<IResult> Show(ConsoleCatalogOptions options, CancellationToken ct)
+    private static async Task<IResult> Show(AdminCatalogOptions options, CancellationToken ct)
     {
         if (!Configured(options))
         {
@@ -73,7 +73,7 @@ internal static class CatalogConfirmApi
             seen.Changes!.Count(c => c.Kind == ChangeKind.Breaking)));
     }
 
-    private static async Task<IResult> Confirm(ConsoleCatalogOptions options, string subject, DateTimeOffset at, ConfirmAsk ask, CancellationToken ct)
+    private static async Task<IResult> Confirm(AdminCatalogOptions options, string subject, DateTimeOffset at, ConfirmAsk ask, CancellationToken ct)
     {
         if (!Configured(options))
         {
@@ -144,7 +144,7 @@ internal static class CatalogConfirmApi
         {
             return TypedResults.Problem(
                 title: "The catalog could not be written.",
-                detail: $"The console must be able to write the catalog file and the confirmations file: {e.Message}",
+                detail: $"The admin API must be able to write the catalog file and the confirmations file: {e.Message}",
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 
@@ -155,7 +155,7 @@ internal static class CatalogConfirmApi
     /// Reads the pass's proposals against the declarations the confirmation puts in force, and the settled records already
     /// kept: a pass is recorded once, by the first confirmation that follows its review — a later one finds it there.
     /// </summary>
-    private static async Task<Settling> PrepareSettlement(ConsoleCatalogOptions options, IReadOnlyList<Declaration> inForce, string settledBy, DateTimeOffset at, CancellationToken ct)
+    private static async Task<Settling> PrepareSettlement(AdminCatalogOptions options, IReadOnlyList<Declaration> inForce, string settledBy, DateTimeOffset at, CancellationToken ct)
     {
         if (options.SettledRecords.Length == 0)
         {
@@ -185,7 +185,7 @@ internal static class CatalogConfirmApi
         {
             return Settling.Refused(TypedResults.Problem(
                 title: "The review could not be settled.",
-                detail: $"Saem:Console:Proposals and Saem:Console:SettledRecords must be readable, and the settled records must hold only JSON lines: {e.Message}",
+                detail: $"Saem:Admin:Proposals and Saem:Admin:SettledRecords must be readable, and the settled records must hold only JSON lines: {e.Message}",
                 statusCode: StatusCodes.Status500InternalServerError));
         }
     }
@@ -248,11 +248,11 @@ internal static class CatalogConfirmApi
         }
     }
 
-    private static bool Configured(ConsoleCatalogOptions options) => options.Draft.Length > 0;
+    private static bool Configured(AdminCatalogOptions options) => options.Draft.Length > 0;
 
     private static Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult NoDraft() => TypedResults.Problem(
         title: "No draft is set.",
-        detail: "Saem:Console:Draft names the draft file and Saem:Console:Confirmations the file each confirmation is recorded in.",
+        detail: "Saem:Admin:Draft names the draft file and Saem:Admin:Confirmations the file each confirmation is recorded in.",
         statusCode: StatusCodes.Status404NotFound);
 
     private static Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult Conflict(string code, string detail) => TypedResults.Problem(
@@ -274,7 +274,7 @@ internal static class CatalogConfirmApi
             : null;
 
     /// <summary>Reads the catalog in force and the draft, and what separates them.</summary>
-    internal static async Task<Seen> Compare(ConsoleCatalogOptions options, CancellationToken ct)
+    internal static async Task<Seen> Compare(AdminCatalogOptions options, CancellationToken ct)
     {
         Ontology.Ontology inForce;
         try
@@ -348,7 +348,7 @@ public sealed record CatalogDraftView(string InForce, string Draft, IReadOnlyLis
 public sealed record CatalogDraftChange(string Kind, string Declaration, string Change);
 
 /// <summary>The catalog version a confirmation replaced and the one now in force.</summary>
-/// <param name="Settlement">What the review took of the pass's proposals, when the console records it (<c>Saem:Console:SettledRecords</c>); null otherwise.</param>
+/// <param name="Settlement">What the review took of the pass's proposals, when the admin API records it (<c>Saem:Admin:SettledRecords</c>); null otherwise.</param>
 public sealed record CatalogConfirmed(string From, string To, int Breaking, ConfirmedSettlement? Settlement = null);
 
 /// <summary>What a confirmation made of the pass whose proposals the draft was reviewed from.</summary>

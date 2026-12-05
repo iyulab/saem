@@ -6,10 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
 
-namespace Saem.Console.Tests;
+namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-90 · PLAN slice 5d: a builder asks a group's executor for work through the console, which checks the request,
+/// saem D-90 · PLAN slice 5d: a builder asks a group's executor for work through the admin API, which checks the request,
 /// names the caller as who asked, holds no key to the group's store, and cuts from a check what the executor's account
 /// read and the builder may not.
 /// </summary>
@@ -17,11 +17,11 @@ public sealed class ExecutorsApiTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
-    private static async Task<(ConsoleServer Server, HttpClient Builder, FakeExecutors Executors)> StartAsync(FakeExecutors? executors = null)
+    private static async Task<(AdminServer Server, HttpClient Builder, FakeExecutors Executors)> StartAsync(FakeExecutors? executors = null)
     {
         executors ??= new FakeExecutors();
-        var server = await ConsoleServer.StartAsync(configure: services => services.AddSingleton<IConsoleExecutors>(executors));
-        return (server, server.Client(ConsoleServer.Token("alice", ["ontology-builders"])), executors);
+        var server = await AdminServer.StartAsync(configure: services => services.AddSingleton<IAdminExecutors>(executors));
+        return (server, server.Client(AdminServer.Token("alice", ["ontology-builders"])), executors);
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class ExecutorsApiTests
     {
         var (server, builder, _) = await StartAsync();
         await using var scope = server;
-        using var auditor = server.Client(ConsoleServer.Token("ann", ["privacy-office"]));
+        using var auditor = server.Client(AdminServer.Token("ann", ["privacy-office"]));
         using var nobody = server.Client();
 
         var groups = await builder.GetFromJsonAsync<JsonElement>("api/executors", TestContext.Current.CancellationToken);
@@ -227,8 +227,8 @@ public sealed class ExecutorsApiTests
         var handler = new StubHandler(request => request.Headers.Authorization?.Parameter == secret
             ? new HttpResponseMessage(HttpStatusCode.Accepted) { Content = new StringContent("""{"id":"x"}""") }
             : new HttpResponseMessage(HttpStatusCode.Unauthorized));
-        var options = new ConsoleExecutors { ["plant"] = new() { Address = "https://executor.plant.test:8443", Secret = secret }, ["yard"] = new() { Address = "https://yard.test/", Secret = "another-secret-of-24-characters" } };
-        var executors = new HttpConsoleExecutors(new StubClients(handler), Options.Create(options));
+        var options = new AdminExecutors { ["plant"] = new() { Address = "https://executor.plant.test:8443", Secret = secret }, ["yard"] = new() { Address = "https://yard.test/", Secret = "another-secret-of-24-characters" } };
+        var executors = new HttpAdminExecutors(new StubClients(handler), Options.Create(options));
 
         var reply = await executors.SendAsync("plant", HttpMethod.Post, "jobs", new JsonObject { ["kind"] = "pass" }, TestContext.Current.CancellationToken);
         var refused = await Assert.ThrowsAsync<ExecutorUnavailableException>(() => executors.SendAsync("yard", HttpMethod.Get, "jobs", null, TestContext.Current.CancellationToken));
@@ -236,15 +236,15 @@ public sealed class ExecutorsApiTests
         Assert.Equal(202, reply.Status);
         Assert.Equal(new Uri("https://executor.plant.test:8443/jobs"), handler.Requests[0]);
         Assert.DoesNotContain("another-secret", refused.Message);
-        Assert.Contains("Saem:Console:Executors:yard:Secret", refused.Message);
+        Assert.Contains("Saem:Admin:Executors:yard:Secret", refused.Message);
     }
 
     [Fact]
     public async Task An_executor_that_is_down_is_unavailable()
     {
         var handler = new StubHandler(_ => throw new HttpRequestException("connection refused"));
-        var executors = new HttpConsoleExecutors(
-            new StubClients(handler), Options.Create(new ConsoleExecutors { ["plant"] = new() { Address = "https://e.test/", Secret = "the-plant-executor-secret-123456" } }));
+        var executors = new HttpAdminExecutors(
+            new StubClients(handler), Options.Create(new AdminExecutors { ["plant"] = new() { Address = "https://e.test/", Secret = "the-plant-executor-secret-123456" } }));
 
         var down = await Assert.ThrowsAsync<ExecutorUnavailableException>(() => executors.SendAsync("plant", HttpMethod.Get, "jobs", null, TestContext.Current.CancellationToken));
 
@@ -259,7 +259,7 @@ public sealed class ExecutorsApiTests
     [InlineData("http://executor-g-plant:8080", "the-plant-executor-secret-123456", "AllowPlainHttp")]
     public void Settings_that_cannot_reach_an_executor_are_named(string address, string secret, string message)
     {
-        var options = new ConsoleExecutors { ["plant"] = new() { Address = address, Secret = secret } };
+        var options = new AdminExecutors { ["plant"] = new() { Address = address, Secret = secret } };
 
         Assert.Contains(message, options.Problem());
     }
@@ -274,12 +274,12 @@ public sealed class ExecutorsApiTests
     [InlineData("http://executor.plant.example:8080/", true)]
     public void An_executor_is_reached_over_https_or_on_this_machine_or_where_plain_http_is_allowed(string address, bool allowPlainHttp)
     {
-        var options = new ConsoleExecutors { ["plant"] = new() { Address = address, Secret = "the-plant-executor-secret-123456", AllowPlainHttp = allowPlainHttp } };
+        var options = new AdminExecutors { ["plant"] = new() { Address = address, Secret = "the-plant-executor-secret-123456", AllowPlainHttp = allowPlainHttp } };
 
         Assert.Null(options.Problem());
     }
 
-    private sealed class FakeExecutors : IConsoleExecutors
+    private sealed class FakeExecutors : IAdminExecutors
     {
         public List<(string Group, string Method, string Path, JsonNode? Body)> Requests { get; } = [];
 

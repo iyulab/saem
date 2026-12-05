@@ -12,8 +12,8 @@ namespace Saem.Materialization.Cli;
 
 /// <summary>
 /// The executor kept running (saem D-90): one group's passes and checks, asked for over HTTP by the administration
-/// console, which holds no key to the group's store and no account at its sources. A caller is whoever presents one of
-/// the executor's secrets; who it says it asks for (<c>requestedBy</c>) is the console's word, recorded and not checked.
+/// admin API, which holds no key to the group's store and no account at its sources. A caller is whoever presents one of
+/// the executor's secrets; who it says it asks for (<c>requestedBy</c>) is the admin API's word, recorded and not checked.
 /// </summary>
 internal static class ExecutorHost
 {

@@ -1,13 +1,13 @@
 using System.Text.Json;
 
-namespace Saem.Console;
+namespace Saem.Admin;
 
 /// <summary>
-/// The members a console request body is read by. A body is read by name, so a member nobody reads is a typo
+/// The members an admin API request body is read by. A body is read by name, so a member nobody reads is a typo
 /// (<c>acknowledgeBreakng</c>), a field of another version, or an attempt to be someone else (<c>requestedBy</c>) — and in
 /// every case the builder believes they said something. It is refused and named, never taken for «nothing said».
 /// </summary>
-internal static class ConsoleBody
+internal static class AdminBody
 {
     private const int NameShown = 64;
 

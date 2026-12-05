@@ -15,7 +15,7 @@ umask 077
 cat > .env <<ENV
 # Written by install.sh. Holds secrets: keep it out of version control and out of backups you do not trust.
 SAEM_ISSUER_PORT=58080
-SAEM_CONSOLE_PORT=58081
+SAEM_ADMIN_PORT=58081
 SAEM_MCP_PORT=58082
 SAEM_PG_PASSWORD=$(secret)
 SAEM_MORPH_DB_PASSWORD=$(secret)
@@ -27,7 +27,7 @@ SAEM_G_PLANT_PROJECT_ID=$(guid "$plant_id")
 SAEM_G_PLANT_SCHEMA=fb_$plant_id
 SAEM_G_OFFICE_PROJECT_ID=$(guid "$office_id")
 SAEM_G_OFFICE_SCHEMA=fb_$office_id
-SAEM_CONSOLE_CLIENT_SECRET=$(secret)
+SAEM_ADMIN_CLIENT_SECRET=$(secret)
 SAEM_EXCHANGE_CLIENT_SECRET=$(secret)
 SAEM_G_PLANT_ACCESS_KEY=$(secret)
 SAEM_G_OFFICE_ACCESS_KEY=$(secret)

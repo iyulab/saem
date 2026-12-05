@@ -5,13 +5,13 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
-namespace Saem.Console;
+namespace Saem.Admin;
 
 /// <summary>
-/// Where a group's executor listens and the secret that lets the console ask it for work (saem D-90). The secret is a
+/// Where a group's executor listens and the secret that lets the admin API ask it for work (saem D-90). The secret is a
 /// credential to ask an executor, not to the group's store or its sources: those stay with the executor.
 /// </summary>
-public sealed class ConsoleExecutorOptions
+public sealed class AdminExecutorOptions
 {
     /// <summary>The executor's address, e.g. <c>https://executor.plant.example:8443/</c>.</summary>
     public string Address { get; set; } = "";
@@ -20,20 +20,20 @@ public sealed class ConsoleExecutorOptions
     public string Secret { get; set; } = "";
 
     /// <summary>
-    /// Whether the console may ask this executor over plain <c>http</c> though it is not on this machine. The secret travels in every
+    /// Whether the admin API may ask this executor over plain <c>http</c> though it is not on this machine. The secret travels in every
     /// request, so it goes in the clear only where the network between the two is one the deployment trusts — a container network on one
     /// host, say — and the setting says so.
     /// </summary>
     public bool AllowPlainHttp { get; set; }
 }
 
-/// <summary>The executors the console may ask, by the group each one serves (<c>Saem:Console:Executors:&lt;group&gt;</c>).</summary>
-public sealed class ConsoleExecutors : Dictionary<string, ConsoleExecutorOptions>
+/// <summary>The executors the admin API may ask, by the group each one serves (<c>Saem:Admin:Executors:&lt;group&gt;</c>).</summary>
+public sealed class AdminExecutors : Dictionary<string, AdminExecutorOptions>
 {
     /// <summary>The shortest secret an executor takes.</summary>
     public const int MinimumSecretLength = 24;
 
-    public ConsoleExecutors()
+    public AdminExecutors()
         : base(StringComparer.OrdinalIgnoreCase)
     {
     }
@@ -41,23 +41,23 @@ public sealed class ConsoleExecutors : Dictionary<string, ConsoleExecutorOptions
     /// <summary>Why the settings cannot be used, or <see langword="null"/>.</summary>
     internal string? Problem() => this
         .Select(e => !Uri.TryCreate(e.Value.Address, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https")
-            ? $"Saem:Console:Executors:{e.Key}:Address takes an http(s) address."
+            ? $"Saem:Admin:Executors:{e.Key}:Address takes an http(s) address."
             : address.Scheme == "http" && !address.IsLoopback && !e.Value.AllowPlainHttp
-                ? $"Saem:Console:Executors:{e.Key}:Address is plain http to a host that is not this machine, and the secret goes with every request: use https, or set Saem:Console:Executors:{e.Key}:AllowPlainHttp to true where the network between the console and the executor is trusted."
-            : e.Value.Secret.Length < MinimumSecretLength ? $"Saem:Console:Executors:{e.Key}:Secret must be at least {MinimumSecretLength} characters." : null)
+                ? $"Saem:Admin:Executors:{e.Key}:Address is plain http to a host that is not this machine, and the secret goes with every request: use https, or set Saem:Admin:Executors:{e.Key}:AllowPlainHttp to true where the network between the admin API and the executor is trusted."
+            : e.Value.Secret.Length < MinimumSecretLength ? $"Saem:Admin:Executors:{e.Key}:Secret must be at least {MinimumSecretLength} characters." : null)
         .FirstOrDefault(p => p is not null);
 }
 
-/// <summary>An executor's answer to the console: its status, and the JSON it sent, if any.</summary>
+/// <summary>An executor's answer to the admin API: its status, and the JSON it sent, if any.</summary>
 public sealed record ExecutorReply(int Status, JsonNode? Body);
 
-/// <summary>The executor of a group could not be asked, or did not take the console's secret.</summary>
+/// <summary>The executor of a group could not be asked, or did not take the admin API's secret.</summary>
 public sealed class ExecutorUnavailableException(string message) : Exception(message);
 
 /// <summary>Asks the executor of a group for work.</summary>
-public interface IConsoleExecutors
+public interface IAdminExecutors
 {
-    /// <summary>The groups the console has an executor for.</summary>
+    /// <summary>The groups the admin API has an executor for.</summary>
     IReadOnlyCollection<string> Groups { get; }
 
     /// <summary>One request to the executor of <paramref name="group"/>, under its <c>/jobs</c> surface.</summary>
@@ -66,7 +66,7 @@ public interface IConsoleExecutors
 }
 
 /// <summary>The executors over HTTP, each asked with its own bearer secret.</summary>
-internal sealed class HttpConsoleExecutors(IHttpClientFactory clients, IOptions<ConsoleExecutors> executors) : IConsoleExecutors
+internal sealed class HttpAdminExecutors(IHttpClientFactory clients, IOptions<AdminExecutors> executors) : IAdminExecutors
 {
     /// <summary>How long an executor has to answer: a request names a job and returns at once, so a long wait is a fault.</summary>
     internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
@@ -87,11 +87,11 @@ internal sealed class HttpConsoleExecutors(IHttpClientFactory clients, IOptions<
         patience.CancelAfter(Patience);
         try
         {
-            using var http = clients.CreateClient(nameof(HttpConsoleExecutors));
+            using var http = clients.CreateClient(nameof(HttpAdminExecutors));
             using var response = await http.SendAsync(request, patience.Token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                throw new ExecutorUnavailableException($"The executor for group '{group}' refused the console's secret; check Saem:Console:Executors:{group}:Secret.");
+                throw new ExecutorUnavailableException($"The executor for group '{group}' refused the admin API's secret; check Saem:Admin:Executors:{group}:Secret.");
             }
 
             var text = await response.Content.ReadAsStringAsync(patience.Token).ConfigureAwait(false);
@@ -105,7 +105,7 @@ internal sealed class HttpConsoleExecutors(IHttpClientFactory clients, IOptions<
 }
 
 /// <summary>
-/// What a builder may ask a group's executor for, through the console (saem D-90 · PLAN slice 5): the console checks the
+/// What a builder may ask a group's executor for, through the admin API (saem D-90 · PLAN slice 5): the admin API checks the
 /// request, names the caller as who asked, and gives the answer back. It holds no key to the group's store and reads no
 /// source — the executor, which does, is the group's.
 /// </summary>
@@ -124,20 +124,20 @@ internal static partial class ExecutorsApi
 
     public static void Map(RouteGroupBuilder api)
     {
-        var executors = api.MapGroup("/executors").RequireAuthorization(ConsoleRoles.Builder);
+        var executors = api.MapGroup("/executors").RequireAuthorization(AdminRoles.Builder);
 
-        executors.MapGet("", (IConsoleExecutors known) => TypedResults.Ok(known.Groups.Order(StringComparer.OrdinalIgnoreCase).Select(g => new { group = g })));
+        executors.MapGet("", (IAdminExecutors known) => TypedResults.Ok(known.Groups.Order(StringComparer.OrdinalIgnoreCase).Select(g => new { group = g })));
 
-        executors.MapGet("/{group}/jobs", (string group, IConsoleExecutors known, CancellationToken ct) =>
+        executors.MapGet("/{group}/jobs", (string group, IAdminExecutors known, CancellationToken ct) =>
             Relay(known, group, HttpMethod.Get, "jobs", null, ct));
 
-        executors.MapGet("/{group}/jobs/{id}", (string group, string id, IConsoleExecutors known, CancellationToken ct) =>
+        executors.MapGet("/{group}/jobs/{id}", (string group, string id, IAdminExecutors known, CancellationToken ct) =>
             JobId().IsMatch(id) ? Relay(known, group, HttpMethod.Get, $"jobs/{id}", null, ct) : Task.FromResult<IResult>(NotFound("job")));
 
-        executors.MapPost("/{group}/jobs/{id}/cancel", (string group, string id, IConsoleExecutors known, CancellationToken ct) =>
+        executors.MapPost("/{group}/jobs/{id}/cancel", (string group, string id, IAdminExecutors known, CancellationToken ct) =>
             JobId().IsMatch(id) ? Relay(known, group, HttpMethod.Post, $"jobs/{id}/cancel", null, ct) : Task.FromResult<IResult>(NotFound("job")));
 
-        executors.MapPost("/{group}/jobs", async (string group, ClaimsPrincipal user, IConsoleExecutors known, JsonElement request, CancellationToken ct) =>
+        executors.MapPost("/{group}/jobs", async (string group, ClaimsPrincipal user, IAdminExecutors known, JsonElement request, CancellationToken ct) =>
         {
             if (user.FindFirstValue("sub") is not { Length: > 0 } subject)
             {
@@ -161,9 +161,9 @@ internal static partial class ExecutorsApi
             return (null, $"kind is one of: {string.Join(", ", Kinds)}.");
         }
 
-        if (ConsoleBody.Unknown(request, RequestMembers) is { } unread)
+        if (AdminBody.Unknown(request, RequestMembers) is { } unread)
         {
-            return (null, ConsoleBody.Refusal(unread, RequestMembers));
+            return (null, AdminBody.Refusal(unread, RequestMembers));
         }
 
         var given = request.TryGetProperty("arguments", out var arguments) && arguments.ValueKind == JsonValueKind.Object ? arguments : default;
@@ -174,9 +174,9 @@ internal static partial class ExecutorsApi
             _ => Array.Empty<(string, bool)>(),
         };
         var argumentMembers = kind == "judge" ? [.. taken.Select(t => t.Item1), "same"] : taken.Select(t => t.Item1).ToArray();
-        if (ConsoleBody.Unknown(given, argumentMembers) is { } unreadArgument)
+        if (AdminBody.Unknown(given, argumentMembers) is { } unreadArgument)
         {
-            return (null, ConsoleBody.Refusal(unreadArgument, argumentMembers));
+            return (null, AdminBody.Refusal(unreadArgument, argumentMembers));
         }
 
         var kept = new JsonObject();
@@ -204,7 +204,7 @@ internal static partial class ExecutorsApi
         return (new JsonObject { ["kind"] = kind, ["requestedBy"] = subject, ["arguments"] = kept }, null);
     }
 
-    private static async Task<IResult> Relay(IConsoleExecutors known, string group, HttpMethod method, string path, JsonNode? body, CancellationToken ct)
+    private static async Task<IResult> Relay(IAdminExecutors known, string group, HttpMethod method, string path, JsonNode? body, CancellationToken ct)
     {
         if (!known.Groups.Contains(group, StringComparer.OrdinalIgnoreCase))
         {
@@ -235,7 +235,7 @@ internal static partial class ExecutorsApi
     /// <summary>
     /// A job as a builder sees it. A check's lines and report cite the records that broke a declaration, which the group's
     /// account read and the builder may not be able to read at the source — they are cut as they are from the report file
-    /// the console shows (saem constitution §2), and the report is JSON, not a string holding JSON. The lines are not passed
+    /// the admin API shows (saem constitution §2), and the report is JSON, not a string holding JSON. The lines are not passed
     /// on as printed; they are made again from the report without its records (<see cref="CheckLines"/>), so a check still
     /// says what it found, and <c>outputWithheld</c> says the lines are not the executor's own.
     /// </summary>

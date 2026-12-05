@@ -24,7 +24,7 @@ internal static class CheckRun
           --sources <file>               As for a pass: system -> how the account reads it. Its secrets come from
                                          SAEM_SOURCE_SECRET_<SYSTEM>.
           --report <file>                Also write the findings (and, with --before, the differences) as JSON — the
-                                         file the administration console shows.
+                                         file the admin API shows.
 
         Every declared table is read whole as that account: whether it and its columns are there, whether a key
         names one row, whether a number key spells an integer, whether the record columns are filled, whether the source narrows the table by row-level security (a note
