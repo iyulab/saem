@@ -39,7 +39,7 @@ public sealed record EdgeRow(string Relation, string From, MaterializedEdge? Edg
 /// group, is a question for the type it belongs to, asked when it is looked up.
 /// </para>
 /// <para>
-/// A pass may read a relation's table in part (SD-08): where the leaving type declares the column its source sets
+/// A pass may read a relation's table in part: where the leaving type declares the column its source sets
 /// when a row changes (<see cref="EntityTypeDeclaration.ChangedAt"/>) and the session can narrow a scan by it
 /// (<see cref="IChangedRows"/>), only the rows changed at or after the relation's last latest change are read
 /// (<see cref="RowsAsync"/>). Such a pass sees no row deleted, nor one the group came to be unable to see — a whole

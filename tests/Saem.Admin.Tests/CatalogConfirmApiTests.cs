@@ -6,7 +6,7 @@ using Xunit;
 namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-88 C4 · D-91: a builder's draft goes into force only as the one that was shown, against the catalog the builder
+/// A builder's draft goes into force only as the one that was shown, against the catalog the builder
 /// started from, with breaking changes acknowledged — and every confirmation leaves a line saying who made it.
 /// </summary>
 public sealed class CatalogConfirmApiTests : IAsyncLifetime

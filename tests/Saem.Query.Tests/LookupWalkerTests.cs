@@ -239,7 +239,7 @@ public class LookupWalkerTests
     private static Task<LookupAnswer> Find(FakeSessions sessions, string start, string field, string value, string[] path, string[] read, LookupWalker? walker = null) =>
         (walker ?? Walker).RunAsync(new LookupCall(new LookupStart(start, where: new FieldMatch(field, value)), path, read), sessions, TestContext.Current.CancellationToken);
 
-    // D-82 ② · defect #12: jobs name their part by a zero-padded code; parts are keyed by the number it spells.
+    // Jobs name their part by a zero-padded code; parts are keyed by the number it spells.
     private static readonly LookupWalker Numbered = new(new FixedCatalog(Ontology.Ontology.Create(
     [
         new EntityTypeDeclaration("Job", "mes", "jobs", "job_no", new Dictionary<string, string> { ["part"] = "part_ref" }),
@@ -272,7 +272,7 @@ public class LookupWalkerTests
         Assert.False(answer.Partitions![0].Blocked);
     }
 
-    // SD-06: suppliers walked back to the items they supply, and on to the work orders that order those items.
+    // Suppliers walked back to the items they supply, and on to the work orders that order those items.
     private static readonly Declaration[] BothWays =
     [
         .. Rig.Where(d => d is not RelationDeclaration { Name: "supplied_by" }),
@@ -287,7 +287,7 @@ public class LookupWalkerTests
     private static LookupWalker Walking(int max = LookupWalker.DefaultMaxCandidatesPerStep) =>
         new(new FixedCatalog(Ontology.Ontology.Create(BothWays)), new FixedClock(ReadAt), maxCandidatesPerStep: max);
 
-    /// <summary>SD-06: two steps walked backwards — every intermediate entity is read again as the person, and each answer carries the whole way back.</summary>
+    /// <summary>Two steps walked backwards — every intermediate entity is read again as the person, and each answer carries the whole way back.</summary>
     [Fact]
     public async Task Two_steps_walked_backwards_answer_each_entity_the_way_back_reaches()
     {
@@ -335,7 +335,7 @@ public class LookupWalkerTests
         Assert.Equal(["supplies", "supplied_by"], claim.Paths[0].Select(h => h.Relation));
     }
 
-    /// <summary>D-84 ①: the limit bounds a step across all its ways back — none of the step's candidates is read when they exceed it.</summary>
+    /// <summary>The limit bounds a step across all its ways back — none of the step's candidates is read when they exceed it.</summary>
     [Fact]
     public async Task The_limit_bounds_a_step_across_every_way_back()
     {
@@ -359,7 +359,7 @@ public class LookupWalkerTests
         Assert.NotNull(answer.Partitions);
     }
 
-    /// <summary>SD-17 ①: a claim carries its field's declared kind — a free-text value is marked as such — and nothing where none is declared.</summary>
+    /// <summary>A claim carries its field's declared kind — a free-text value is marked as such — and nothing where none is declared.</summary>
     [Fact]
     public async Task A_claim_carries_the_kind_its_field_declares()
     {
@@ -451,7 +451,7 @@ public class LookupWalkerTests
         Assert.DoesNotContain(("erp", "visible_items"), projections.Asked);
     }
 
-    /// <summary>D-80 ④: a start named by a field's value that one visible entity holds is walked from that entity.</summary>
+    /// <summary>A start named by a field's value that one visible entity holds is walked from that entity.</summary>
     [Fact]
     public async Task A_start_named_by_a_value_one_visible_entity_holds_walks_from_it()
     {
@@ -484,7 +484,7 @@ public class LookupWalkerTests
         Assert.Equal(new Refusal(RefusalReason.NoVisibleResult, 0, null, "erp"), Assert.IsType<Refused>(answer).Refusal);
     }
 
-    /// <summary>D-84 ①: more matches than one step may read is too broad — at the start, no count said.</summary>
+    /// <summary>More matches than one step may read is too broad — at the start, no count said.</summary>
     [Fact]
     public async Task A_start_value_more_entities_hold_than_the_limit_is_too_broad()
     {
@@ -677,7 +677,7 @@ public class LookupWalkerTests
     }
 
     /// <summary>
-    /// D-46 · D-80 ①: an edge whose entity the person's read does not show — out of their sight, or changed since —
+    /// An edge whose entity the person's read does not show — out of their sight, or changed since —
     /// marks the partition blocked. One bit: no key, no count, and the facts stay only what the person read.
     /// </summary>
     [Fact]
@@ -735,7 +735,7 @@ public class LookupWalkerTests
         Assert.Equal(["g-plant"], answer.Partitions!.Select(p => p.Name));
     }
 
-    /// <summary>D-84 ①: a step with more candidates than the limit is not read at all — not one source read, and no count said.</summary>
+    /// <summary>A step with more candidates than the limit is not read at all — not one source read, and no count said.</summary>
     [Fact]
     public async Task A_step_with_more_candidates_than_the_limit_is_too_broad_and_reads_nothing()
     {
@@ -751,7 +751,7 @@ public class LookupWalkerTests
             new LookupWalker(new FixedCatalog(Ontology.Ontology.Create(Rig)), new FixedClock(ReadAt), maxCandidatesPerStep: 2))).Claims.Select(c => c.Entity.Key));
     }
 
-    /// <summary>D-80 ⑤: every answer names the version of the ontology it was walked in.</summary>
+    /// <summary>Every answer names the version of the ontology it was walked in.</summary>
     [Fact]
     public async Task Every_answer_names_the_ontology_version_it_was_walked_in()
     {
@@ -866,7 +866,7 @@ public class LookupWalkerTests
             Source = to == "Material" ? Read("mes", "materials", toKey) : Read("erp", "visible_items", toKey),
         };
 
-    /// <summary>D-86 ①: crossing an identity answers each entity of the other type its partition holds the same, read as the person, the hop saying who held them one.</summary>
+    /// <summary>Crossing an identity answers each entity of the other type its partition holds the same, read as the person, the hop saying who held them one.</summary>
     [Fact]
     public async Task Crossing_an_identity_answers_each_entity_its_partition_holds_the_same_thing()
     {
@@ -878,11 +878,11 @@ public class LookupWalkerTests
         Assert.Equal([("M-1", "Bracket"), ("M-2", "Bracket (old code)")], claims.Select(c => (c.Entity.Key, c.Value.GetString())));
         Assert.Equal([Same("Item", "I-100", "Material", "M-1")], claims[0].Paths[0]);
         Assert.Equal([new PartitionRead("g-plant", null, Blocked: false, Incomplete: false)], answer.Partitions);
-        // The entity crossed from is read first, as the person (D-86), and then each member as the person.
+        // The entity crossed from is read first, as the person, and then each member as the person.
         Assert.Equal(["erp visible_items item_code=I-100 []", "mes materials mat_no=M-1 [mat_name]", "mes materials mat_no=M-2 [mat_name]"], sessions.Reads);
     }
 
-    /// <summary>D-86 ① · D-46: a member the person does not see is not answered; the partition says it was blocked, and no more.</summary>
+    /// <summary>A member the person does not see is not answered; the partition says it was blocked, and no more.</summary>
     [Fact]
     public async Task A_member_the_person_does_not_see_is_not_answered_and_its_partition_is_blocked()
     {
@@ -893,7 +893,7 @@ public class LookupWalkerTests
     }
 
     /// <summary>
-    /// D-86 ① (revised): the entity an identity is crossed from is read as the person too. A person who does not see it
+    /// The entity an identity is crossed from is read as the person too. A person who does not see it
     /// does not get the group's word that it is the same as another — the refusal is the one a visible entity with no
     /// counterpart gets, and nothing of the other side is read.
     /// </summary>
@@ -922,7 +922,7 @@ public class LookupWalkerTests
             claim.Paths[0]);
     }
 
-    /// <summary>D-84 ①: an identity step is bounded as a backward one is — more members than the limit and none is read.</summary>
+    /// <summary>An identity step is bounded as a backward one is — more members than the limit and none is read.</summary>
     [Fact]
     public async Task An_identity_step_with_more_members_than_the_limit_reads_none()
     {

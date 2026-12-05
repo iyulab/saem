@@ -9,7 +9,7 @@ using Xunit;
 namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-90 · PLAN slice 5d: a builder asks a group's executor for work through the admin API, which checks the request,
+/// A builder asks a group's executor for work through the admin API, which checks the request,
 /// names the caller as who asked, holds no key to the group's store, and cuts from a check what the executor's account
 /// read and the builder may not.
 /// </summary>

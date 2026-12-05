@@ -186,7 +186,7 @@ internal sealed partial class LookupTool
                 outcome, Accessed(), refusal, errorType, _interactions.KeyId, suspect, person.Delegation, traceId, unread), span);
 
         LookupAnswer answer;
-        // The deadline bounds the whole lookup — token exchanges, source reads, partition reads (saem D-84).
+        // The deadline bounds the whole lookup — token exchanges, source reads, partition reads.
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_deadline);
         try

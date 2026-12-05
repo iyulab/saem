@@ -2,7 +2,7 @@ namespace Saem.Materialization.Cli;
 
 /// <summary>
 /// <c>saem-materialize judge</c>: a person's judgment of one pair an identity is about, filed in the group's store as a
-/// ground of its own. The next pass takes it over the rule's (saem D-81 ②).
+/// ground of its own. The next pass takes it over the rule's.
 /// </summary>
 internal static class JudgeRun
 {

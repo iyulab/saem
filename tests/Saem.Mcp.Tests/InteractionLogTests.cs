@@ -44,7 +44,7 @@ public class InteractionLogTests
         "lk-1", DateTimeOffset.FromUnixTimeMilliseconds(1_792_900_000_000), 12.5, "alice", actor, "WorkOrder", ["orders_item"], ["name"], "refused",
         [new AccessedRecord("mes", "WorkOrder", "ab12", "read")], new InteractionRefusal("noVisibleResult", 1, "orders_item", "erp"), null, "k1");
 
-    /// <summary>saem SD-16 ④: an interaction as an OCSF 1.9.0 API Activity — the person, the agent for them, the records by digest.</summary>
+    /// <summary>An interaction as an OCSF 1.9.0 API Activity — the person, the agent for them, the records by digest.</summary>
     [Fact]
     public void An_interaction_is_an_ocsf_api_activity_read_naming_the_person_the_agent_and_the_records_by_digest()
     {

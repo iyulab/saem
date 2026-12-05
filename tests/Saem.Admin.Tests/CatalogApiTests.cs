@@ -6,7 +6,7 @@ using Xunit;
 namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-88 · D-89: the catalog in force and its declaration graph, as every admin role sees them — read from the
+/// The catalog in force and its declaration graph, as every admin role sees them — read from the
 /// catalog file alone, no source touched; a catalog the ontology refuses is reported with its problems.
 /// </summary>
 public sealed class CatalogApiTests : IAsyncLifetime

@@ -13,7 +13,7 @@ using Xunit;
 namespace Saem.Mcp.Tests.LiveForms;
 
 /// <summary>
-/// <c>saem-materialize serve</c> as a deployment starts it (saem D-90): its arguments and environment parsed, its catalog and
+/// <c>saem-materialize serve</c> as a deployment starts it: its arguments and environment parsed, its catalog and
 /// sources files read for each job, and a caller's HTTP requests answered over a group's real store — the part
 /// <see cref="ExecutorJudgmentLiveTests"/> does not walk, since it hands the jobs their group directly.
 /// </summary>

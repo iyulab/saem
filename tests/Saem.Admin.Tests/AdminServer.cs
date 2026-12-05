@@ -37,7 +37,7 @@ internal sealed class AdminServer : IAsyncDisposable
 
     /// <summary>
     /// The admin API with the identity and roles settings only — no source and no store is configured, so whatever it
-    /// serves it serves without either (saem D-89).
+    /// serves it serves without either.
     /// </summary>
     public static async Task<AdminServer> StartAsync(string? builders = "ontology-builders", string? liveIssuer = null, string ontologyJson = "[]", Action<IServiceCollection>? configure = null, IReadOnlyDictionary<string, string?>? settings = null)
     {

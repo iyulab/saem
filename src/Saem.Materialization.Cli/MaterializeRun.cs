@@ -7,7 +7,7 @@ internal static class MaterializeRun
 {
     /// <param name="identities">The group's identity store; omitted, the pass writes edges only.</param>
     /// <param name="changedOnly">
-    /// Read only the rows changed since the last pass, where the store says where each relation was read to (SD-08); a
+    /// Read only the rows changed since the last pass, where the store says where each relation was read to; a
     /// relation it says nothing of is read whole. Identities are not matched by such a pass.
     /// </param>
     /// <exception cref="MaterializeUsageException">A relation or an identity stands on a type on a system the sources file does not name.</exception>
@@ -71,8 +71,8 @@ internal static class MaterializeRun
     }
 
     /// <summary>
-    /// The group's stores compared with what a pass would give now, read as its accounts — nothing written
-    /// (saem D-81 ⑤): its edges, then what its identities find. Whether both agree; a store that disagrees is rebuilt
+    /// The group's stores compared with what a pass would give now, read as its accounts — nothing written:
+    /// its edges, then what its identities find. Whether both agree; a store that disagrees is rebuilt
     /// by running the pass. The entities more than one row is are counted and named as a pass names them: a pass keeps
     /// no edge for them, so a store may agree and still have them to report.
     /// </summary>

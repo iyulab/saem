@@ -6,7 +6,7 @@ using ModelContextProtocol.Client;
 namespace Saem.Admin;
 
 /// <summary>
-/// How the admin API asks the MCP server as the person looking (saem D-89 ①): the server's address, the audience its
+/// How the admin API asks the MCP server as the person looking: the server's address, the audience its
 /// tokens must name, and whether the admin API names itself the actor. The exchange goes to the issuer's token endpoint
 /// (<see cref="AdminIssuer"/>).
 /// </summary>
@@ -36,7 +36,7 @@ public interface IAdminLookups
 
 /// <summary>
 /// A lookup through the MCP server: the admin API's token is exchanged for one meant for the server (RFC 8693) — the
-/// admin API's own token is never sent on, so the server never accepts a token not meant for it (ADR-0016) — with the
+/// admin API's own token is never sent on, so the server never accepts a token not meant for it — with the
 /// admin API as the actor, and the server's one tool is called with it. The admin API reads no source itself: what the person sees is what the server
 /// answers that person, partition reports and refusals included.
 /// </summary>

@@ -24,7 +24,7 @@ public sealed class IdentityOptions
     public bool RequireHttpsMetadata { get; set; } = true;
 }
 
-/// <summary>The lookup's budget (saem D-84): how far one step may spread, and how long a lookup may take.</summary>
+/// <summary>The lookup's budget: how far one step may spread, and how long a lookup may take.</summary>
 public sealed class LookupOptions
 {
     /// <summary>The most candidates one step may read; a step with more is refused as too broad, none of them read.</summary>

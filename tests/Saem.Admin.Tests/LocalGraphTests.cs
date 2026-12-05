@@ -9,7 +9,7 @@ using Xunit;
 namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-89 ①: a local graph is a lookup the admin API asks the MCP server as the person looking — the person's admin API
+/// A local graph is a lookup the admin API asks the MCP server as the person looking — the person's admin API
 /// token exchanged for one meant for the server, never sent on itself — and the answer is the server's, unchanged.
 /// </summary>
 public sealed class LocalGraphTests

@@ -9,7 +9,7 @@ namespace Saem.Mcp;
 
 /// <summary>
 /// The materialized partitions a request's person reads: one per group they are in that the deployment
-/// keeps a store for (saem D-22). A person in no such group reads no materialized partition at all — the
+/// keeps a store for. A person in no such group reads no materialized partition at all — the
 /// edges are built from what a group may see, so without a group there is nothing built for them to read.
 /// </summary>
 public interface IGroupStores
@@ -27,7 +27,7 @@ public interface IGroupStores
 /// <summary>One group's store of materialized edges and identities.</summary>
 /// <param name="Group">The group, as the token's <c>groups</c> claim names it.</param>
 /// <param name="Edges">Its edges.</param>
-/// <param name="Identities">Its identities — kept in the same Formbase as its edges (saem D-81 ①).</param>
+/// <param name="Identities">Its identities — kept in the same Formbase as its edges.</param>
 public sealed record GroupStore(string Group, FormbaseEdgeStore Edges, FormbaseIdentityStore Identities);
 
 /// <summary>Where each group's materialized edges are kept, and how their entities are named.</summary>

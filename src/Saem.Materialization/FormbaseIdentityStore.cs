@@ -6,14 +6,14 @@ using Saem.Contracts;
 namespace Saem.Materialization;
 
 /// <summary>
-/// Keeps what a group's identities found in that group's own Formbase, beside its edges (saem D-81 ① ③), under
+/// Keeps what a group's identities found in that group's own Formbase, beside its edges, under
 /// four form types of text fields — none a record's body could be written into:
 /// <list type="bullet">
 /// <item><see cref="CanonicalFormType"/> — one record per canonical id: the identity, the id and when it was issued.</item>
 /// <item><see cref="MemberFormType"/> — the cross-references: one record per entity in a thing, naming its canonical id.</item>
 /// <item><see cref="GroundFormType"/> — the grounds each was judged on: the rule, its score, the pair of entities, who
 /// judged and in which pass. A ground names entities by their IRIs and holds no value any record holds.</item>
-/// <item><see cref="FitFormType"/> — for an identity by a linkage rule, the fit its passes score with (saem D-87 ⓑ):
+/// <item><see cref="FitFormType"/> — for an identity by a linkage rule, the fit its passes score with:
 /// how often each compared field agrees on pairs that are one thing and on pairs that are two — rates over the group's
 /// records, never a value one holds.</item>
 /// </list>
@@ -176,8 +176,8 @@ public sealed class FormbaseIdentityStore(HttpClient http, string? formbaseNames
     }
 
     /// <summary>
-    /// Compares what the store holds with <paramref name="clusters"/> — what a pass would find now — and writes nothing
-    /// (saem D-81 ⑤). Canonical ids are issued, not derived, so a thing is compared by its members: held as found, found
+    /// Compares what the store holds with <paramref name="clusters"/> — what a pass would find now — and writes nothing.
+    /// Canonical ids are issued, not derived, so a thing is compared by its members: held as found, found
     /// and not held, held with other members, or held and no longer found; grounds by the pair and how it was judged.
     /// Counts only — no entity is named.
     /// </summary>

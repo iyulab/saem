@@ -6,7 +6,7 @@ using Xunit;
 namespace Saem.Materialization.Tests;
 
 /// <summary>
-/// SD-03: the declarations checked against the sources as one account — what only the sources can say: whether a
+/// The declarations checked against the sources as one account — what only the sources can say: whether a
 /// declared table is there, whether a key names one row, whether a number key spells an integer, whether the
 /// record columns are filled, and how many of a relation's values name an entity the account can read.
 /// </summary>
@@ -105,7 +105,7 @@ public sealed class DeclarationCheckTests
     }
 
     /// <summary>Sessions over fixed tables, keyed by <c>system/table</c>; a table not given, or the failing one, cannot be read.</summary>
-    /// <summary>SD-08: a row with no change time is one a pass narrowed to changed rows never reads — said, citing it.</summary>
+    /// <summary>A row with no change time is one a pass narrowed to changed rows never reads — said, citing it.</summary>
     [Fact]
     public async Task Rows_with_no_change_time_are_reported_since_only_a_whole_pass_reads_them()
     {
@@ -122,7 +122,7 @@ public sealed class DeclarationCheckTests
     }
 
     /// <summary>
-    /// SD-12 simulate ②: a change checked against the same sources before it is put in force. Declaring the item key as
+    /// A change checked against the same sources before it is put in force. Declaring the item key as
     /// text, not as the number it spells, leaves a work order's «0100» naming no item — worse, and said so by count.
     /// </summary>
     [Fact]

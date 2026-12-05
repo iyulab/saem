@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Saem.Mcp.Tests.LiveForms;
 
 /// <summary>
-/// One group's materialization store on the rig (D-22): a MorphDB project of its own, a secret confined to
+/// One group's materialization store on the rig: a MorphDB project of its own, a secret confined to
 /// that project, and Formbase (<see cref="RigFormbase"/>) projecting into it with that secret. Nothing here holds the master secret past setting the project up, so what the store
 /// can reach is what the confined secret reaches.
 /// </summary>

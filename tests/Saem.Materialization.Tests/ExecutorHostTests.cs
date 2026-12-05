@@ -10,7 +10,7 @@ using Xunit;
 namespace Saem.Materialization.Tests;
 
 /// <summary>
-/// saem D-90: the executor kept running asks nothing of a caller but one of its secrets, does one job at a time, and
+/// The executor kept running asks nothing of a caller but one of its secrets, does one job at a time, and
 /// tells a caller what a job printed and how it ended.
 /// </summary>
 public sealed class ExecutorHostTests : IAsyncLifetime

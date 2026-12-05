@@ -6,7 +6,7 @@ using Xunit;
 namespace Saem.Mcp.Tests.LiveForms;
 
 /// <summary>
-/// SD-15 on the rig: a group's Formbase host keeps its edges and identities for that group alone, and the host
+/// On the rig: a group's Formbase host keeps its edges and identities for that group alone, and the host
 /// itself asks no one who is calling — so it answers only a caller that presents one of its access keys (a key
 /// names a calling service, not a person). The rig starts every Formbase with a key, and what saem sends
 /// (the server's reads, the executor's writes) is proven by every group suite passing against it.

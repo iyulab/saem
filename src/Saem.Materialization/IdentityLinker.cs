@@ -14,7 +14,7 @@ namespace Saem.Materialization;
 /// and on pairs that are two (Fellegi–Sunter m and u), fitted once over every entity the group's account reads.
 /// Kept in the group's store and handed to every pass, so a pass scores the same pair the same way however few rows
 /// changed — fitted again each pass, the scores would drift with what happens to be read and the canonical ids with
-/// them (saem D-87 ⓑ). The parameters are counts over the group's records, never a value any record holds.
+/// them. The parameters are counts over the group's records, never a value any record holds.
 /// </summary>
 /// <param name="Identity">The identity, as the ontology names it.</param>
 /// <param name="Rule">
@@ -33,7 +33,7 @@ public sealed record LinkageFit(string Identity, string Rule, FieldLinkageParame
 public sealed record LinkageSkip(string Identity, string Reason);
 
 /// <summary>
-/// Scores the identities that name a linkage rule (saem D-87): reads both types whole with the group's account, the
+/// Scores the identities that name a linkage rule: reads both types whole with the group's account, the
 /// compared columns only, and asks Eyu's Fellegi–Sunter linkage which pairs are one thing — never two rows of one type
 /// when the identity joins two, since a type's rows are told apart by their keys. Fitting (<see cref="FitAsync"/>) and
 /// scoring (<see cref="ScoreAsync"/>) are separate: a pass scores with the parameters a fit kept, and leaves out an

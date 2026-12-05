@@ -3,7 +3,7 @@ using Saem.Ontology;
 namespace Saem.Query;
 
 /// <summary>
-/// The relations built ahead of time for the groups one lookup's person is in (saem D-22), which is how a
+/// The relations built ahead of time for the groups one lookup's person is in, which is how a
 /// relation is walked backwards: no single read of a source finds every row that names an entity, so the
 /// edges materialized for each group are asked instead — partition by partition, never merged.
 /// </summary>

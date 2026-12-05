@@ -95,7 +95,7 @@ public class LookupAnswerJsonTests
         Assert.Equal(back, Assert.IsType<Answered>(Read(json)).Claims[0].Paths[0][1]);
     }
 
-    /// <summary>D-86 ⑤: a hop that crossed an identity says who held the two one, by name; a relation's hop says nothing of it.</summary>
+    /// <summary>A hop that crossed an identity says who held the two one, by name; a relation's hop says nothing of it.</summary>
     /// <summary>A hop can cite the row the person read there, with when; a hop that cites none says nothing of it, and the schema names the same record shape a claim's source has.</summary>
     [Fact]
     public void A_hop_cites_the_row_the_person_read_there_when_it_says_so()
@@ -152,7 +152,7 @@ public class LookupAnswerJsonTests
     }
 
     /// <summary>
-    /// D-80 ① ⑤: a partition's report travels with its statements, and the catalog version with the answer; both
+    /// A partition's report travels with its statements, and the catalog version with the answer; both
     /// are left out where there is nothing to say, and a refusal carries a blocked partition as an answer does.
     /// </summary>
     [Fact]
@@ -211,7 +211,7 @@ public class LookupAnswerJsonTests
             ContractSchema.Answer.GetProperty("$defs").GetProperty("claim").GetProperty("properties").GetProperty("fieldKind").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
     }
 
-    /// <summary>D-80 ⑥: the schema names both cases and holds the same rules as the constructors.</summary>
+    /// <summary>The schema names both cases and holds the same rules as the constructors.</summary>
     [Fact]
     public void The_schema_holds_the_cases_and_the_rules_the_constructors_hold()
     {

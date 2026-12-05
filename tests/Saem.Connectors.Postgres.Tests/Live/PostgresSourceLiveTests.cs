@@ -169,7 +169,7 @@ public class PostgresSourceLiveTests
     }
 
     /// <summary>
-    /// SD-08 on the source: the latest change comes back as PostgreSQL spells a timestamptz, and the rows at or after it
+    /// On the source: the latest change comes back as PostgreSQL spells a timestamptz, and the rows at or after it
     /// are read with that text compared as the column's own type — an empty change time is never among them. The table
     /// is made for the test by the rig's superuser and dropped after it.
     /// </summary>

@@ -29,8 +29,8 @@ namespace Saem.Materialization;
 /// row a source gained after that time may have no edge yet (<see cref="AsOfAsync"/>).
 /// </para>
 /// <para>
-/// A pass may have read some relations in part — only the rows changed since the last one (SD-08,
-/// <see cref="MergeAsync"/>): of those, the rows it read correct their edges and the rest stand. It files, per
+/// A pass may have read some relations in part — only the rows changed since the last one
+/// (<see cref="MergeAsync"/>): of those, the rows it read correct their edges and the rest stand. It files, per
 /// relation, the latest change it read from (a third form type, <see cref="WatermarkFormType"/>), which the next
 /// such pass reads on from (<see cref="WatermarksAsync"/>).
 /// </para>

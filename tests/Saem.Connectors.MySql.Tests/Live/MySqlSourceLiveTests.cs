@@ -45,7 +45,7 @@ public class MySqlSourceLiveTests
     ])));
 
     /// <summary>
-    /// SD-08 on the source: the latest change comes back as MySQL spells a datetime, and the rows at or after it are read
+    /// On the source: the latest change comes back as MySQL spells a datetime, and the rows at or after it are read
     /// with that text compared as the column's own type — an empty change time is never among them. The table is made for
     /// the test by the rig's root and dropped after it.
     /// </summary>

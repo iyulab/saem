@@ -31,7 +31,7 @@ namespace Saem.Query;
 /// </summary>
 public sealed class LookupWalker
 {
-    /// <summary>The default limit on one step's candidates (saem D-84).</summary>
+    /// <summary>The default limit on one step's candidates.</summary>
     public const int DefaultMaxCandidatesPerStep = 50;
 
     private readonly IOntologyCatalog _catalog;
@@ -318,7 +318,7 @@ public sealed class LookupWalker
             return (null, false);
         }
 
-        // Across an identity the entity crossed from is read as the person too (D-86): an identity is the group's own
+        // Across an identity the entity crossed from is read as the person too: an identity is the group's own
         // knowledge, in no row, so nothing but this read says the person may see what it is crossed from. It comes
         // before the candidates are counted, so what a person does not see is neither answered nor reported too broad.
         // A branch that already stands on a row read as the person (any step after the first) is not read again.

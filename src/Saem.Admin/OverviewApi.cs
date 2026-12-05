@@ -11,7 +11,7 @@ public sealed class AdminCheckOptions
 }
 
 /// <summary>
-/// What is waiting at a glance (saem D-88 · PLAN slice 4): the catalog in force, how much it declares, and the last check
+/// What is waiting at a glance: the catalog in force, how much it declares, and the last check
 /// of it against the sources — run by a builder with their own account, which the admin API only shows. The admin API reads
 /// no source to say any of it.
 /// </summary>

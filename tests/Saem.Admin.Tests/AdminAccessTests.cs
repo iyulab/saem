@@ -7,7 +7,7 @@ using Xunit;
 namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-88 C2 · C3: the admin API takes a person from the identity provider's token — for the admin API's own audience —
+/// The admin API takes a person from the identity provider's token — for the admin API's own audience —
 /// and their roles from the groups the token names; a person in neither mapped group is turned away.
 /// </summary>
 public sealed class AdminAccessTests : IAsyncLifetime

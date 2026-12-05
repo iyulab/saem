@@ -11,7 +11,7 @@ using Xunit;
 namespace Saem.Mcp.Tests.LiveForms;
 
 /// <summary>
-/// saem D-87 on the rig: an identity across two systems by a linkage rule — suppliers in the mes (PostgreSQL) and vendors
+/// On the rig: an identity across two systems by a linkage rule — suppliers in the mes (PostgreSQL) and vendors
 /// in the erp (MySQL) that share no key — is fitted once to what the account reads, the fit kept in a group's store, and
 /// scored with it: the store holds the pairs both fields agree on as things, verify agrees, and an entity's same-as is the
 /// other system's entity. The two tables are made for the test by each source's superuser, granted to one person's

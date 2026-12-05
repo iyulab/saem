@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Saem.Materialization.Tests;
 
-/// <summary>saem D-90: what <c>saem-materialize serve</c> is told, and the refusals before it listens.</summary>
+/// <summary>What <c>saem-materialize serve</c> is told, and the refusals before it listens.</summary>
 public sealed class ServeOptionsTests
 {
     private const string Secret = "first-secret-of-at-least-24-chars";

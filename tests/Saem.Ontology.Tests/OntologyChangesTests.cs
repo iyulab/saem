@@ -4,7 +4,7 @@ using Xunit;
 namespace Saem.Ontology.Tests;
 
 /// <summary>
-/// saem SD-12: the difference between two sets of declarations, sorted mechanically into changes that only add
+/// The difference between two sets of declarations, sorted mechanically into changes that only add
 /// vocabulary and changes that can break what an agent or a store built on the earlier set.
 /// </summary>
 public sealed class OntologyChangesTests
@@ -21,7 +21,7 @@ public sealed class OntologyChangesTests
     private static IReadOnlyList<string> Changes(params Declaration[] after) =>
         [.. OntologyChanges.Between(Before, Ontology.Create(after)).Select(c => $"{c.Kind} {c.Declaration}: {c.Change}")];
 
-    /// <summary>SD-08: which rows a pass reads is no vocabulary — declaring, moving or dropping the change column only adds.</summary>
+    /// <summary>Which rows a pass reads is no vocabulary — declaring, moving or dropping the change column only adds.</summary>
     [Fact]
     public void Declaring_or_dropping_the_column_rows_change_by_does_not_break()
     {

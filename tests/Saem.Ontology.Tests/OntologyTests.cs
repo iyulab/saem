@@ -28,7 +28,7 @@ public class OntologyTests
 
     private static Ontology Rig() => Ontology.Create([WorkOrder, Item, Supplier, OrdersItem, SuppliedBy]);
 
-    /// <summary>D-82 ②: a number key names one entity whatever its leading zeros or sign; a text key is itself.</summary>
+    /// <summary>A number key names one entity whatever its leading zeros or sign; a text key is itself.</summary>
     [Theory]
     [InlineData("0007", "7")]
     [InlineData("+7", "7")]
@@ -43,7 +43,7 @@ public class OntologyTests
         Assert.Equal(key, (WorkOrder with { KeyKind = KeyKind.Text }).Normalize(key));
     }
 
-    /// <summary>D-82 ①: a field's kind is declared for a field the type has; a kind for no such field is refused.</summary>
+    /// <summary>A field's kind is declared for a field the type has; a kind for no such field is refused.</summary>
     [Fact]
     public void A_kind_declared_for_a_field_the_type_does_not_have_is_refused()
     {
@@ -130,7 +130,7 @@ public class OntologyTests
         Assert.Equal("orders_item", ontology.Inverses["ordered_by"].Name);
     }
 
-    /// <summary>SD-06: a relation walked backwards may stand anywhere in a path, and the walk goes on from the type it reaches.</summary>
+    /// <summary>A relation walked backwards may stand anywhere in a path, and the walk goes on from the type it reaches.</summary>
     [Fact]
     public void A_relation_walked_backwards_may_stand_mid_path_and_leaves_the_type_it_led_to()
     {

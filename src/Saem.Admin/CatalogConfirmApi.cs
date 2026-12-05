@@ -8,7 +8,7 @@ using Saem.Ontology;
 namespace Saem.Admin;
 
 /// <summary>
-/// A builder's draft of the catalog becomes the catalog in force (saem D-88 C4, D-91): the draft is shown against the
+/// A builder's draft of the catalog becomes the catalog in force: the draft is shown against the
 /// catalog in force — what it adds, what can break — and confirming it replaces the catalog file with exactly the draft
 /// that was shown, if and only if the catalog in force is still the one the builder started from (an optimistic lock on
 /// the catalog version; builders write one at a time). Each confirmation leaves one line in the confirmations file.

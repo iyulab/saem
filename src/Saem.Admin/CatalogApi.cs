@@ -32,9 +32,9 @@ public sealed class AdminCatalogOptions
 }
 
 /// <summary>
-/// The declarations in force, as builders read them (saem D-88): the catalog itself, and the declaration graph —
+/// The declarations in force, as builders read them: the catalog itself, and the declaration graph —
 /// types and groupings as nodes, relations, identities and memberships as edges. Declarations are the organization's
-/// own vocabulary (D-37 ①), so every person with an admin role sees the same; no source is read for either.
+/// own vocabulary, so every person with an admin role sees the same; no source is read for either.
 /// </summary>
 internal static class CatalogApi
 {

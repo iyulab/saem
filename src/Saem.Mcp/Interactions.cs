@@ -33,7 +33,7 @@ public sealed class AuditOptions
 /// What one call did, as the interaction log keeps it: who asked for whom, the shape of the question, how it
 /// ended, and which records it reached — named by keyed digest. It carries no value, no record key and no
 /// label: what a record holds is the source's to show, under the source's rules, and its own audit is the
-/// record of it (saem D-83). An operator reading this log learns who looked where and what stopped them,
+/// record of it. An operator reading this log learns who looked where and what stopped them,
 /// not what they saw. <c>UnreadFields</c> counts the fields an answer read and did not state (a value its projection
 /// left out of the table): no value was given for them, so they are not among what the answer stated.
 /// </summary>

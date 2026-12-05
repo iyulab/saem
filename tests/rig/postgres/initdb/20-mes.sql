@@ -3,7 +3,7 @@
 --   alice sees every work order, including the canary;
 --   bob sees only the work orders of line 1.
 -- The canary's note is a value that must never appear in anything served to bob.
--- Two groups read it too, as materialization does (saem D-22): g_plant sees every work order, g_office
+-- Two groups read it too, as materialization does: g_plant sees every work order, g_office
 -- only line 1's -- so the canary's edge belongs to the plant's store alone.
 
 CREATE ROLE alice LOGIN;

@@ -11,7 +11,7 @@ using Xunit;
 namespace Saem.Mcp.Tests.LiveForms;
 
 /// <summary>
-/// H2b on the rig (D-22, ADR-0013 by role × group): two groups, each with its own store — a MorphDB project,
+/// Group materialization on the rig (by role × group): two groups, each with its own store — a MorphDB project,
 /// a secret confined to it, and a Formbase over it. A group's edges are written into its own store and no
 /// other: the other group's store holds none of them, and neither group's secret reaches the other's project.
 /// The pass over a source reads as the group's account there, so the source's rules for the group decide
@@ -56,7 +56,7 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
         Assert.Null(await new FormbaseEdgeStore(_office.Formbase).AsOfAsync(ct));
         Assert.Equal([Edge("WO-2", "I-200"), Edge(Canary, "I-100")], await plant.ReadAsync(ct).ToListAsync(ct));
         Assert.Empty(await new FormbaseEdgeStore(_office.Formbase).ReadAsync(ct).ToListAsync(ct));
-        // D-81 ⑤: compared with what a pass would give now, the store agrees; with a source that moved on, it does not.
+        // Compared with what a pass would give now, the store agrees; with a source that moved on, it does not.
         Assert.True((await plant.CompareAsync(Of(Edge(Canary, "I-100"), Edge("WO-2", "I-200")), ct)).Agrees);
         Assert.Equal(new EdgeComparison(Matching: 1, Missing: 0, Differing: 1, Extra: 0, SkippedDocuments: 0), await plant.CompareAsync(Of(Edge(Canary, "I-100"), Edge("WO-2", "I-300")), ct));
 
@@ -122,7 +122,7 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// saem D-81 on the rig: an identity is matched as each group's account, and what it finds lands in that group's store
+    /// On the rig: an identity is matched as each group's account, and what it finds lands in that group's store
     /// only — the plant group sees two orders of one item and keeps them as one thing (a mechanism check, by a field the
     /// rig has); the office group, which sees one order of each item, finds nothing. A pass made again keeps the id.
     /// </summary>

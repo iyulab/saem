@@ -42,7 +42,7 @@ public sealed class EdgeMaterializerTests
         ], edges);
     }
 
-    /// <summary>D-82 ② · defect #12: an edge names a number-keyed entity by the integer its reference spells — the IRI a lookup asks by.</summary>
+    /// <summary>An edge names a number-keyed entity by the integer its reference spells — the IRI a lookup asks by.</summary>
     [Fact]
     public async Task An_edge_to_a_number_keyed_entity_names_it_by_the_integer()
     {

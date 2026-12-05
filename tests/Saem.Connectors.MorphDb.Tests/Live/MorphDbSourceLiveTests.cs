@@ -143,7 +143,7 @@ public sealed class MorphDbSourceLiveTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// SD-08 on the source: the latest change is the person's own latest — row-level security applies to it as to a read —
+    /// On the source: the latest change is the person's own latest — row-level security applies to it as to a read —
     /// and the rows at or after it are compared by the column's type, not its text.
     /// </summary>
     [Fact]

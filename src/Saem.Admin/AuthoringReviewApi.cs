@@ -6,7 +6,7 @@ using Saem.Ontology;
 namespace Saem.Admin;
 
 /// <summary>
-/// A builder reviews the declarations an authoring pass proposed, one by one (saem D-88 C4). The draft file is the state of
+/// A builder reviews the declarations an authoring pass proposed, one by one. The draft file is the state of
 /// the review: taking a proposal puts its declaration in the draft, leaving one takes it out, and nothing else records the
 /// decision — the draft shown is the review so far, and confirming it (<see cref="CatalogConfirmApi"/>) is what puts it in
 /// force. A proposal the draft holds changed from what was proposed is shown as edited, with both. Reviews are written one

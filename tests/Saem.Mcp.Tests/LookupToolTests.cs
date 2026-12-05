@@ -169,7 +169,7 @@ public sealed class LookupToolTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// D-83: every call leaves one interaction in the log — who, for whom, the shape of the question and how it
+    /// Every call leaves one interaction in the log — who, for whom, the shape of the question and how it
     /// ended — and names the records it reached only by keyed digest. Neither a value the source returned nor
     /// a record key reaches the log, so an operator reading it cannot see around the sources' rules.
     /// </summary>
@@ -297,7 +297,7 @@ public sealed class LookupToolTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// D-80 ⑤ ⑥: the listing declares the answer's shape as the contract's schema and names the ontology's
+    /// The listing declares the answer's shape as the contract's schema and names the ontology's
     /// version, and every answer — a refusal too — names the same version.
     /// </summary>
     [Fact]
@@ -318,7 +318,7 @@ public sealed class LookupToolTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// D-84 ②: a lookup still waiting at the deadline is stopped and reported as not answered — a failure, not a
+    /// A lookup still waiting at the deadline is stopped and reported as not answered — a failure, not a
     /// refusal — and logged as such. The store here accepts the connection and never answers.
     /// </summary>
     [Fact]
@@ -344,7 +344,7 @@ public sealed class LookupToolTests : IAsyncLifetime
         Assert.Contains(server.Logs.Lines, l => l.Contains("\"errorType\":\"deadline\"", StringComparison.Ordinal));
     }
 
-    /// <summary>D-80 ④ through the tool: a start by a field's value several visible work orders hold answers with them; one walks.</summary>
+    /// <summary>Through the tool: a start by a field's value several visible work orders hold answers with them; one walks.</summary>
     [Fact]
     public async Task A_start_by_a_value_answers_with_the_candidates_or_walks_from_the_one()
     {
@@ -577,7 +577,7 @@ public class PersonTests
 public class StartupTests
 {
     /// <summary>
-    /// SD-03: at start the server says which system the ontology declares types on that no source is configured for —
+    /// At start the server says which system the ontology declares types on that no source is configured for —
     /// and still starts, since the catalog is read again on every lookup — and says nothing of a configured one.
     /// </summary>
     [Fact]

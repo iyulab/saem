@@ -7,7 +7,7 @@ using Xunit;
 namespace Saem.Admin.Tests;
 
 /// <summary>
-/// saem D-88 C4: a builder reviews the declarations an authoring pass proposed one by one, and the draft file is the whole
+/// A builder reviews the declarations an authoring pass proposed one by one, and the draft file is the whole
 /// state of the review — taking a proposal puts it in the draft, leaving one takes it out, a draft that moved since it was
 /// read is refused, and a review that would leave the draft inconsistent is not made.
 /// </summary>
@@ -173,7 +173,7 @@ public sealed class AuthoringReviewApiTests : IAsyncLifetime
 
     private static JsonElement Declared(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
-    // D-92 ②: editing a proposal is the same kind of write as taking or leaving one — the draft file, behind the same lock.
+    // Editing a proposal is the same kind of write as taking or leaving one — the draft file, behind the same lock.
     [Fact]
     public async Task Editing_a_proposal_puts_the_builders_declaration_in_its_place_in_the_draft_and_shows_it_edited_with_both()
     {

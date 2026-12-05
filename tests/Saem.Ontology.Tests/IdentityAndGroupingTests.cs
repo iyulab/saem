@@ -4,7 +4,7 @@ using Xunit;
 namespace Saem.Ontology.Tests;
 
 /// <summary>
-/// D-82 ③ ④: an identity says when entities of two types are one — by fields that must hold the same value, or by
+/// An identity says when entities of two types are one — by fields that must hold the same value, or by
 /// a linkage rule — and who settles it; a grouping is a node that is nothing but its members, so its shape has no
 /// field of its own. Both stand only on declared types and fields, and are refused with every problem named.
 /// </summary>
@@ -54,7 +54,7 @@ public sealed class IdentityAndGroupingTests
         Assert.Equal(ontology.Version, Ontology.Create([Line, SameItem, OntologyTests.Supplier, Material, Item, WorkOrder]).Version);
     }
 
-    // D-87 ⓐ: the rule is a declaration of its own — the fields compared and how — which an identity names.
+    // The rule is a declaration of its own — the fields compared and how — which an identity names.
     private static readonly LinkageDeclaration SupplierNames = new(
         "supplier-names", [new LinkageComparison("name", "name", LinkageMethod.JaroWinkler, [0.95, 0.9])])
     {
@@ -255,7 +255,7 @@ public sealed class IdentityAndGroupingTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>D-86 ②: a path steps by name, so an identity cannot share one with a relation or an inverse — in either order of declaration.</summary>
+    /// <summary>A path steps by name, so an identity cannot share one with a relation or an inverse — in either order of declaration.</summary>
     [Fact]
     public void An_identity_named_like_a_relation_or_an_inverse_is_refused()
     {
@@ -265,7 +265,7 @@ public sealed class IdentityAndGroupingTests
         Assert.Contains("Identity 'ordered_by' has the name of a relation or an inverse", Assert.Single(Refused(ordersItem, Named("ordered_by"))), StringComparison.Ordinal);
     }
 
-    /// <summary>D-86 ① ③: a path crosses an identity by its name from either of its types, to the other.</summary>
+    /// <summary>A path crosses an identity by its name from either of its types, to the other.</summary>
     [Fact]
     public void A_path_crosses_an_identity_from_either_type_to_the_other()
     {

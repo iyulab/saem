@@ -53,7 +53,7 @@ public class PostgresSourceTests
         Assert.Equal("""SELECT "wo_no"::text FROM "work_orders" ORDER BY 1""", PostgresSourceSession.SelectAll("work_orders", "wo_no", []));
     }
 
-    /// <summary>SD-08: a pass narrowed to changed rows asks the latest change in the source's spelling, and compares by it at the source.</summary>
+    /// <summary>A pass narrowed to changed rows asks the latest change in the source's spelling, and compares by it at the source.</summary>
     [Fact]
     public void A_pass_over_changed_rows_asks_the_latest_change_and_reads_from_it_in_key_order()
     {

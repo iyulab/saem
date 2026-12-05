@@ -6,7 +6,7 @@ using Xunit;
 namespace Saem.Materialization.Tests;
 
 /// <summary>
-/// saem D-81 ① ③: what a group's identities found, kept in its own Formbase under three form types of text fields —
+/// What a group's identities found, kept in its own Formbase under three form types of text fields —
 /// canonical ids, cross-references and grounds, none holding a record's value — with the ids carried on from pass to
 /// pass, and a person-settled identity filing grounds only.
 /// </summary>
@@ -211,7 +211,7 @@ public sealed class FormbaseIdentityStoreTests
         Assert.Empty(formbase.Type("identity_grounds").Stream);
     }
 
-    /// <summary>D-86: what an identity holds the same as one entity is the rest of its thing — a person-settled identity only once a person said so.</summary>
+    /// <summary>What an identity holds the same as one entity is the rest of its thing — a person-settled identity only once a person said so.</summary>
     [Fact]
     public async Task The_same_as_an_entity_is_the_rest_of_its_thing_and_nothing_before_it_is_one()
     {

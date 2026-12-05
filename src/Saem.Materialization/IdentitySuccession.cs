@@ -24,7 +24,7 @@ public sealed record CanonicalIdentity(string Identity, string Id, DateTimeOffse
 public sealed record IdentitySuccessionResult(IReadOnlyList<CanonicalIdentity> Standing, IReadOnlyList<string> Retired);
 
 /// <summary>
-/// Carries canonical ids from one pass to the next (saem D-81 ②), so that a thing keeps its id while what is known of
+/// Carries canonical ids from one pass to the next, so that a thing keeps its id while what is known of
 /// it changes. Each id held before goes to the cluster that holds most of its members — the fewest members moved; on a
 /// tie, the cluster whose first member comes first. A cluster that receives ids keeps the oldest, and the others are
 /// retired: <b>a merge keeps the older id</b>. A cluster that receives none is issued a new one: <b>the part split off

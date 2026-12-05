@@ -7,7 +7,7 @@ namespace Saem.Mcp;
 /// Who a request is for, as its token says: the person (<c>sub</c>), the groups the issuer puts them in
 /// (<c>groups</c>) and, when an agent obtained the token on that person's behalf, the agent (the
 /// <c>sub</c> of the RFC 8693 <c>act</c> claim). Read from the validated token only — never from the
-/// tool's arguments. The groups decide which materialized partitions the person reads (saem D-22): the
+/// tool's arguments. The groups decide which materialized partitions the person reads: the
 /// identity provider says who is in which group, saem keeps no table of people.
 /// </summary>
 /// <param name="Subject">The person the lookup is run for.</param>

@@ -6,7 +6,7 @@ using Xunit;
 namespace Saem.Materialization.Tests;
 
 /// <summary>
-/// SD-08: a pass narrowed to the rows changed since the last one leaves the store holding what a whole pass would —
+/// A pass narrowed to the rows changed since the last one leaves the store holding what a whole pass would —
 /// for changes that delete nothing — having read only those rows. The source's change times here are text that
 /// sorts as the times do, compared by the stand-in as a source compares its own values.
 /// </summary>

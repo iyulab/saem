@@ -59,7 +59,7 @@ public sealed class FileOntologyCatalogTests : IDisposable
         Assert.DoesNotContain("record", JsonSerializer.Serialize<Declaration>(OntologyTests.Item, OntologyJson.Default.Options), StringComparison.Ordinal);
     }
 
-    /// <summary>D-82: a key's kind and the fields' kinds are read from the file by name, and left out where undeclared.</summary>
+    /// <summary>A key's kind and the fields' kinds are read from the file by name, and left out where undeclared.</summary>
     [Fact]
     public async Task Key_and_field_kinds_are_read_from_the_file_by_name()
     {
@@ -80,7 +80,7 @@ public sealed class FileOntologyCatalogTests : IDisposable
         Assert.DoesNotContain("kinds", written, StringComparison.Ordinal);
     }
 
-    /// <summary>SD-08: the column a source sets when a row changes is read from the file by name; an empty one is refused.</summary>
+    /// <summary>The column a source sets when a row changes is read from the file by name; an empty one is refused.</summary>
     [Fact]
     public async Task The_column_a_row_changes_by_is_read_from_the_file_and_an_empty_one_refused()
     {

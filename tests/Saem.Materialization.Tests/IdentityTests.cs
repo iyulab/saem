@@ -6,7 +6,7 @@ using static Saem.Materialization.Tests.EdgeMaterializerTests;
 namespace Saem.Materialization.Tests;
 
 /// <summary>
-/// saem D-81: what a field-matched identity finds — entities whose matched fields hold the same values, read as the
+/// What a field-matched identity finds — entities whose matched fields hold the same values, read as the
 /// group — and how a canonical id carries on from pass to pass: issued once, kept by the cluster that keeps most of
 /// its members, the older kept on a merge, a new one for the part split off.
 /// </summary>

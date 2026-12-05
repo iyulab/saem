@@ -6,8 +6,8 @@ using Xunit;
 namespace Saem.Admin.Tests;
 
 /// <summary>
-/// Confirming the draft of a reviewed pass also records what the review took of the pass's proposals, in the form Gil reads
-/// (saem D-88): one line per proposal, once per pass, by the first confirmation that follows — and a pass whose proposals
+/// Confirming the draft of a reviewed pass also records what the review took of the pass's proposals, in the form Gil reads:
+/// one line per proposal, once per pass, by the first confirmation that follows — and a pass whose proposals
 /// cannot be read is not confirmed into a catalog whose review goes unrecorded.
 /// </summary>
 public sealed class CatalogConfirmSettlementTests : IAsyncLifetime

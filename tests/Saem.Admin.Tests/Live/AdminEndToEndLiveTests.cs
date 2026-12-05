@@ -11,7 +11,7 @@ using Xunit;
 namespace Saem.Admin.Tests.Live;
 
 /// <summary>
-/// The admin API end to end against the rig (saem D-89 ①): a person's admin API token, exchanged at the rig's issuer for one
+/// The admin API end to end against the rig: a person's admin API token, exchanged at the rig's issuer for one
 /// meant for the MCP server with the admin API as the actor, and the lookup answered by a real MCP server reading mes
 /// (PostgreSQL, row-level security) as that person. The admin API's answer is the server's — what the source lets the
 /// person see — and says the admin API asked for them.

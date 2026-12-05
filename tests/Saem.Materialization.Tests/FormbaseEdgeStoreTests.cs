@@ -126,7 +126,7 @@ public sealed class FormbaseEdgeStoreTests
         await Assert.ThrowsAsync<EdgeStoreException>(async () => await store.ReadAsync(ct).ToListAsync(ct));
     }
 
-    /// <summary>D-81 ⑤: a store compared with the edges a pass would give now — counts of what agrees and what does not, nothing written.</summary>
+    /// <summary>A store compared with the edges a pass would give now — counts of what agrees and what does not, nothing written.</summary>
     [Fact]
     public async Task A_store_compared_with_the_edges_a_pass_would_give_counts_what_differs_and_writes_nothing()
     {

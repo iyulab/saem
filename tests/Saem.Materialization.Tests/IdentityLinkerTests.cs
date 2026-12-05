@@ -6,7 +6,7 @@ using static Saem.Materialization.Tests.EdgeMaterializerTests;
 namespace Saem.Materialization.Tests;
 
 /// <summary>
-/// saem D-87 ⓑ ⓒ: an identity by a linkage rule is fitted once to what the group reads and scored with the kept fit —
+/// An identity by a linkage rule is fitted once to what the group reads and scored with the kept fit —
 /// a rule-settled identity's things are what its match pairs join, a person-settled one's are candidate pairs only, and
 /// two rows of one type are never paired when the identity joins two types.
 /// </summary>

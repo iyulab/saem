@@ -74,7 +74,7 @@ public class MorphDbSourceTests
             path);
     }
 
-    /// <summary>SD-08: the latest change is the first row of the latest-first order of rows that have one; changed rows are read at or after it.</summary>
+    /// <summary>The latest change is the first row of the latest-first order of rows that have one; changed rows are read at or after it.</summary>
     [Fact]
     public void A_pass_over_changed_rows_asks_the_latest_change_and_reads_from_it_in_key_order()
     {

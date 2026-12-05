@@ -13,7 +13,7 @@ namespace Saem.Materialization;
 public sealed record PersonJudgment(string Identity, string First, string Second, bool Same, string JudgedBy, DateTimeOffset At);
 
 /// <summary>
-/// What an identity says is one thing once people's judgments are taken over the rule's (saem D-81 ②: a person's
+/// What an identity says is one thing once people's judgments are taken over the rule's (a person's
 /// judgment wins over the rule run again). For an identity the rule settles, the rule's clusters stand except where a
 /// person parted a pair: both leave the cluster, since nothing says which of the two the rule was right about, and
 /// stay only where a person put them. A pair a person joined is one thing whatever the rule says, and joins the things

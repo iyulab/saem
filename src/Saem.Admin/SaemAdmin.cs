@@ -32,8 +32,8 @@ public sealed class AdminIdentityOptions
 }
 
 /// <summary>
-/// Which of the identity provider's groups hold which admin role (saem D-88 C3). saem keeps the mapping and nothing
-/// else about a person (D-31): who belongs to a group is the provider's to say.
+/// Which of the identity provider's groups hold which admin role. saem keeps the mapping and nothing
+/// else about a person: who belongs to a group is the provider's to say.
 /// </summary>
 public sealed class AdminRoleOptions
 {
@@ -61,7 +61,7 @@ public static class AdminRoles
 /// Wires the admin API: a bearer token for the admin API's own audience, from the configured issuer, and the person's roles
 /// from the groups the token names. There is no browser session and no page. Configuration lives under <c>Saem:Admin</c>: <c>Ontology</c> (the catalog file),
 /// <c>Identity</c> (<see cref="AdminIdentityOptions"/>) and <c>Roles</c> (<see cref="AdminRoleOptions"/>). Nothing here names a source
-/// or a store: the admin API reads neither (saem D-89).
+/// or a store: the admin API reads neither.
 /// </summary>
 public static class SaemAdmin
 {
@@ -170,7 +170,7 @@ public static class SaemAdmin
         ExecutorsApi.Map(api);
 
         // A local graph is a lookup asked as the person looking: the answer, partition reports and refusals included, as
-        // the MCP server gives it to that person — the admin API adds nothing and reads no source (saem D-89 ①).
+        // the MCP server gives it to that person — the admin API adds nothing and reads no source.
         api.MapPost("/graph/local", async (HttpContext http, IAdminLookups lookups, JsonElement call, CancellationToken ct) =>
         {
             var presented = PresentedBearer(http.Request) ?? "";

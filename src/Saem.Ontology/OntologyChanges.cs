@@ -23,7 +23,7 @@ public sealed record OntologyChange(ChangeKind Kind, string Declaration, string 
 
 /// <summary>
 /// Sorts the difference between two sets of declarations into changes that add vocabulary and changes that can break
-/// what was built on the earlier set (saem SD-12). Only what the declarations say is compared, mechanically; a
+/// what was built on the earlier set. Only what the declarations say is compared, mechanically; a
 /// declaration renamed reads as one removed and one added, since nothing says the two are one. Which changes a
 /// deployment lets through is its own rule — this says which they are.
 /// </summary>

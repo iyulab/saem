@@ -5,7 +5,7 @@ namespace Saem.Materialization.Cli;
 
 /// <summary>
 /// <c>saem-materialize fit</c>: fits an identity's linkage rule to what the group's account reads, and keeps the fit in
-/// the group's store for its passes to score with (saem D-87 ⓑ). Run once, and again when the rule changes or the
+/// the group's store for its passes to score with. Run once, and again when the rule changes or the
 /// records have moved far enough that the old rates no longer describe them.
 /// </summary>
 internal static class FitRun

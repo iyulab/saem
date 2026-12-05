@@ -8,7 +8,7 @@ namespace Saem.Mcp.Tests.LiveForms;
 /// Formbase running as its published image on the rig's network, projecting into one MorphDB project with
 /// the secret it is given — its own schema in the rig's Formbase database. The forms source and each
 /// group's store start one the same way and differ only in the project and the secret. Each host is started with
-/// an access key of its own (SD-15: the host asks no one who is calling, so it answers only a caller that presents
+/// an access key of its own (the host asks no one who is calling, so it answers only a caller that presents
 /// a key — a key names a calling service, not a person): <see cref="Http"/> carries it, and a caller that is not
 /// this client sends <see cref="AccessKey"/> itself.
 /// </summary>

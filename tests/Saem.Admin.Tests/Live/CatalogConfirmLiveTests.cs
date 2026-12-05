@@ -11,7 +11,7 @@ using Xunit;
 namespace Saem.Admin.Tests.Live;
 
 /// <summary>
-/// A confirmed draft is the catalog a real MCP server answers by (saem D-88 C4): the admin API and the server read one
+/// A confirmed draft is the catalog a real MCP server answers by: the admin API and the server read one
 /// catalog file, a builder signed in at the rig's issuer confirms a draft that declares a type, and the very next
 /// lookup — a person's, through the admin API, to mes — is answered where it was refused before.
 /// </summary>

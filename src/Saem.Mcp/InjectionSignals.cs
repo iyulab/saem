@@ -11,7 +11,7 @@ namespace Saem.Mcp;
 /// part of its context can be steered by it. saem does not change the value (it is the source's fact, cited
 /// as such); it says which values carry the signs, so the consumer can hold them apart.
 /// <para>
-/// The checks are fixed rules, not a model: no model sits on the answer's path (saem D-72), and a rule says
+/// The checks are fixed rules, not a model: no model sits on the answer's path, and a rule says
 /// the same thing every time it is asked. They look for what text written for a reader has no reason to
 /// contain — characters that do not render, and phrases addressed to an assistant. A value without them is
 /// not vouched for: the absence of a signal is not a guarantee.

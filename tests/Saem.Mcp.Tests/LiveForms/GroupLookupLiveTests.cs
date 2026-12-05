@@ -8,7 +8,7 @@ using Xunit;
 namespace Saem.Mcp.Tests.LiveForms;
 
 /// <summary>
-/// H2b's question on the rig (D-22): which work orders make item I-100 — a relation walked backwards, which
+/// The group question on the rig: which work orders make item I-100 — a relation walked backwards, which
 /// only the edges materialized for a group answer. Each group's edges are built from what the mes source
 /// shows that group's account (g_plant every line, g_office line 1) into the group's own store; the server
 /// reads a person's groups from the issuer's token. pat is in g-plant and reads mes as alice does; quinn is in
@@ -159,7 +159,7 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// D-46 · D-80 ①: quinn's group led to the canary's row, which quinn's own read does not show — the partition
+    /// Quinn's group led to the canary's row, which quinn's own read does not show — the partition
     /// is reported blocked, one bit with no key or count; pat reads every row it led to, so pat's is not.
     /// </summary>
     [Fact]
@@ -178,7 +178,7 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
         Assert.Equal(forPat.GetProperty("catalogVersion").GetString(), forQuinn.GetProperty("catalogVersion").GetString());
     }
 
-    /// <summary>D-80 ④ on the rig: work orders named by the item they make — pat sees two and is offered both; quinn sees one and is walked from it.</summary>
+    /// <summary>On the rig: work orders named by the item they make — pat sees two and is offered both; quinn sees one and is walked from it.</summary>
     [Fact]
     public async Task A_start_by_a_value_offers_the_rows_the_person_sees_or_walks_from_the_one()
     {
@@ -230,7 +230,7 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// D-86 on the rig: crossing an identity answers the entities the person's group holds the same thing, read as the
+    /// On the rig: crossing an identity answers the entities the person's group holds the same thing, read as the
     /// person, the hop naming the identity and who settled it. quinn's group holds the canary as one with WO-1, but
     /// quinn's own read does not show it — refused, the partition blocked; olive's group holds no such thing.
     /// </summary>

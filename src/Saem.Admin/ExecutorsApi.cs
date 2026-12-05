@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace Saem.Admin;
 
 /// <summary>
-/// Where a group's executor listens and the secret that lets the admin API ask it for work (saem D-90). The secret is a
+/// Where a group's executor listens and the secret that lets the admin API ask it for work. The secret is a
 /// credential to ask an executor, not to the group's store or its sources: those stay with the executor.
 /// </summary>
 public sealed class AdminExecutorOptions
@@ -105,7 +105,7 @@ internal sealed class HttpAdminExecutors(IHttpClientFactory clients, IOptions<Ad
 }
 
 /// <summary>
-/// What a builder may ask a group's executor for, through the admin API (saem D-90 · PLAN slice 5): the admin API checks the
+/// What a builder may ask a group's executor for, through the admin API: the admin API checks the
 /// request, names the caller as who asked, and gives the answer back. It holds no key to the group's store and reads no
 /// source — the executor, which does, is the group's.
 /// </summary>

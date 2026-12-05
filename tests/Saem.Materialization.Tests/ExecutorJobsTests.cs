@@ -8,7 +8,7 @@ using Xunit;
 namespace Saem.Materialization.Tests;
 
 /// <summary>
-/// saem D-90: the kinds of job an executor does are the commands of a one-shot run, on what the group's account reads
+/// The kinds of job an executor does are the commands of a one-shot run, on what the group's account reads
 /// and the store the group keeps — the same lines out, the same ending.
 /// </summary>
 public sealed class ExecutorJobsTests : IDisposable
