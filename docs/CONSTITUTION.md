@@ -16,7 +16,9 @@ does not invoke a model to fill the gap.
 
 This has a price, and the clause includes it: coverage, latency, and synthesis. A conclusion drawn
 across several facts lives in no single record, so it is the consumer's to draw, not saem's to vouch
-for.
+for. The guarantee reaches as far as what saem returns: an application that turns a claim into its own
+sentence or screen keeps the sources and the path by carrying the structure on, and saem cannot
+enforce that it does. *(Amended 2026-12-05.)*
 
 ## 2. Authorization is not reimplemented
 
@@ -41,10 +43,12 @@ property, until it is shown against real source systems. Until then every statem
 written as a goal, not as a result. Showing the mechanism over synthetic sources is a step toward
 that, and is described as exactly that step, not as the property itself.
 
-## 5. The surfaces are saem's
+## 5. The contract is saem's; the screens are not
 
-The answer contract, the built-in chat surface, and the widgets built on it are part of saem. They
-consume the same contract any external consumer does; none of them reads around it.
+saem's surfaces are the answer contract (the MCP server and its documented shape), the admin API,
+and the command-line tools. saem draws no screens: a chat, a widget, a builder's workbench or a view
+of the ontology is built by the application that consumes saem, over the same contract and admin API
+any consumer uses — nothing reads around them. *(Amended 2026-12-05.)*
 
 ## 6. Not an agent runtime
 

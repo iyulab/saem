@@ -15,11 +15,11 @@ public issue.
 
 ## Scope
 
-The parts that run are in scope: the MCP server (`/mcp`), the administration console, the materialization executor
+The parts that run are in scope: the MCP server (`/mcp`), the admin API (`/api`), the materialization executor
 (`saem-materialize serve`) and the `saem-author` tool. Reports about anything that lets a caller read what its token does not
 allow, get past authentication, run a job without an executor secret, or send data somewhere it was not configured to go are
 the ones this policy exists for. How each part decides who may do what is in the [README](README.md) (the MCP server and
-administration console sections, and the executor under materialization).
+admin API sections, and the executor under materialization).
 
 ## Supported versions
 

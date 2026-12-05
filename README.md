@@ -5,9 +5,9 @@ as a wellspring of knowledge
 
 > An on-premises context layer for AI that acts on someone's behalf. It sits read-only on top of
 > an organization's existing line-of-business systems, connects their scattered data into a single
-> ontology, and serves grounded facts from it — to agents and generated applications, and to the
-> answers and widgets built and deployed on saem itself. It is designed so that every query runs as
-> the person being acted for, and every fact it returns carries its source.
+> ontology, and serves grounded facts from it — to agents and to the applications built on it. It
+> draws no screens of its own. It is designed so that every query runs as the person being acted for,
+> and every fact it returns carries its source.
 
 **Status: early implementation — nothing is published.** What runs: connectors that read
 PostgreSQL, MySQL, MorphDB and Formbase sources; an authoring pass (`saem-author`) that drafts the
@@ -153,23 +153,23 @@ boundary at materialization time — before anyone asks a question.
 **Build pipeline.**
 
 ```
-  saem-agent                channel                   surface
-  ──────────                ───────                   ───────
-  knowledge scoping    →    access assignment    →    chat widget
-  (optional)                users / groups            saem-artifact widget
-  API-only                  (also the materialization (both call the agent API)
+  saem-agent                channel                   the consuming application
+  ──────────                ───────                   ────────────────────────
+  knowledge scoping    →    access assignment    →    its own chat, widgets and screens,
+  (optional)                users / groups            calling the contract
+  API-only                  (also the materialization
                              partition key)
 ```
 
 The contract is the first-class output. A **`saem-agent` is a contract, not a runtime** — saem does
 not build an agent loop. What that contract carries is the distinguishing part: a knowledge scope,
 the grounding a claim must cite, and the authority the query runs under. **How it is delivered is
-not** — saem owns an MCP **server** and the built-in chat surface consumes it through an MCP
-**client**, but exposing an ontology over MCP is table stakes as of 2026 (see the re-check above:
-every recent entrant does it). Read the protocol as the transport it is, not as the reason to
-choose this. What it does buy is structural rather than aspirational: the built-in chat connects
-over the same contract everyone else does, so "the built-in UI is a reference consumer" is a fact
-about the wiring instead of a promise.
+not** — saem owns an MCP **server**, but exposing an ontology over MCP is table stakes as of 2026
+(see the re-check above: every recent entrant does it). Read the protocol as the transport it is,
+not as the reason to choose this. saem builds no chat, widget or screen on it: every application —
+a chat, an embedded widget, a builder's workbench — reaches saem over the same contract and admin
+API, so nothing of saem's own reads around them. The reference for the contract is its
+documentation, skills and contract tests, not a built-in interface.
 
 **The answer contract** (`Saem.Contracts`, no reference to the server) is what a consumer codes
 against. A lookup starts at one entity, follows declared relations, and reads declared fields — the
@@ -527,10 +527,10 @@ rows. The exit status is then 1 when the change makes something worse — a chan
 sources before it is put in force, beside `saem-author diff`'s breaking and additive vocabulary. `--report
 <file>` also writes it all as JSON (`checkedAt`, the `catalogVersion` checked, `holds`, the `findings`
 with their cited `records`, and with `--before` the `against` differences) — the file the
-administration console shows.
+admin API reads.
 
 `saem-materialize serve` keeps a group's executor running, to be asked for work instead of scheduled: the
-arguments of a pass plus `--listen <url>`, and the executor does what the administration console asks of
+arguments of a pass plus `--listen <url>`, and the executor does what the admin API asks of
 it for that group — `verify`, `check`, `pass`, `changed-pass`, `fit` and `judge`, the commands above, `candidates`, which lists the pairs of a person-settled identity that no one has judged yet (IRIs and scores), and `status`, the store's counts and times — one
 job at a time. A caller sends `POST /jobs` with `{"kind": …, "requestedBy": "<who asked>", "arguments": {…}}`
 (`arguments` carries a fit's `identity`, and a judgment's `identity`, `first`, `second` and `same`) and reads
@@ -544,16 +544,16 @@ holds the last twenty jobs in memory only, and does what the one-shot command do
 store and the report files are what remains. "One job at a time" is the executor's own rule: a one-shot
 command run against the same store beside it is not held back, so keep one writer per group store. A caller presents one of two bearer secrets (`SAEM_EXECUTOR_SECRET`, at least 24
 characters, and `SAEM_EXECUTOR_SECRET_NEXT`, accepted too so a secret is replaced without refusing the
-console), and the secret is sent in every request: serve over HTTPS, or over loopback behind a proxy
-that ends TLS. `requestedBy` is the caller's word — the console puts the signed-in person's subject
+admin API), and the secret is sent in every request: serve over HTTPS, or over loopback behind a proxy
+that ends TLS. `requestedBy` is the caller's word — the admin API puts the calling person's subject
 there and the executor records it, so a judgment is filed as theirs, but the executor does not check
-people; whoever holds a secret may ask in anyone's name. The console is told where each executor
-listens by `Saem:Console:Executors:<group>:Address` and `…:Secret`, and shows a builder what the executor
-printed — except for a `check`, whose lines and report it shows without the records they cite.
-A builder reads the pairs a person is yet to judge on the console's Judgments screen — IRIs and scores, no
-record — and files each as the same thing or two; the group's things change on its next pass. *Compare* lays the two
-entities' declared fields side by side, read as the person judging with the same lookup the local graph uses, so a
-value they cannot read is absent from the comparison, not filled in.
+people; whoever holds a secret may ask in anyone's name. The admin API is told where each executor
+listens by `Saem:Admin:Executors:<group>:Address` and `…:Secret`, and gives a builder what the executor
+printed — except for a `check`, whose lines and report it gives without the records they cite.
+A builder reads the pairs a person is yet to judge with a `candidates` job — IRIs and scores, no
+record — and files each as the same thing or two with a `judge` job; the group's things change on its next pass. To
+compare the two entities, the application asks `POST /api/graph/local` for each, as the person judging, so a value
+they cannot read is absent from the comparison, not filled in.
 
 `Saem.Connectors.Postgres` and `Saem.Connectors.MySql` are the first such sources. Where a database is
 the system's interface, reading it over its own protocol, as the person, *is* talking to it over its
@@ -690,50 +690,37 @@ EYU_LLM_ENDPOINT=… EYU_LLM_API_KEY=… EYU_LLM_MODEL=… \
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.morphdb.yaml down -v
 ```
 
-### Administration console
+### Admin API
 
-`Saem.Console` is the process the people who keep the ontology work in — a management API now, the
-web UI that calls it next. A browser signs in through the console itself (`GET /login`): the console is
-a confidential client at the issuer saem trusts, runs the authorization code flow with PKCE, and keeps the
-person's tokens in its session — the browser holds only a session cookie (`Secure`, `HttpOnly`,
-`SameSite=Strict`) that no script on the page can read, never a token of its own, as the backend-for-frontend
-pattern of the IETF browser-based apps BCP has it. The session, tokens included, is sealed in that cookie
-with the console's data-protection key ring (see Deploying the console). Shortly before the access token it keeps expires the session renews it with the refresh token —
-once, shared by the requests that arrive together, since an issuer that rotates refresh tokens takes a
-second use as theft — and ends when it cannot; `POST /logout` ends it sooner. A
-browser's state-changing request must carry the `X-Saem-Console` header, which a page on another origin
-cannot add without a preflight the console never approves (CSRF). A program may instead present a bearer
-token for the console's own audience (a token meant for the MCP server is refused). Either way the caller
-gets the roles their token's groups hold: `Saem:Console:Roles` maps groups to `builder` and `auditor`; a role claim the token carries
-itself counts for nothing. `GET /api/me` says who the caller is; `GET /api/catalog` is the catalog in
-force in its own file shape, and `GET /api/catalog/graph` its declaration graph — entity types and
-groupings as nodes (with the system each stands on, and how many edges touch it), relations, identities
-and memberships as edges. `POST /api/graph/local` takes the lookup tool's arguments and asks the MCP
-server as the person looking: the person's token is exchanged at the issuer for one meant for the server
-(`Saem:Console:Lookup`), with the console named as the actor (RFC 8693 delegation — its own
+`Saem.Admin` is the API the people who keep the ontology work through. saem draws no screens: the
+application those people use — a catalog editor, a review queue, an operations dashboard — calls this API
+with each person's token. Every request presents a bearer token for the admin API's own audience (a token
+meant for the MCP server is refused); there is no sign-in, session or cookie here, and every answer is
+JSON with a `default-src 'none'` content security policy. The caller gets the roles their token's groups
+hold: `Saem:Admin:Roles` maps groups to `builder` and `auditor`; a role claim the token carries itself
+counts for nothing. `GET /api/me` says who the caller is; `GET /api/catalog` is the catalog in force in
+its own file shape, and `GET /api/catalog/graph` its declaration graph — entity types and groupings as
+nodes (with the system each stands on, and how many edges touch it), relations, identities and
+memberships as edges. `POST /api/graph/local` takes the lookup tool's arguments and asks the MCP server
+as the person looking: the person's token is exchanged at the issuer for one meant for the server
+(`Saem:Admin:Lookup`), with the admin API named as the actor (RFC 8693 delegation — its own
 client-credentials token as `actor_token`, so the answer's `answeredFor.actedBy` and the server's audit
-record say the person asked through the console; `PresentActor: false` for an issuer that refuses actor
+record say the person asked through the admin API; `PresentActor: false` for an issuer that refuses actor
 tokens), and the answer comes back as the server gives it to that person.
 
-The web UI lives in `src/Saem.Console/web/` (React and TypeScript, built with Vite): `npm ci && npm run
-build` there writes `src/Saem.Console/wwwroot/`, which the console serves before `dotnet publish` takes it
-along; `npm test` runs its tests, and `npm run dev` serves it against a console running at
-`SAEM_CONSOLE`. The page holds no data and loads nothing from another origin — every answer carries a
-`default-src 'self'` content security policy and may not be framed.
-
-The console holds no credential to any source and no key to any group's store: what a person may read it
-asks the MCP server for, as that person. Configuration: `Saem:Console:Ontology` (the catalog file),
-`Saem:Console:Identity` (issuer, audience, the console's client id and secret, sign-in scopes),
-`Saem:Console:Roles`, `Saem:Console:Lookup` (the MCP server, its audience, `PresentActor`),
-`Saem:Console:CheckReport` (the last `saem-materialize check --report` file, optional),
-`Saem:Console:Executors:<group>` (the address and secret of the group's `saem-materialize serve`, optional — the secret goes with
+The admin API holds no credential to any source and no key to any group's store: what a person may read it
+asks the MCP server for, as that person. Configuration: `Saem:Admin:Ontology` (the catalog file),
+`Saem:Admin:Identity` (issuer, audience, the admin API's client id and secret),
+`Saem:Admin:Roles`, `Saem:Admin:Lookup` (the MCP server, its audience, `PresentActor`),
+`Saem:Admin:CheckReport` (the last `saem-materialize check --report` file, optional),
+`Saem:Admin:Executors:<group>` (the address and secret of the group's `saem-materialize serve`, optional — the secret goes with
 every request, so the address is `https`, or `http` only to this machine, unless `…:AllowPlainHttp` is set where the network between is trusted),
-`Saem:Console:Draft` and `Saem:Console:Confirmations` (the draft a builder confirms and the file each confirmation is
-recorded in — set together, optional) and `Saem:Console:Proposals` (the proposals file `saem-author --proposals`
-wrote for that draft — needs the draft, optional) and `Saem:Console:SettledRecords` (the settled-records file
+`Saem:Admin:Draft` and `Saem:Admin:Confirmations` (the draft a builder confirms and the file each confirmation is
+recorded in — set together, optional) and `Saem:Admin:Proposals` (the proposals file `saem-author --proposals`
+wrote for that draft — needs the draft, optional) and `Saem:Admin:SettledRecords` (the settled-records file
 `saem-author settle --records` adds to — needs the proposals, optional).
 
-A builder confirms a catalog draft in the console rather than by copying a file. With the settled records set, a confirmation also records what the review took of the pass's proposals — one line each in the form `saem-author settle` writes, taken or not, in the name of the person confirming — once per pass: a later confirmation of the same pass finds it already recorded. Proposals that cannot be read stop the confirmation. `GET /api/catalog/draft` reads
+A builder confirms a catalog draft through the API rather than by copying a file. With the settled records set, a confirmation also records what the review took of the pass's proposals — one line each in the form `saem-author settle` writes, taken or not, in the name of the person confirming — once per pass: a later confirmation of the same pass finds it already recorded. Proposals that cannot be read stop the confirmation. `GET /api/catalog/draft` reads
 the draft (the file `saem-author --draft` wrote, after its review) against the catalog in force: both versions, and
 each change between them, the ones that can break what was built on the catalog first. `POST /api/catalog/confirm`
 with `{ "base": …, "draft": …, "acknowledgeBreaking": … }` — the versions the builder saw — replaces the catalog
@@ -742,8 +729,15 @@ which version to which, how many changes break). It is refused with `409` and a 
 longer the base (`stale-base`) — builders write one at a time, and the second to confirm reads the draft against
 the new catalog and tries again — when the draft changed since it was read (`stale-draft`), when it has nothing to
 add (`nothing-to-confirm`), or when it breaks something and the builder has not acknowledged it (`breaking`); a draft
-the ontology refuses is `422`. A request body with a member the console does not read — `acknowledgeBreakng`, say — is `400` and names it, here and in the review and job requests below: a member nobody reads is not taken for "nothing said". The console needs write access to the catalog file and the confirmations file; the lock
-covers the console's own confirmations, not an edit made to the file by other means in the same instant.
+the ontology refuses is `422`. A request body with a member the admin API does not read — `acknowledgeBreakng`, say — is `400` and names it, here and in the draft, review and job requests below: a member nobody reads is not taken for "nothing said". The admin API needs write access to the catalog file and the confirmations file; the lock
+covers the admin API's own writes, not an edit made to the file by other means in the same instant.
+
+A builder writes the draft itself with `PUT /api/catalog/draft` and `{ "draft": …, "declarations": […] }` — the draft
+version the builder read, and the declarations the draft file is to hold. It replaces the draft only while it is still
+that one (`409`, `stale-draft`, under the same lock); `"draft": null` writes the first draft, or replaces one whose
+declarations cannot be read, and is refused over a readable one. Declarations the catalog cannot hold are `422`
+(`unreadable-draft`) and leave the draft as it was. The answer names the new draft version. Writing a draft puts nothing
+in force: it is read and confirmed as above.
 
 With the pass's proposals set, a builder can review them one by one first. `GET /api/authoring/review` reads each
 proposal against the draft — taken (the draft holds it as proposed), edited (it holds it changed, both shown) or left
@@ -751,24 +745,24 @@ proposal against the draft — taken (the draft holds it as proposed), edited (i
 "leave": […], "edit": { … } }` — the draft version the builder saw, proposal ids such as `entityType:Supplier`, and for
 `edit` an object from a proposal id to the declaration to hold in its place — puts the taken declarations in the draft
 file, removes the left ones and replaces the edited ones, whole or not at all. An edit keeps the proposal's kind and name
-(`400`, `other-declaration`), must be a declaration the catalog can read (`422`, `unreadable-edit`), and the console screen
-offers it as a JSON editor on each proposal. The draft file is the whole state of the
+(`400`, `other-declaration`) and must be a declaration the catalog can read (`422`, `unreadable-edit`). The draft file is the whole state of the
 review: nothing else records what was decided, and confirming the draft is what puts it in force. It is refused when the
 draft changed since it was read (`409`, `stale-draft`), when an id is not one of the pass's proposals, and when the review
 would leave the draft inconsistent — leaving a type a kept relation joins, say (`422`, `inconsistent`). Taking a proposal
-the draft already holds edited does not overwrite the edit. The same lock as confirming applies, and the console needs
+the draft already holds edited does not overwrite the edit. The same lock as confirming applies, and the admin API needs
 write access to the draft file.
 
 `GET /api/overview` says what is waiting at a glance: the catalog in force, how many declarations of each
 kind it holds, and the last check — when it ran, whether every declaration held, and whether it checked
 the catalog in force at all. `GET /api/check` (builders) gives that check's findings without the records
-they cite: those are rows the checking account could read, which a builder looking at the console may
+they cite: those are rows the checking account could read, which the builder asking may
 not be able to read at the source; they stay in the report file.
 A report file that is named and cannot be read is not "no report": the overview still answers, with `checkProblem` saying why it shows no check, and `GET /api/check` is `503`.
 
-`GET /api/executors` (builders) lists the groups the console has an executor for, and
+`GET /api/executors` (builders) lists the groups the admin API has an executor for, and
 `/api/executors/<group>/jobs` starts (`POST`), lists (`GET`), reads (`…/jobs/{id}`) and cancels
-(`POST …/jobs/{id}/cancel`) that group's jobs. The console checks the request, names the signed-in person as
+(`POST …/jobs/{id}/cancel`) that group's jobs — `pass` (refresh the group's copy from the source), `changed-pass`
+(only what changed), `verify`, `check`, `status`, `candidates`, `fit` and `judge`. The admin API checks the request, names the caller as
 who asked whatever the request says, and gives the executor's answer back: the only credential it holds for
 this is the executor's secret, which lets it ask that executor for work and reaches neither the group's
 store nor its sources. An executor that cannot be reached, or that refuses the secret, is a `502` that says
@@ -777,45 +771,23 @@ they are not passed on as printed: its `output` is the same findings written aga
 records (`outputWithheld: true` says the lines are not the executor's own), and its `report` carries the
 findings with a count of the records each cited.
 
-The Groups screen shows each such group as a card: when its copy of the relations was last refreshed and whether the
-last verify found it matching the source, how many edges it holds, what the last pass wrote, kept and retired, and the
-three things a builder asks of it most — refresh from the source (a whole pass), only what changed (a changed-rows
-pass) and verify; check, status and fit sit behind *Other asks*. A card reads the executor's counts when it is shown and
-again after the group's copy was written.
+#### Deploying the admin API
 
-#### Deploying the console
+To try everything on one machine — the admin API, the MCP server, an executor for each of two groups, a forms source and a sample — see [docs/install.md](docs/install.md); it is for evaluation.
 
-To try everything on one machine — the console, the MCP server, an executor for each of two groups, a forms source and a sample — see [docs/install.md](docs/install.md); it is for evaluation.
-
-- **Build.** Two steps, in this order: `npm ci && npm run build` in `src/Saem.Console/web/` (it writes
-  `wwwroot/`), then `dotnet publish src/Saem.Console`, which takes `wwwroot/` along. A publish without the
-  first step serves the API and no page.
-- **HTTPS.** With `Saem:Console:Identity:RequireHttpsMetadata` on (the default) the session cookie is named
-  `__Host-saem-console` and is sent over HTTPS only, so the console must be reached over HTTPS — a browser
-  drops a `__Host-` cookie set over plain HTTP, and sign-in never completes. Turn it off for a local
-  development issuer and console only.
-- **Behind a proxy that ends TLS.** The sign-in redirect address is built from the scheme and host the console
-  sees. Set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so it reads the proxy's `X-Forwarded-Proto`, and have the
-  proxy pass the original `Host` header on (`X-Forwarded-Host` is not read). That setting trusts any sender of
-  those headers, so the console must be reachable only through the proxy.
-- **What to register at the issuer.** One confidential client for the console, with the redirect address
-  `https://<console host>/signin-oidc`, the authorization code grant with PKCE and the refresh token grant, and
-  — when people are to reach the MCP server through it — the token-exchange grant with the console's own
-  client-credentials token allowed as the actor. It must take the client's secret in the request body (the
-  sign-in code redemption) and as HTTP Basic (the console's own refresh, exchange and client-credentials
-  requests). The console's audience (`Saem:Console:Identity:Audience`) must be one the issuer can put in a
-  token, and the groups that map to `builder` and `auditor` must reach the token's `groups` claim.
-- **More than one instance.** The cookie is read by whichever instance receives it, so the instances share a
-  data-protection key ring: point `Saem:Console:DataProtection:KeysPath` at a directory they all reach (and
-  keep it as secret as the client secret — whoever holds the keys can read and forge sessions; a console
-  without it keeps its keys on its own disk, and a new disk or container is a sign-in for everyone). The
-  application name is `saem-console` on every instance unless `Saem:Console:DataProtection:ApplicationName`
-  says otherwise; leave it alone unless two consoles share a key directory and are not to read one another's
-  cookies.
-- **Renewal across instances.** A session renews its access token shortly before it expires, and the renewals
-  that arrive together are shared only inside one instance. An issuer that rotates refresh tokens takes a
-  second use of one as theft and ends the session, so across instances either keep a browser on one instance
-  (affinity on the cookie) or give the console's client a short reuse window for a refreshed token at the issuer.
+- **Build.** `dotnet publish src/Saem.Admin`.
+- **HTTPS.** Serve it over HTTPS: every request carries a person's token. `Saem:Admin:Identity:RequireHttpsMetadata`
+  (on by default) makes the issuer's discovery document be read over HTTPS too; turn it off for a local development
+  issuer only.
+- **What to register at the issuer.** The admin API's audience (`Saem:Admin:Identity:Audience`) must be one the issuer
+  can put in a token, and the groups that map to `builder` and `auditor` must reach the token's `groups` claim. The
+  application people use takes their tokens for that audience its own way. When people are to reach the MCP server
+  through the admin API, register one confidential client for it with the token-exchange grant and its own
+  client-credentials token allowed as the actor; it authenticates with HTTP Basic.
+- **Moving from `Saem.Console`.** The host was named `Saem.Console` and served a web UI with a browser session. Rename
+  the configuration section `Saem:Console` to `Saem:Admin` (and `SAEM_CONSOLE_*` to `SAEM_ADMIN_*` in the install's
+  `.env`); `Identity:Scopes` and `DataProtection:*` are no longer read. The `/login` and `/logout` routes and the
+  `X-Saem-Console` header are gone: a browser-based application calls the API with a token it obtains itself.
 
 ## Roadmap
 
@@ -853,13 +825,13 @@ with the cost the delegation model already carries on paper: one connection pool
 ## Consumption modes
 
 saem is self-contained and can also be integrated as middleware. All three modes run over the same
-contract — the contract is the first-class output, and saem's own surfaces consume it the way
-anyone else does:
+contract — the contract is the first-class output, and saem draws no screen of its own:
 
 1. **API / MCP** — a host, an agent, or a generated application brings its own UI and reads
    grounded context from saem
-2. **Client-side widget embedding** — a host application embeds saem's chat or `saem-artifact` widgets
-3. **Standalone** — an organization runs saem and manages and queries the ontology inside it
+2. **Client-side widget embedding** — a host application's own widgets read saem's contract
+3. **Standalone** — an organization runs saem on its own and keeps and queries the ontology through
+   the MCP server, the admin API and the command-line tools
 
 ## What saem is not
 
@@ -875,17 +847,9 @@ anyone else does:
 **`saem-agent`** — a contract: a knowledge scope, the set of MCP tools it exposes, and the response
 contract. API-only.
 
-**`saem-artifact`** — a deployable unit produced by the builder: an ontology contract binding,
-zero or more generated UI units, and surface configuration.
-
-> **Two name collisions, one strategy.** `vivarium` uses `artifact` for a single generated UI unit,
-> and both `vivarium` and `ironhive` use `agent` for things a `saem-agent` is not — a
-> changeset-authoring harness and an execution engine, respectively. A `saem-artifact` *contains*
-> vivarium artifacts; a `saem-agent` is a different category altogether (data, not a runtime).
-> The prefix keeps them apart in both cases.
-
-**Chat** is a built-in capability, not a `saem-artifact`. What gets built is a chat instance with a
-particular knowledge scope.
+> **A name collision.** Both `vivarium` and `ironhive` use `agent` for things a `saem-agent` is not —
+> a changeset-authoring harness and an execution engine, respectively. A `saem-agent` is a different
+> category altogether (data, not a runtime); the prefix keeps them apart.
 
 ## Built on
 
@@ -893,13 +857,14 @@ particular knowledge scope.
   structure and raw records, and materializes what it proposes
 - [Formbase](https://github.com/iyulab/Formbase) — integrated at the container boundary, not as an
   SDK reference; it stores what saem materializes
-- [vivarium](https://github.com/iyulab/vivarium) family — sandboxed UI runtime and the changeset lifecycle
+- [vivarium](https://github.com/iyulab/vivarium) family — the changeset lifecycle (reviewing and rolling back
+  an ontology change), for when builders edit the catalog concurrently; a confirmation takes an optimistic
+  lock until then
 - [iron-prow](https://github.com/iyulab/iron-prow) — provider-neutral inference gateway
 - [lm-supply](https://github.com/iyulab/lm-supply) — local inference, available by default
 
-Two further pieces are consumed as libraries rather than built here: **agent hosting**
-(the loop, session handling, and the MCP client that the built-in chat surface runs on) and
-**hybrid retrieval** (vector plus keyword search over what saem materializes).
+One further piece is consumed as a library rather than built here: **hybrid retrieval** (vector
+plus keyword search over what saem materializes).
 The specific packages are not pinned in this README yet.
 
 ## License
