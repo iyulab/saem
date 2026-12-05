@@ -164,6 +164,7 @@ public static class SaemAdmin
         var api = app.MapGroup("/api").RequireAuthorization(AdminRoles.AnyRole);
         CatalogApi.Map(api);
         CatalogConfirmApi.Map(api);
+        CatalogDraftApi.Map(api);
         AuthoringReviewApi.Map(api);
         OverviewApi.Map(api);
         ExecutorsApi.Map(api);
