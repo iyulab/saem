@@ -690,6 +690,18 @@ EYU_LLM_ENDPOINT=… EYU_LLM_API_KEY=… EYU_LLM_MODEL=… \
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.morphdb.yaml down -v
 ```
 
+```bash
+# the group tests (Group*LiveTests) read the forms source and the mes source together: both profiles up,
+# both flags set — with one flag alone they are not compiled
+docker compose -f tests/rig/compose.yaml -f tests/rig/compose.password-login.yaml -f tests/rig/compose.morphdb.yaml up -d --build --wait
+SAEM_RIG_MES="Host=127.0.0.1;Port=55432;Database=postgres;SSL Mode=Require" \
+SAEM_RIG_ERP="Server=127.0.0.1;Port=53306;Database=erp;SslMode=Required" \
+SAEM_RIG_ISSUER="http://127.0.0.1:58080/rig" SAEM_RIG_FORMS="http://127.0.0.1:58088/" \
+SAEM_RIG_FORMS_MASTER_SECRET=rig-forms-master-local-only \
+  dotnet test --solution saem.slnx -p:IncludeRigLiveTests=true -p:IncludeMorphDbLiveTests=true
+docker compose -f tests/rig/compose.yaml -f tests/rig/compose.password-login.yaml -f tests/rig/compose.morphdb.yaml down -v
+```
+
 ### Admin API
 
 `Saem.Admin` is the API the people who keep the ontology work through. saem draws no screens: the

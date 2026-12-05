@@ -23,6 +23,14 @@
     <Compile Remove="LiveForms/**/*.cs" />
   </ItemGroup>
 
+  <!--
+    The group tests read the forms source and the rig's mes source together (both profiles up), so they
+    need IncludeRigLiveTests=true as well.
+  -->
+  <ItemGroup Condition="'$(IncludeRigLiveTests)' != 'true'">
+    <Compile Remove="LiveForms/Group*LiveTests.cs" />
+  </ItemGroup>
+
   <!-- The one-run test drafts its ontology from the forms with Eyu before asking saem. -->
   <ItemGroup Condition="'$(IncludeMorphDbLiveTests)' == 'true'">
     <ProjectReference Include="..\..\src\Saem.Authoring\Saem.Authoring.csproj" />
