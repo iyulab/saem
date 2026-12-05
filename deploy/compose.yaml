@@ -258,6 +258,17 @@ services:
       formbase: {condition: service_healthy}
     restart: "no"
 
+  # Not part of the running stack: `docker compose run --rm ask-admin <step>` asks the admin API as pat (docs/install.md).
+  ask-admin:
+    build: {context: .., dockerfile: deploy/Dockerfile, target: provision}
+    profiles: [ask-admin]
+    entrypoint: ["/provision/ask-admin.sh"]
+    environment:
+      SAEM_ISSUER_URL: *issuer
+    depends_on:
+      admin: {condition: service_healthy}
+    restart: "no"
+
   # Not part of the running stack: `docker compose run --rm check` asks the sample the questions its answers are known for.
   check:
     build: {context: .., dockerfile: deploy/Dockerfile, target: check}
