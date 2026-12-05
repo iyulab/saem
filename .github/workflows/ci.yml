@@ -99,6 +99,12 @@ jobs:
           # real count: the scan reads about 210 files, and a floor of 100 still fails when half of
           # them go unread. Raise it as the repository grows.
           min-files: '100'
+          # Decision numbers and architecture-record numbers name records only the authors can open;
+          # a comment says what was decided instead. Two or more digits, so a one-digit key in test
+          # data stays clear. The backlog-id form is already a built-in rule.
+          extra-patterns: |
+            \bS?D-\d{2,3}\b
+            \bADR-\d+
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
