@@ -58,7 +58,7 @@ services:
   # The forms source: where a form's records live once projected, read as the person asking — saem exchanges the person's token
   # for one meant for MorphDB, and MorphDB's row-level security decides what comes back.
   forms:
-    image: ${SAEM_MORPHDB_IMAGE:-ghcr.io/iyulab/morphdb:0.41.0}
+    image: ${SAEM_MORPHDB_IMAGE:-ghcr.io/iyulab/morphdb:0.42.0}
     environment:
       ConnectionStrings__MorphDB: Host=forms-db;Port=5432;Database=forms;Username=morph;Password=${SAEM_MORPH_DB_PASSWORD}
       Security__MasterSecret: ${SAEM_FORMS_MASTER_SECRET}
@@ -84,7 +84,7 @@ services:
     restart: "no"
 
   formbase:
-    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.38.0}
+    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.39.0}
     environment:
       Formbase__Store: Durable
       ConnectionStrings__Formbase: Host=forms-db;Database=formbase;Username=formbase;Password=${SAEM_FORMBASE_DB_PASSWORD}
@@ -115,7 +115,7 @@ services:
     restart: "no"
 
   formbase-g-plant: &group-store
-    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.38.0}
+    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.39.0}
     entrypoint: ["sh", "-c", ". /secrets/g-plant.env && exec dotnet Formbase.Host.dll"]
     environment: &group-store-env
       Formbase__Store: Durable
