@@ -117,27 +117,42 @@ internal static class CatalogConfirmApi
 
         try
         {
-            // The records are opened before the catalog is replaced, so a record that cannot be kept stops the confirmation
-            // rather than following it.
-            var record = new FileStream(options.Confirmations, FileMode.Append, FileAccess.Write, FileShare.Read);
-            await using (record.ConfigureAwait(false))
-            await using (settling.ConfigureAwait(false))
+            // The records are written before the catalog is replaced and taken back if it is not: a catalog never goes in force
+            // without its record, and a confirmation that was not made leaves no line saying it was.
+            var line = new JsonObject
             {
-                settling.Open();
-                await ReplaceAsync(options.Ontology, seen.DraftBytes!, ct);
-                var line = new JsonObject
+                ["at"] = at.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                ["by"] = subject,
+                ["from"] = seen.InForce.Version,
+                ["to"] = seen.Draft.Version,
+                ["breaking"] = breaking,
+                ["additive"] = seen.Changes!.Count - breaking,
+                ["acknowledgedBreaking"] = breaking > 0,
+            };
+            await using var record = new AddedLines(options.Confirmations);
+            await using var settled = settling.Path is { } path ? new AddedLines(path) : null;
+            try
+            {
+                await record.WriteAsync([line.ToJsonString()]);
+                if (settled is not null)
                 {
-                    ["at"] = at.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-                    ["by"] = subject,
-                    ["from"] = seen.InForce.Version,
-                    ["to"] = seen.Draft.Version,
-                    ["breaking"] = breaking,
-                    ["additive"] = seen.Changes!.Count - breaking,
-                    ["acknowledgedBreaking"] = breaking > 0,
-                };
-                await record.WriteAsync(Encoding.UTF8.GetBytes(line.ToJsonString() + "\n"), CancellationToken.None);
-                await record.FlushAsync(CancellationToken.None);
-                await settling.WriteAsync();
+                    await settled.WriteAsync(settling.Lines);
+                }
+
+                await ReplaceAsync(options.Ontology, seen.DraftBytes!, ct);
+            }
+            catch
+            {
+                try
+                {
+                    settled?.TakeBack();
+                }
+                finally
+                {
+                    record.TakeBack();
+                }
+
+                throw;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -190,46 +205,50 @@ internal static class CatalogConfirmApi
         }
     }
 
-    /// <summary>The settled records one confirmation adds, held until the catalog is replaced.</summary>
-    private sealed class Settling : IAsyncDisposable
+    /// <summary>What one confirmation adds to the settled records, or why it cannot be made.</summary>
+    private sealed class Settling
     {
         public static readonly Settling None = new();
-
-        private string? _path;
-        private IReadOnlyList<string> _lines = [];
-        private FileStream? _file;
 
         public IResult? Problem { get; private init; }
 
         public ConfirmedSettlement? Result { get; private init; }
 
+        /// <summary>The file the lines are added to; null when there is nothing to add.</summary>
+        public string? Path { get; private init; }
+
+        public IReadOnlyList<string> Lines { get; private init; } = [];
+
         public static Settling Already(ConfirmedSettlement result) => new() { Result = result };
 
-        public static Settling Record(string path, IReadOnlyList<string> lines, ConfirmedSettlement result) => new() { _path = path, _lines = lines, Result = result };
+        public static Settling Record(string path, IReadOnlyList<string> lines, ConfirmedSettlement result) => new() { Path = path, Lines = lines, Result = result };
 
         public static Settling Refused(IResult problem) => new() { Problem = problem };
+    }
 
-        /// <summary>Opens the records for adding, when there is anything to add.</summary>
-        public void Open()
+    /// <summary>Lines added to the end of a file, which can be taken back while it is open.</summary>
+    private sealed class AddedLines(string path) : IAsyncDisposable
+    {
+        // Unbuffered: a write that fails fails here, not again when the file is closed.
+        private readonly FileStream _file = new(path, FileMode.Append, FileAccess.Write, FileShare.Read, bufferSize: 0);
+        private long? _before;
+
+        public async Task WriteAsync(IReadOnlyList<string> lines)
         {
-            if (_path is not null)
+            _before = _file.Length;
+            await _file.WriteAsync(Encoding.UTF8.GetBytes(string.Concat(lines.Select(l => l + "\n"))), CancellationToken.None);
+        }
+
+        /// <summary>Leaves the file as it was before the lines, also when only part of them was written.</summary>
+        public void TakeBack()
+        {
+            if (_before is { } length)
             {
-                _file = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.Read);
+                _file.SetLength(length);
             }
         }
 
-        public ValueTask DisposeAsync() => _file is null ? ValueTask.CompletedTask : _file.DisposeAsync();
-
-        public async Task WriteAsync()
-        {
-            if (_file is null)
-            {
-                return;
-            }
-
-            await _file.WriteAsync(Encoding.UTF8.GetBytes(string.Concat(_lines.Select(l => l + "\n"))), CancellationToken.None);
-            await _file.FlushAsync(CancellationToken.None);
-        }
+        public ValueTask DisposeAsync() => _file.DisposeAsync();
     }
 
     /// <summary>Puts the draft's bytes where the catalog is, whole or not at all.</summary>

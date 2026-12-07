@@ -737,7 +737,8 @@ the draft (the file `saem-author --draft` wrote, after its review) against the c
 each change between them, the ones that can break what was built on the catalog first. `POST /api/catalog/confirm`
 with `{ "base": …, "draft": …, "acknowledgeBreaking": … }` — the versions the builder saw — replaces the catalog
 file with exactly that draft, whole or not at all, and appends a line to the confirmations file (when, who, from
-which version to which, how many changes break). It is refused with `409` and a `code` when the catalog in force is no
+which version to which, how many changes break). The two go together: a record that cannot be written leaves the
+catalog as it was, and a catalog that cannot be replaced leaves no record. It is refused with `409` and a `code` when the catalog in force is no
 longer the base (`stale-base`) — builders write one at a time, and the second to confirm reads the draft against
 the new catalog and tries again — when the draft changed since it was read (`stale-draft`), when it has nothing to
 add (`nothing-to-confirm`), or when it breaks something and the builder has not acknowledged it (`breaking`); a draft

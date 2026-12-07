@@ -235,6 +235,83 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
         Assert.Single(await File.ReadAllLinesAsync(_confirmations, TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// A catalog goes in force with its record or not at all. The device opens for writing and refuses every write, as a full disk does.
+    /// </summary>
+    [Fact]
+    public async Task A_confirmation_whose_record_cannot_be_written_leaves_the_catalog_as_it_was()
+    {
+        Assert.SkipUnless(File.Exists("/dev/full"), "This system has no device that refuses writes.");
+        await using var full = await AdminServer.StartAsync(
+            ontologyJson: InForce,
+            settings: new Dictionary<string, string?> { ["Saem:Admin:Draft"] = _draft, ["Saem:Admin:Confirmations"] = "/dev/full" });
+        using var builder = full.Client(AdminServer.Token("alice", ["ontology-builders"]));
+
+        using var response = await ConfirmShown(builder);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(InForce, await File.ReadAllTextAsync(full.OntologyFile, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A confirmation that did not happen leaves no line saying it did: not in the confirmations, and not in the settled records.</summary>
+    [Fact]
+    public async Task A_catalog_that_cannot_be_replaced_leaves_no_record_of_a_confirmation()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The folder is closed to writing with Unix permissions.");
+            return;
+        }
+
+        Assert.SkipWhen(Environment.UserName == "root", "Root writes into a folder that is closed to writing.");
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Directory.CreateTempSubdirectory("catalog-");
+        var catalog = Path.Combine(folder.FullName, "catalog.json");
+        var proposals = Path.GetTempFileName();
+        var records = Path.GetTempFileName();
+        await File.WriteAllTextAsync(catalog, InForce, ct);
+        await File.WriteAllTextAsync(proposals, """{ "pass": "pass-2", "added": [{ "kind": "entityType", "name": "Shift", "system": "mes", "table": "shifts", "key": "shift_id", "fields": { "name": "name" } }] }""", ct);
+        await File.WriteAllTextAsync(_confirmations, "{\"by\":\"earlier\"}\n", ct);
+        await File.WriteAllTextAsync(records, "{\"batch\":\"pass-1\"}\n", ct);
+        try
+        {
+            await using var closed = await AdminServer.StartAsync(
+                ontologyJson: InForce,
+                settings: new Dictionary<string, string?>
+                {
+                    ["Saem:Admin:Ontology"] = catalog,
+                    ["Saem:Admin:Draft"] = _draft,
+                    ["Saem:Admin:Confirmations"] = _confirmations,
+                    ["Saem:Admin:Proposals"] = proposals,
+                    ["Saem:Admin:SettledRecords"] = records,
+                });
+            using var builder = closed.Client(AdminServer.Token("alice", ["ontology-builders"]));
+            File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+            using var refused = await ConfirmShown(builder);
+
+            Assert.Equal(HttpStatusCode.InternalServerError, refused.StatusCode);
+            Assert.Equal(InForce, await File.ReadAllTextAsync(catalog, ct));
+            Assert.Equal("{\"by\":\"earlier\"}\n", await File.ReadAllTextAsync(_confirmations, ct));
+            Assert.Equal("{\"batch\":\"pass-1\"}\n", await File.ReadAllTextAsync(records, ct));
+
+            // Once the folder can be written again, the same confirmation goes through and is recorded once.
+            File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            using var confirmed = await ConfirmShown(builder);
+
+            Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+            Assert.Equal(2, (await File.ReadAllLinesAsync(_confirmations, ct)).Length);
+            Assert.Equal(2, (await File.ReadAllLinesAsync(records, ct)).Length);
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            folder.Delete(recursive: true);
+            File.Delete(proposals);
+            File.Delete(records);
+        }
+    }
+
     [Fact]
     public async Task Only_builders_see_or_confirm_a_draft()
     {
@@ -261,6 +338,16 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NotFound, shown.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, confirmed.StatusCode);
+    }
+
+    /// <summary>Reads the draft and confirms what was shown.</summary>
+    private static async Task<HttpResponseMessage> ConfirmShown(HttpClient builder)
+    {
+        var view = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", TestContext.Current.CancellationToken);
+        return await builder.PostAsJsonAsync(
+            "api/catalog/confirm",
+            new { @base = view.GetProperty("inForce").GetString(), draft = view.GetProperty("draft").GetString() },
+            TestContext.Current.CancellationToken);
     }
 
     private static async Task<string> VersionInForce(HttpClient client) =>
