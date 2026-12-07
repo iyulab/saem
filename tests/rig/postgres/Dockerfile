@@ -5,7 +5,7 @@
 #
 # Build context: this directory. Versions are pinned; a newer validator is a deliberate change here.
 
-ARG PG_IMAGE=postgres:18.6-trixie
+ARG PG_IMAGE=postgres:18.7-trixie
 # 1.1.0 (2026-08-13): the newest version, and the first to carry oauth_conn_test. There is no tag for it.
 ARG VALIDATOR_REF=ba9c4cb2dc9bd2e9779c7a33f7a30c9bb8c97862
 
