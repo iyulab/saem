@@ -141,18 +141,16 @@ internal static class CatalogConfirmApi
 
                 await ReplaceAsync(options.Ontology, seen.DraftBytes!, ct);
             }
-            catch
+            catch (Exception cause)
             {
-                try
+                // Both are tried, and the answer names what failed first: a line that stays is said beside it, not instead of it.
+                var left = new[] { settled?.TakeBack(), record.TakeBack() }.OfType<string>().ToList();
+                if (left.Count == 0)
                 {
-                    settled?.TakeBack();
-                }
-                finally
-                {
-                    record.TakeBack();
+                    throw;
                 }
 
-                throw;
+                throw new IOException($"{cause.Message}. The catalog in force is unchanged, and lines of this confirmation may remain: {string.Join("; ", left)}", cause);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -239,12 +237,21 @@ internal static class CatalogConfirmApi
             await _file.WriteAsync(Encoding.UTF8.GetBytes(string.Concat(lines.Select(l => l + "\n"))), CancellationToken.None);
         }
 
-        /// <summary>Leaves the file as it was before the lines, also when only part of them was written.</summary>
-        public void TakeBack()
+        /// <summary>Leaves the file as it was before the lines, also when only part of them was written; what kept it from that, or null.</summary>
+        public string? TakeBack()
         {
-            if (_before is { } length)
+            try
             {
-                _file.SetLength(length);
+                if (_before is { } length)
+                {
+                    _file.SetLength(length);
+                }
+
+                return null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return e.Message;
             }
         }
 

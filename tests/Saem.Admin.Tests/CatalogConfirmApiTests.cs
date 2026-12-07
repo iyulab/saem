@@ -251,6 +251,10 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(InForce, await File.ReadAllTextAsync(full.OntologyFile, TestContext.Current.CancellationToken));
+        // The device cannot be cut back either: the answer still names the write that failed, not only the cleaning up after it.
+        var problem = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("No space left", problem, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("may remain", problem, StringComparison.Ordinal);
     }
 
     /// <summary>A confirmation that did not happen leaves no line saying it did: not in the confirmations, and not in the settled records.</summary>
