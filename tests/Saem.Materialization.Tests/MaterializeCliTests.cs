@@ -262,6 +262,39 @@ public sealed class MaterializeCliTests
     }
 
     [Fact]
+    public async Task A_claim_from_the_command_line_says_whose_the_store_was()
+    {
+        var formbase = new FakeFormbase();
+        var output = new StringWriter();
+        async Task Claim(params string[] args) =>
+            await ClaimRun.RunAsync(ClaimRun.Parse([.. args, "--store", "http://store.test"], _ => null), formbase.Client, output, TestContext.Current.CancellationToken);
+
+        await Claim("--group", "g-plant");
+        await Claim("--group", "g-plant");
+        await Assert.ThrowsAsync<GroupMarkException>(() => Claim("--group", "g-factory"));
+        await Claim("--group", "g-factory", "--from", "g-plant");
+
+        Assert.Equal(
+            [
+                "group g-plant: the store named no group and is now this group's.",
+                "group g-plant: the store is already this group's.",
+                "group g-factory: the store was the group g-plant's and is now this group's.",
+            ],
+            output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Theory]
+    [InlineData(new[] { "--store", "http://s" }, "--group is required.")]
+    [InlineData(new[] { "--group", "g" }, "--store is required.")]
+    [InlineData(new[] { "--group", "g", "--store", "ftp://s" }, "--store takes an http(s) address, not 'ftp://s'.")]
+    [InlineData(new[] { "--group", "g", "--store", "http://s", "--from" }, "--from needs a value.")]
+    [InlineData(new[] { "--group", "g", "--store", "http://s", "--catalog", "c" }, "Unknown argument '--catalog'.")]
+    public void A_claim_command_line_that_is_incomplete_is_refused(string[] args, string message)
+    {
+        Assert.Equal(message, Assert.Throws<MaterializeUsageException>(() => ClaimRun.Parse(args, _ => null)).Message);
+    }
+
+    [Fact]
     public async Task A_judgment_from_the_command_line_is_filed_as_the_persons_ground()
     {
         var formbase = new FakeFormbase();

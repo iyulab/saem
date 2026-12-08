@@ -75,10 +75,14 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
         await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
         await new FormbaseIdentityStore("g-office", _office.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
 
-        var issuer = Environment.GetEnvironmentVariable("SAEM_RIG_ISSUER")!;
-        _server = await TestServer.StartAsync(OntologyJson, new Dictionary<string, string?>
+        _server = await ServerAsync(_plant, _office);
+    }
+
+    /// <summary>A server told that <paramref name="plant"/> is g-plant's store and <paramref name="office"/> g-office's.</summary>
+    private static Task<TestServer> ServerAsync(GroupStoreRig plant, GroupStoreRig office) =>
+        TestServer.StartAsync(OntologyJson, new Dictionary<string, string?>
         {
-            ["Saem:Identity:Authority"] = issuer,
+            ["Saem:Identity:Authority"] = Environment.GetEnvironmentVariable("SAEM_RIG_ISSUER")!,
             ["Saem:Identity:Audience"] = "saem",
             ["Saem:Identity:RequireHttpsMetadata"] = "false",
             ["Saem:Sources:Postgres:mes"] = Mes,
@@ -91,12 +95,11 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
             ["Saem:Sources:PasswordLogins:mes:nobody:User"] = "alice_pw",
             ["Saem:Sources:PasswordLogins:mes:nobody:Password"] = "rig-alice-local-only",
             ["Saem:Materialization:BaseIri"] = BaseIri,
-            ["Saem:Materialization:Groups:g-plant:Url"] = _plant.Formbase.BaseAddress!.AbsoluteUri,
-            ["Saem:Materialization:Groups:g-office:Url"] = _office.Formbase.BaseAddress!.AbsoluteUri,
-            ["Saem:Materialization:Groups:g-plant:AccessKey"] = _plant.AccessKey,
-            ["Saem:Materialization:Groups:g-office:AccessKey"] = _office.AccessKey,
+            ["Saem:Materialization:Groups:g-plant:Url"] = plant.Formbase.BaseAddress!.AbsoluteUri,
+            ["Saem:Materialization:Groups:g-office:Url"] = office.Formbase.BaseAddress!.AbsoluteUri,
+            ["Saem:Materialization:Groups:g-plant:AccessKey"] = plant.AccessKey,
+            ["Saem:Materialization:Groups:g-office:AccessKey"] = office.AccessKey,
         });
-    }
 
     public async ValueTask DisposeAsync()
     {
@@ -126,6 +129,26 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
             c.GetProperty("entity").GetProperty("key").GetString()!,
             c.GetProperty("value").GetInt32(),
             c.GetProperty("paths")[0][0].GetProperty("partition").GetString()));
+
+    /// <summary>
+    /// The two groups' stores swapped in the configuration: each answers with another group's edges in silence, so the lookup
+    /// fails as a failure, and does not tell the person which other group's store it met.
+    /// </summary>
+    [Fact]
+    public async Task A_server_whose_groups_stores_are_swapped_answers_from_neither()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var swapped = await ServerAsync(plant: _office, office: _plant);
+        await using var client = await swapped.ClientAsync(await FormsRig.TokenAsync("pat", ct), ct);
+
+        var result = await client.CallToolAsync("lookup", WhoMakesI100, cancellationToken: ct);
+
+        Assert.True(result.IsError);
+        var said = JsonSerializer.Serialize(result.Content);
+        Assert.Contains("g-plant", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("g-office", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("WO-1", said, StringComparison.Ordinal);
+    }
 
     /// <summary>The same question, two people of different groups: each is answered from their own group's partition only.</summary>
     [Fact]

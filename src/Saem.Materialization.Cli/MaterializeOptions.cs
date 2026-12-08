@@ -58,6 +58,9 @@ internal sealed record MaterializeOptions(
         — the rule and its score. An identity a person settles (decision "confirmed") files its pairs as grounds only:
         for a linkage rule, every pair scored one thing or undecided, each a candidate for that person.
 
+        The first pass marks an empty store as the group's. A store marked as another group's is refused, and so is one
+        that holds something and names no group (saem-materialize claim --help); nothing in it is changed.
+
         Every pass files, per relation whose type declares changedAt, the latest change it read from. A --changed pass
         reads on from there: each changed row corrects or retires its own edge, and the rest stand. It cannot see a
         row deleted, one the group can no longer read, or one a long transaction wrote with an earlier change time —
@@ -75,6 +78,7 @@ internal sealed record MaterializeOptions(
         To fit an identity's linkage rule to the group's records: saem-materialize fit --help.
         To keep the executor running for the admin API to ask: saem-materialize serve --help.
         To file a person's judgment of a pair an identity is about: saem-materialize judge --help.
+        To say whose a store is that names no group, or a renamed one: saem-materialize claim --help.
         """;
 
     /// <summary>The variable holding the secret of <paramref name="system"/>.</summary>
@@ -134,7 +138,7 @@ internal sealed record MaterializeOptions(
     }
 
     // A base address must end with a slash, or the last segment is replaced when a relative path is resolved against it.
-    private static Uri HttpAddress(string text, string name) =>
+    internal static Uri HttpAddress(string text, string name) =>
         Uri.TryCreate(text.EndsWith('/') ? text : text + "/", UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
             ? uri
             : throw new MaterializeUsageException($"{name} takes an http(s) address, not '{text}'.");

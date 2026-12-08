@@ -78,6 +78,34 @@ if (args is ["check", .. var checkArgs])
     }
 }
 
+if (args is ["claim", .. var claimArgs])
+{
+    if (claimArgs is [] or ["--help"] or ["-h"])
+    {
+        Console.WriteLine(ClaimRun.Usage);
+        return claimArgs is [] ? 2 : 0;
+    }
+
+    try
+    {
+        var claim = ClaimRun.Parse(claimArgs, Environment.GetEnvironmentVariable);
+        using var claimStore = GroupStore.Client(claim.Store, claim.StoreToken);
+        await ClaimRun.RunAsync(claim, claimStore, Console.Out, cancellation.Token);
+        return 0;
+    }
+    catch (MaterializeUsageException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        Console.Error.WriteLine("Run saem-materialize claim --help for the arguments.");
+        return 2;
+    }
+    catch (Exception e) when (e is GroupMarkException or HttpRequestException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
+}
+
 if (args is ["judge", .. var judgeArgs])
 {
     if (judgeArgs is [] or ["--help"] or ["-h"])

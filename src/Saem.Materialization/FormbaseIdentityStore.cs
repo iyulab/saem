@@ -28,6 +28,10 @@ namespace Saem.Materialization;
 /// people's judgments together. An identity whose pairs a person settles (<c>confirmed</c>) has the rule's pairs as
 /// candidates only — its grounds are filed, and a canonical id is issued once a person has said a pair is one.
 /// </para>
+/// <para>
+/// The store names the group it is, as the edges beside it do (<see cref="GroupMark"/>): one that names another is neither
+/// read nor written.
+/// </para>
 /// </summary>
 /// <param name="group">The group the store is, as people's tokens name it in their <c>groups</c> claim.</param>
 /// <param name="http">A client whose <see cref="HttpClient.BaseAddress"/> is the group's Formbase. The caller owns its lifetime.</param>
@@ -76,6 +80,8 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
 
     private readonly FormbaseForms _forms = new(http, formbaseNamespace, message => new IdentityStoreException(message));
 
+    private readonly GroupMark _mark = new(group, new FormbaseForms(http, formbaseNamespace, message => new IdentityStoreException(message)), message => new IdentityStoreException(message));
+
     /// <summary>
     /// Makes the store hold what <paramref name="clusters"/> say of the identities of <paramref name="ontology"/>,
     /// with the canonical ids carried on from what it held; an identity no longer declared leaves nothing behind.
@@ -86,6 +92,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         ArgumentNullException.ThrowIfNull(ontology);
         ArgumentNullException.ThrowIfNull(clusters);
 
+        await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(CanonicalFormType, "saem_identities", CanonicalFields, cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(MemberFormType, "saem_identity_members", MemberFields, cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(GroundFormType, "saem_identity_grounds", GroundFields, cancellationToken).ConfigureAwait(false);
@@ -191,6 +198,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         ArgumentNullException.ThrowIfNull(ontology);
         ArgumentNullException.ThrowIfNull(clusters);
 
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         var skipped = 0;
         var heldCanonical = await _forms.HeldAsync(CanonicalFormType, "", CanonicalFields, cancellationToken, readOn: n => skipped += n).ConfigureAwait(false);
         var heldMembers = await _forms.HeldAsync(MemberFormType, "", MemberFields, cancellationToken, readOn: n => skipped += n).ConfigureAwait(false);
@@ -259,6 +267,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         }
 
         var (first, second) = IdentityJudgments.Pair(judgment.First, judgment.Second);
+        await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(GroundFormType, "saem_identity_grounds", GroundFields, cancellationToken).ConfigureAwait(false);
         await _forms.FileAsync(
             GroundFormType,
@@ -278,6 +287,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     {
         ArgumentNullException.ThrowIfNull(ontology);
 
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(GroundFormType, "saem_identity_grounds", GroundFields, cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(GroundFormType, "", GroundFields, cancellationToken).ConfigureAwait(false);
         var judged = held.Values.Where(g => g[3] == PersonRule).Select(g => (g[0], IdentityJudgments.Pair(g[1], g[2]))).ToHashSet();
@@ -304,6 +314,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     /// <summary>The things each identity holds now, by canonical id, each with its members — every one of them, or a failure when a projection skipped documents.</summary>
     public async Task<IReadOnlyList<CanonicalIdentity>> ReadAsync(CancellationToken cancellationToken = default)
     {
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         var heldCanonical = await _forms.HeldAsync(CanonicalFormType, "", CanonicalFields, cancellationToken).ConfigureAwait(false);
         var heldMembers = await _forms.HeldAsync(MemberFormType, "", MemberFields, cancellationToken).ConfigureAwait(false);
         return [.. heldCanonical.Values.Select(c => c[0]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
@@ -321,6 +332,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     {
         ArgumentException.ThrowIfNullOrEmpty(identity);
         ArgumentException.ThrowIfNullOrEmpty(iri);
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         var skipped = 0;
         var of = Filter(identity, "entity_iri", iri);
         var own = await _forms.HeldAsync(MemberFormType, of, MemberFields, cancellationToken, readOn: count => skipped = count).ConfigureAwait(false);
@@ -361,6 +373,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
             throw new IdentityStoreException($"The fit of '{fit.Identity}' carries value frequencies, which name record values; a fit kept here holds rates only.");
         }
 
+        await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(FitFormType, "saem_identity_fits", FitFields, cancellationToken).ConfigureAwait(false);
         await _forms.FileAsync(
             FitFormType,
@@ -375,6 +388,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     /// <summary>The fits kept for the identities by a linkage rule, by identity; none when nothing was ever fitted.</summary>
     public async Task<IReadOnlyDictionary<string, LinkageFit>> FitsAsync(CancellationToken cancellationToken = default)
     {
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(FitFormType, "saem_identity_fits", FitFields, cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(FitFormType, "", FitFields, cancellationToken).ConfigureAwait(false);
         return held.Values.ToDictionary(

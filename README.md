@@ -473,7 +473,9 @@ the table of every type a relation leaves and gives an edge per row whose relati
 two entities' IRIs (`EntityIris`: the base, the type and the key, the same on every pass and with no group in
 it) and the record the edge was read from, never the record's fields. A row the group may not see leaves no
 edge. `FormbaseEdgeStore` keeps a group's edges in that group's own Formbase — one started over the group's
-MorphDB project with a secret confined to it, so no other group's store or account reaches them. The edges
+MorphDB project with a secret confined to it, so no other group's store or account reaches them. The store
+names its group (`group_store`, a form type of one record): a pass, a comparison or a lookup set up with
+another group's store is refused before it changes or answers from what is there. The edges
 are one form type whose declaration has the edge's six text fields and nothing else; a pass sends only the
 edges that changed, corrects an entity that now leads elsewhere, and retires the edges it no longer finds.
 The server reads a person's groups from their token's `groups` claim and each group's store from
@@ -484,6 +486,11 @@ sources file saying where each system is and which login the group's account use
 the base IRI. Each account's secret comes from the environment (`SAEM_SOURCE_SECRET_<SYSTEM>`), so a run
 holds one group's secrets only. A system the relations need but the sources file does not name is refused
 before the store is touched; the run reports how many edges it wrote, left unchanged and retired.
+The first pass marks an empty store as its group's. A store that holds something and names no group — one
+written by a version before stores were marked — is refused by a pass, since its edges could be another
+group's; say whose it is once with `saem-materialize claim --group <name> --store <url>`. Lookups read such a
+store as before. A group renamed at the issuer keeps its store, and the judgments in it, with `--from <the old
+name>`.
 Rows that share a key of the column their type declares as its key do not stop the pass: nothing says
 which row's edge is that entity's, so the pass keeps no edge for it (one the store held is retired),
 writes the rest, and reports it — the result line gains `; N contradictory, skipped`, and up to twenty of

@@ -35,8 +35,9 @@ namespace Saem.Materialization;
 /// such pass reads on from (<see cref="WatermarksAsync"/>).
 /// </para>
 /// <para>
-/// Which group the store is is the host's: the client reaches a Formbase started with that group's project
-/// and the secret confined to it, so a write meant for another group has no way there.
+/// The client reaches a Formbase started with the group's project and the secret confined to it, so no other group's
+/// secret leads there. That the client was given the right store is checked too: the store names its group
+/// (<see cref="GroupMark"/>), and one that names another is neither read nor written.
 /// </para>
 /// </summary>
 /// <param name="group">The group the store is, as people's tokens name it in their <c>groups</c> claim.</param>
@@ -93,6 +94,8 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
 
     private readonly FormbaseForms _forms = new(http, formbaseNamespace, message => new EdgeStoreException(message));
 
+    private readonly GroupMark _mark = new(group, new FormbaseForms(http, formbaseNamespace, message => new EdgeStoreException(message)), message => new EdgeStoreException(message));
+
     /// <summary>Makes the store hold exactly <paramref name="edges"/>, and projects them.</summary>
     public Task<EdgeWrite> ReplaceAsync(IAsyncEnumerable<MaterializedEdge> edges, CancellationToken cancellationToken = default)
     {
@@ -128,6 +131,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
         ArgumentNullException.ThrowIfNull(latestChanges);
         ArgumentNullException.ThrowIfNull(declarations);
 
+        await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(FormType, TableName, Fields, cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(FormType, "", Fields, cancellationToken).ConfigureAwait(false);
 
@@ -239,6 +243,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
     /// </summary>
     public async Task<IReadOnlyDictionary<string, string>> WatermarksAsync(CancellationToken cancellationToken = default)
     {
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(WatermarkFormType, "", WatermarkFields, cancellationToken).ConfigureAwait(false);
         return held.ToDictionary(m => m.Key, m => m.Value[1], StringComparer.Ordinal);
     }
@@ -249,6 +254,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
     /// </summary>
     public async Task<IReadOnlyDictionary<string, string>> DeclarationsAsync(CancellationToken cancellationToken = default)
     {
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(DeclarationFormType, "", DeclarationFields, cancellationToken).ConfigureAwait(false);
         return held.ToDictionary(m => m.Key, m => m.Value[1], StringComparer.Ordinal);
     }
@@ -274,6 +280,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
     {
         ArgumentNullException.ThrowIfNull(rows);
 
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         var skipped = 0;
         var held = await _forms.HeldAsync(FormType, "", Fields, cancellationToken, readOn: count => skipped = count).ConfigureAwait(false);
         var (read, contradictory, _) = await ReadAsync(rows, cancellationToken).ConfigureAwait(false);
@@ -350,6 +357,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
     /// </summary>
     public async Task<DateTimeOffset?> AsOfAsync(CancellationToken cancellationToken = default)
     {
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         // Read for a lookup, so a skipped pass record reads as no time rather than failing the lookup.
         var held = await _forms.HeldAsync(PassFormType, "", PassFields, cancellationToken, readOn: _ => { }).ConfigureAwait(false);
         if (!held.TryGetValue(LatestPass, out var fields))
@@ -365,6 +373,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
     /// <summary>The edges the store holds now, in key order — all of them, or a failure when the projection skipped documents.</summary>
     public async IAsyncEnumerable<MaterializedEdge> ReadAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         foreach (var edge in Edges(await _forms.HeldAsync(FormType, "", Fields, cancellationToken).ConfigureAwait(false)))
         {
             yield return edge;
@@ -388,6 +397,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
         ArgumentException.ThrowIfNullOrEmpty(relation);
         ArgumentException.ThrowIfNullOrEmpty(to);
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
         var skipped = 0;
         var held = await _forms.HeldAsync(
             FormType,

@@ -41,6 +41,52 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
     private static MaterializedEdge Edge(string workOrder, string item) =>
         new(Iris.For("WorkOrder", workOrder), "orders_item", Iris.For("Item", item), new SourceRecord("mes", "work_orders", workOrder));
 
+    /// <summary>The wrong pairing the secrets cannot catch: a pass given another group's store together with that store's own access.</summary>
+    [Fact]
+    public async Task A_pass_set_up_with_another_groups_store_is_refused_and_changes_nothing_there()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var plant = new FormbaseEdgeStore("g-plant", _plant.Formbase);
+        await plant.ReplaceAsync(Of(Edge(Canary, "I-100")), ct);
+        var asOf = await plant.AsOfAsync(ct);
+
+        await Assert.ThrowsAsync<EdgeStoreException>(() => new FormbaseEdgeStore("g-office", _plant.Formbase).ReplaceAsync(Of(Edge("WO-9", "I-900")), ct));
+
+        Assert.Equal([Edge(Canary, "I-100")], await plant.ReadAsync(ct).ToListAsync(ct));
+        Assert.Equal(asOf, await plant.AsOfAsync(ct));
+        Assert.Equal("g-plant", await new GroupMark("g-factory", _plant.Formbase).ClaimAsync("g-plant", ct));
+        Assert.Equal([Edge(Canary, "I-100")], await new FormbaseEdgeStore("g-factory", _plant.Formbase).ReadAsync(ct).ToListAsync(ct));
+    }
+
+    /// <summary>A store written before stores were marked, on the real stores: no pass takes it, its own group's included, until it is claimed.</summary>
+    [Fact]
+    public async Task A_filled_store_that_names_no_group_is_taken_by_no_pass_until_it_is_claimed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await new FormbaseEdgeStore("g-plant", _plant.Formbase).ReplaceAsync(Of(Edge(Canary, "I-100")), ct);
+        using (var retired = await _plant.Formbase.DeleteAsync(new Uri($"formtypes/{GroupMark.FormType}/records?recordKey=group", UriKind.Relative), ct))
+        {
+            retired.EnsureSuccessStatusCode();
+        }
+        using (var projected = await _plant.Formbase.PostAsync(new Uri($"formtypes/{GroupMark.FormType}/projection", UriKind.Relative), null, ct))
+        {
+            projected.EnsureSuccessStatusCode();
+        }
+
+        var asOf = await new FormbaseEdgeStore("g-plant", _plant.Formbase).AsOfAsync(ct);
+        foreach (var group in new[] { "g-office", "g-plant" })
+        {
+            var refused = await Assert.ThrowsAsync<EdgeStoreException>(() => new FormbaseEdgeStore(group, _plant.Formbase).ReplaceAsync(Of(Edge("WO-9", "I-900")), ct));
+            Assert.Contains("saem-materialize claim", refused.Message, StringComparison.Ordinal);
+        }
+
+        var plant = new FormbaseEdgeStore("g-plant", _plant.Formbase);
+        Assert.Equal([Edge(Canary, "I-100")], await plant.ReadAsync(ct).ToListAsync(ct));
+        Assert.Equal(asOf, await plant.AsOfAsync(ct));
+        Assert.Null(await new GroupMark("g-plant", _plant.Formbase).ClaimAsync(null, ct));
+        Assert.Equal(1, (await plant.ReplaceAsync(Of(Edge(Canary, "I-100")), ct)).Unchanged);
+    }
+
     [Fact]
     public async Task A_groups_edges_land_in_its_own_store_and_nowhere_else()
     {
