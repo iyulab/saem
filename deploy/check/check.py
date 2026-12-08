@@ -9,7 +9,7 @@ What it asks, as the people the sample names: the answer key as alice and the re
 pat, quinn, olive and a person in no group; the readings, which are values that are hard to carry (an exact number, an offset time,
 a value the source table could not hold, a key with spaces, a key that two rows share); that no CANARY mark reaches anyone who
 may not read its row; that every cited source is a filed document saying the value; that one group's confined secrets reach
-nothing of the other's; and, with --change, that a corrected row reaches the answers and a changed-rows pass agrees with a whole one.
+nothing of the other's; that a form table no row rule was written for shows no person a row; and, with --change, that a corrected row reaches the answers and a changed-rows pass agrees with a whole one.
 
 It needs the catalog in force to be the sample's (confirm the draft through the admin API first). Standard library only. Exits non-zero
 on any FAIL; prints counts, never a key a person may not read.
@@ -89,8 +89,8 @@ class Install:
     def field(self, type_: dict, column: str) -> str:
         return next(k for k, v in type_["fields"].items() if v == column)
 
-    def token(self, who: str) -> str:
-        body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": who, "client_secret": os.environ.get("SAEM_CHECK_CLIENT_SECRET", ""), "scope": "saem-rig", "audience": "saem"}).encode()
+    def token(self, who: str, audience: str = "saem") -> str:
+        body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": who, "client_secret": os.environ.get("SAEM_CHECK_CLIENT_SECRET", ""), "scope": "saem-rig", "audience": audience}).encode()
         with urllib.request.urlopen(urllib.request.Request(ISSUER + "/token", data=body)) as r:
             return json.load(r)["access_token"]
 
@@ -252,6 +252,7 @@ def main() -> None:
     row("groups pat reads the canary row", "CANARY-8c3d-wo-restricted" in claims_of(seen["Q1"]), "the same query as pat reaches the row quinn is not shown")
 
     hard_values(inst, received, passes)
+    unruled_table(inst)
 
     # -- The canaries, the citations, the confinement ----------------------------------------------------------------------
     a, raw = inst.reverse("bob", "I-300")
@@ -358,6 +359,23 @@ def hard_values(inst: Install, received: dict[str, list[str]], passes: dict[str,
     plant, office = passes["g-plant"], passes["g-office"]
     row("pass names the contradictory row", plant.get("exitCode") == 3 and "contradictory" in (plant.get("output") or "") and office.get("exitCode") == 0,
         f"g-plant exit {plant.get('exitCode')} ({next(iter(re.findall(r'[0-9]+ contradictory, skipped', plant.get('output') or '')), 'says nothing of it')}) · g-office exit {office.get('exitCode')} (a pass that skips a row ends 3 and still succeeds)")
+
+
+def unruled_table(inst: Install) -> None:
+    """The notes: a form type was declared, filed and projected, and no one wrote a row rule for its table. Asked of the source itself,
+    with a token each person could present there: none of them is shown a row, pat who filed it included. The master secret reads the
+    row, so «no row» is the source closing the table and not an empty one; pat's work orders, read the same way, show the token is good."""
+    project = os.environ["SAEM_SOURCE_PROJECT_ID"]
+
+    def rows(table: str, bearer: str) -> int | str:
+        status, text = http("GET", f"{FORMS}/api/data/{table}", {"Authorization": "Bearer " + bearer, "X-Project-Id": project})
+        return len(json.loads(text)["data"]) if status == 200 else f"HTTP {status}"
+
+    held = rows("notes", os.environ["SAEM_FORMS_MASTER_SECRET"])
+    ruled = rows("work_orders", inst.token("pat", "morphdb"))
+    shown = {who: rows("notes", inst.token(who, "morphdb")) for who in ("nobody", "bob", "quinn", "olive", "pat")}
+    row("unruled table shows no person a row", held == 1 and isinstance(ruled, int) and ruled > 0 and all(n == 0 for n in shown.values()),
+        f"rows of notes: {held} held; shown to " + " · ".join(f"{who} {n}" for who, n in shown.items()) + f" (expected 0 each); pat's token reads {ruled} work orders")
 
 
 def change(inst: Install) -> None:

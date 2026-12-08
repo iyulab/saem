@@ -42,11 +42,12 @@ lists what the API does.
 
 ## Try the sample
 
-The install files twenty-two documents into the forms source (items, work orders and readings, filed by `alice`, `bob`, `olive`,
+The install files twenty-three documents into the forms source (items, work orders, readings and a note, filed by `alice`, `bob`, `olive`,
 `pat` and `nobody`) and leaves a sample catalog waiting as a draft. Some rows carry a `CANARY` value: a mark that must reach no one
 who may not read its row. The readings are `pat`'s and hard to carry: an exact whole number past 2^53, an offset time, a decimal and a
 date the table cannot hold (an answer lists them as unread, never as empty), a key with spaces, and a key that two rows share (the
-copy keeps no edge for it, and a pass that skips it ends with exit code 3 and still succeeds).
+copy keeps no edge for it, and a pass that skips it ends with exit code 3 and still succeeds). The note is in a table no row rule was
+written for: the forms source shows it to no person, whoever filed it, until someone writes the rule.
 
 1. Put the sample catalog in force: `ask-admin confirm` (above) reads the draft against the catalog in force — `GET /api/catalog/draft`
    — and confirms exactly that draft — `POST /api/catalog/confirm` with the two versions it read.
