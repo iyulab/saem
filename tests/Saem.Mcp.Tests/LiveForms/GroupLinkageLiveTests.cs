@@ -111,7 +111,7 @@ public sealed class GroupLinkageLiveTests : IAsyncLifetime
             ["erp"] = new MySqlSource(Required("SAEM_RIG_ERP")).As("alice_pw", _ => ValueTask.FromResult("rig-alice-local-only")),
         });
         var linker = new IdentityLinker(ontology, Iris);
-        var store = new FormbaseIdentityStore(_store.Formbase);
+        var store = new FormbaseIdentityStore("g-plant", _store.Formbase);
 
         var fit = await linker.FitAsync(sessions, "same_supplier", DateTimeOffset.UtcNow, ct);
         Assert.Equal(24, fit.Records);

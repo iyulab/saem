@@ -85,7 +85,7 @@ internal sealed class ConfiguredGroupStores : IGroupStores
                 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", store.AccessKey);
             }
 
-            _stores.Add(group, new GroupStore(group, new FormbaseEdgeStore(http, store.Namespace), new FormbaseIdentityStore(http, store.Namespace)));
+            _stores.Add(group, new GroupStore(group, new FormbaseEdgeStore(group, http, store.Namespace), new FormbaseIdentityStore(group, http, store.Namespace)));
         }
     }
 

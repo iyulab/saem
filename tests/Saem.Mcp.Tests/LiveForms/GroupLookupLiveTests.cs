@@ -69,11 +69,11 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
         File.Delete(file);
         var materializer = new EdgeMaterializer(ontology, new EntityIris(new Uri(BaseIri)));
         var mes = new PostgresSource(Mes);
-        await new FormbaseEdgeStore(_plant.Formbase).ReplaceAsync(materializer.MaterializeAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
-        await new FormbaseEdgeStore(_office.Formbase).ReplaceAsync(materializer.MaterializeAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
+        await new FormbaseEdgeStore("g-plant", _plant.Formbase).ReplaceAsync(materializer.MaterializeAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
+        await new FormbaseEdgeStore("g-office", _office.Formbase).ReplaceAsync(materializer.MaterializeAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
         var matcher = new IdentityMatcher(ontology, new EntityIris(new Uri(BaseIri)));
-        await new FormbaseIdentityStore(_plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
-        await new FormbaseIdentityStore(_office.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
+        await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
+        await new FormbaseIdentityStore("g-office", _office.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
 
         var issuer = Environment.GetEnvironmentVariable("SAEM_RIG_ISSUER")!;
         _server = await TestServer.StartAsync(OntologyJson, new Dictionary<string, string?>

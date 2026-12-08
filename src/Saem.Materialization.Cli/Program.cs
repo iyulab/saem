@@ -92,7 +92,7 @@ if (args is ["judge", .. var judgeArgs])
         var declared = await new FileOntologyCatalog(judge.CatalogPath).GetAsync(cancellation.Token);
         using var judgeStore = GroupStore.Client(judge.Store, judge.StoreToken);
 
-        await JudgeRun.RunAsync(declared, judge, new FormbaseIdentityStore(judgeStore, judge.StoreNamespace), DateTimeOffset.UtcNow, Console.Out, cancellation.Token);
+        await JudgeRun.RunAsync(declared, judge, new FormbaseIdentityStore(judge.Group, judgeStore, judge.StoreNamespace), DateTimeOffset.UtcNow, Console.Out, cancellation.Token);
         return 0;
     }
     catch (MaterializeUsageException e)
@@ -125,7 +125,7 @@ if (args is ["fit", .. var fitArgs])
 
         return await FitRun.RunAsync(
             declared, identity, fitSources.Openers, fitOptions.Group, new EntityIris(fitOptions.BaseIri),
-            new FormbaseIdentityStore(fitStore, fitOptions.StoreNamespace), DateTimeOffset.UtcNow, Console.Out, cancellation.Token) ? 0 : 1;
+            new FormbaseIdentityStore(fitOptions.Group, fitStore, fitOptions.StoreNamespace), DateTimeOffset.UtcNow, Console.Out, cancellation.Token) ? 0 : 1;
     }
     catch (MaterializeUsageException e)
     {
@@ -160,8 +160,8 @@ try
     using var sources = GroupSources.Load(await File.ReadAllTextAsync(options.SourcesPath, cancellation.Token), Environment.GetEnvironmentVariable);
     using var store = GroupStore.Client(options.Store, options.StoreToken);
 
-    var edgeStore = new FormbaseEdgeStore(store, options.StoreNamespace);
-    var identityStore = new FormbaseIdentityStore(store, options.StoreNamespace);
+    var edgeStore = new FormbaseEdgeStore(options.Group, store, options.StoreNamespace);
+    var identityStore = new FormbaseIdentityStore(options.Group, store, options.StoreNamespace);
     if (verify)
     {
         var verified = await MaterializeRun.VerifyAsync(ontology, sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token);

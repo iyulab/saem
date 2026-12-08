@@ -10,10 +10,11 @@ internal static class JudgeRun
         saem-materialize judge — file a person's judgment of a pair in a group's store.
 
         Usage:
-          saem-materialize judge --catalog <file> --store <url> --base-iri <iri> --identity <name> --first <iri> --second <iri>
-                                 (--same | --different) --by <id> [--store-namespace <name>]
+          saem-materialize judge --catalog <file> --group <name> --store <url> --base-iri <iri> --identity <name>
+                                 --first <iri> --second <iri> (--same | --different) --by <id> [--store-namespace <name>]
 
           --catalog <file>               The ontology declarations in force.
+          --group <name>                 The group whose store it is — the one its passes name.
           --store <url>                  The group's Formbase.
           --base-iri <iri>               The absolute IRI entities are named under — the one the group's passes use.
           --identity <name>              The declared identity the pair is about.
@@ -53,7 +54,7 @@ internal static class JudgeRun
                 continue;
             }
 
-            if (arg is not ("--catalog" or "--store" or "--store-namespace" or "--base-iri" or "--identity" or "--first" or "--second" or "--by"))
+            if (arg is not ("--catalog" or "--group" or "--store" or "--store-namespace" or "--base-iri" or "--identity" or "--first" or "--second" or "--by"))
             {
                 throw new MaterializeUsageException($"Unknown argument '{arg}'.");
             }
@@ -73,6 +74,7 @@ internal static class JudgeRun
         var baseIri = Required("--base-iri");
         return new JudgeOptions(
             Required("--catalog"),
+            Required("--group"),
             Uri.TryCreate(baseIri, UriKind.Absolute, out var iri) ? iri : throw new MaterializeUsageException($"--base-iri takes an absolute IRI, not '{baseIri}'."),
             Uri.TryCreate(store.EndsWith('/') ? store : store + "/", UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
                 ? uri
@@ -103,4 +105,4 @@ internal static class JudgeRun
 
 /// <summary>What one <c>saem-materialize judge</c> is told.</summary>
 internal sealed record JudgeOptions(
-    string CatalogPath, Uri BaseIri, Uri Store, string? StoreNamespace, string? StoreToken, string Identity, string First, string Second, bool Same, string By);
+    string CatalogPath, string Group, Uri BaseIri, Uri Store, string? StoreNamespace, string? StoreToken, string Identity, string First, string Second, bool Same, string By);

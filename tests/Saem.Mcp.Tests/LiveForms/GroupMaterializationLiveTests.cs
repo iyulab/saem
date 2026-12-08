@@ -45,7 +45,7 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
     public async Task A_groups_edges_land_in_its_own_store_and_nowhere_else()
     {
         var ct = TestContext.Current.CancellationToken;
-        var plant = new FormbaseEdgeStore(_plant.Formbase);
+        var plant = new FormbaseEdgeStore("g-plant", _plant.Formbase);
 
         var first = await plant.ReplaceAsync(Of(Edge(Canary, "I-100"), Edge("WO-2", "I-200")), ct);
         var again = await plant.ReplaceAsync(Of(Edge(Canary, "I-100"), Edge("WO-2", "I-200")), ct);
@@ -53,9 +53,9 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
         Assert.Equal(new EdgeWrite(Written: 2, Unchanged: 0, Retired: 0), first with { ReadFrom = null, RowsRead = 0 });
         Assert.Equal(new EdgeWrite(Written: 0, Unchanged: 2, Retired: 0), again with { ReadFrom = null, RowsRead = 0 });
         Assert.Equal(again.ReadFrom, await plant.AsOfAsync(ct));
-        Assert.Null(await new FormbaseEdgeStore(_office.Formbase).AsOfAsync(ct));
+        Assert.Null(await new FormbaseEdgeStore("g-office", _office.Formbase).AsOfAsync(ct));
         Assert.Equal([Edge("WO-2", "I-200"), Edge(Canary, "I-100")], await plant.ReadAsync(ct).ToListAsync(ct));
-        Assert.Empty(await new FormbaseEdgeStore(_office.Formbase).ReadAsync(ct).ToListAsync(ct));
+        Assert.Empty(await new FormbaseEdgeStore("g-office", _office.Formbase).ReadAsync(ct).ToListAsync(ct));
         // Compared with what a pass would give now, the store agrees; with a source that moved on, it does not.
         Assert.True((await plant.CompareAsync(Of(Edge(Canary, "I-100"), Edge("WO-2", "I-200")), ct)).Agrees);
         Assert.Equal(new EdgeComparison(Matching: 1, Missing: 0, Differing: 1, Extra: 0, SkippedDocuments: 0), await plant.CompareAsync(Of(Edge(Canary, "I-100"), Edge("WO-2", "I-300")), ct));
@@ -71,7 +71,7 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
     public async Task A_groups_secret_does_not_reach_the_other_groups_project()
     {
         var ct = TestContext.Current.CancellationToken;
-        await new FormbaseEdgeStore(_office.Formbase).ReplaceAsync(Of(Edge("WO-9", "I-900")), ct);
+        await new FormbaseEdgeStore("g-office", _office.Formbase).ReplaceAsync(Of(Edge("WO-9", "I-900")), ct);
 
         using var plantAtOffice = _plant.MorphDbAs(_office.Project);
         using var read = await plantAtOffice.GetAsync($"api/schema/tables/{FormbaseEdgeStore.TableName}", ct);
@@ -103,15 +103,15 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
         ]);
         var materializer = new EdgeMaterializer(ontology, Iris);
 
-        var plant = await new FormbaseEdgeStore(_plant.Formbase).ReplaceAsync(
+        var plant = await new FormbaseEdgeStore("g-plant", _plant.Formbase).ReplaceAsync(
             materializer.MaterializeAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
-        var office = await new FormbaseEdgeStore(_office.Formbase).ReplaceAsync(
+        var office = await new FormbaseEdgeStore("g-office", _office.Formbase).ReplaceAsync(
             materializer.MaterializeAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
 
         Assert.Equal(new EdgeWrite(Written: 3, Unchanged: 0, Retired: 0), plant with { ReadFrom = null, RowsRead = 0 });
         Assert.Equal(new EdgeWrite(Written: 2, Unchanged: 0, Retired: 0), office with { ReadFrom = null, RowsRead = 0 });
-        var plantEdges = await new FormbaseEdgeStore(_plant.Formbase).ReadAsync(ct).ToListAsync(ct);
-        var officeEdges = await new FormbaseEdgeStore(_office.Formbase).ReadAsync(ct).ToListAsync(ct);
+        var plantEdges = await new FormbaseEdgeStore("g-plant", _plant.Formbase).ReadAsync(ct).ToListAsync(ct);
+        var officeEdges = await new FormbaseEdgeStore("g-office", _office.Formbase).ReadAsync(ct).ToListAsync(ct);
         Assert.Contains(Edge("WO-3", "I-100"), plantEdges);
         Assert.Equal([Edge("WO-1", "I-100"), Edge("WO-2", "I-200")], officeEdges);
         foreach (var store in new[] { _plant, _office })
@@ -139,26 +139,26 @@ public sealed class GroupMaterializationLiveTests : IAsyncLifetime
         ]);
         var matcher = new IdentityMatcher(ontology, Iris);
 
-        var plant = await new FormbaseIdentityStore(_plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
-        var office = await new FormbaseIdentityStore(_office.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
+        var plant = await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
+        var office = await new FormbaseIdentityStore("g-office", _office.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_office_pw", "rig-office-local-only"), ct), ct);
 
         Assert.Equal(1, plant.Issued);
         Assert.Equal(0, office.Issued);
-        var thing = Assert.Single(await new FormbaseIdentityStore(_plant.Formbase).ReadAsync(ct));
+        var thing = Assert.Single(await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReadAsync(ct));
         Assert.Equal([Iris.For("WorkOrder", "WO-1"), Iris.For("WorkOrder", "WO-3")], thing.Members);
-        Assert.Empty(await new FormbaseIdentityStore(_office.Formbase).ReadAsync(ct));
+        Assert.Empty(await new FormbaseIdentityStore("g-office", _office.Formbase).ReadAsync(ct));
 
-        var again = await new FormbaseIdentityStore(_plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
+        var again = await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
         Assert.Equal(new RecordWrite(0, 1, 0), again.Canonical);
-        Assert.Equal(thing.Id, Assert.Single(await new FormbaseIdentityStore(_plant.Formbase).ReadAsync(ct)).Id);
-        Assert.True((await new FormbaseIdentityStore(_plant.Formbase).CompareAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct)).Agrees);
+        Assert.Equal(thing.Id, Assert.Single(await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReadAsync(ct)).Id);
+        Assert.True((await new FormbaseIdentityStore("g-plant", _plant.Formbase).CompareAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct)).Agrees);
 
         // A person parts the pair: the next pass, the rule unchanged, takes the thing apart and retires its id.
-        await new FormbaseIdentityStore(_plant.Formbase).JudgeAsync(
+        await new FormbaseIdentityStore("g-plant", _plant.Formbase).JudgeAsync(
             ontology, new PersonJudgment("same_item_order", Iris.For("WorkOrder", "WO-3"), Iris.For("WorkOrder", "WO-1"), Same: false, "rig-reviewer", DateTimeOffset.UtcNow), ct);
-        var parted = await new FormbaseIdentityStore(_plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
+        var parted = await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReplaceAsync(ontology, matcher.MatchAsync(As(mes, "g_plant_pw", "rig-plant-local-only"), ct), ct);
         Assert.Equal(new RecordWrite(0, 0, 1), parted.Canonical);
-        Assert.Empty(await new FormbaseIdentityStore(_plant.Formbase).ReadAsync(ct));
+        Assert.Empty(await new FormbaseIdentityStore("g-plant", _plant.Formbase).ReadAsync(ct));
     }
 
     private static PersonSessions As(PostgresSource mes, string account, string password) =>

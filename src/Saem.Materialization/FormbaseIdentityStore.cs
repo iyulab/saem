@@ -29,12 +29,16 @@ namespace Saem.Materialization;
 /// candidates only — its grounds are filed, and a canonical id is issued once a person has said a pair is one.
 /// </para>
 /// </summary>
+/// <param name="group">The group the store is, as people's tokens name it in their <c>groups</c> claim.</param>
 /// <param name="http">A client whose <see cref="HttpClient.BaseAddress"/> is the group's Formbase. The caller owns its lifetime.</param>
 /// <param name="formbaseNamespace">The Formbase namespace to address, sent as <c>Formbase-Namespace</c>; omitted, the instance's own.</param>
 /// <param name="time">The clock a pass's ids are issued and its grounds judged by; omitted, the system's.</param>
 /// <param name="issue">Issues a new canonical id; omitted, a random one.</param>
-public sealed class FormbaseIdentityStore(HttpClient http, string? formbaseNamespace = null, TimeProvider? time = null, Func<string>? issue = null)
+public sealed class FormbaseIdentityStore(string group, HttpClient http, string? formbaseNamespace = null, TimeProvider? time = null, Func<string>? issue = null)
 {
+    /// <summary>The group the store is.</summary>
+    public string Group { get; } = !string.IsNullOrWhiteSpace(group) ? group : throw new ArgumentException("A group store is some group's: name it.", nameof(group));
+
     /// <summary>The form type the canonical ids are filed under.</summary>
     public const string CanonicalFormType = "identities";
 

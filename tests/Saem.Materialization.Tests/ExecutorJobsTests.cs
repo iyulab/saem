@@ -206,7 +206,7 @@ public sealed class ExecutorJobsTests : IDisposable
         ]);
         var kinds = ExecutorJobs.For(Run, _ => Task.FromResult(new GroupContext(
             people, new Dictionary<string, SourceOpener>(), new HttpClient(_formbase, disposeHandler: false) { BaseAddress = _formbase.Client.BaseAddress })));
-        var store = new FormbaseIdentityStore(new HttpClient(_formbase, disposeHandler: false) { BaseAddress = _formbase.Client.BaseAddress });
+        var store = new FormbaseIdentityStore("g-plant", new HttpClient(_formbase, disposeHandler: false) { BaseAddress = _formbase.Client.BaseAddress });
         async IAsyncEnumerable<IdentityCluster> Found()
         {
             yield return new IdentityCluster("same_order", [Iris.For("WorkOrder", "WO 1"), Iris.For("WorkOrder", "WO/2")])

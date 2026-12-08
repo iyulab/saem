@@ -37,7 +37,7 @@ public sealed class ChangedRowsPassTests
             Order("WO-1", "I-1", "t1"), Order("WO-2", "I-2", "t2"), Order("WO-3", null, "t3"), Order("WO-4", "I-4", "t4"), Order("WO-5", "I-5", "t5"),
         ]);
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await PassAsync(Plant, table, store, changedOnly: false);
         Assert.Equal(new Dictionary<string, string> { ["orders_item"] = "t5" }, await store.WatermarksAsync(TestContext.Current.CancellationToken));
 
@@ -51,7 +51,7 @@ public sealed class ChangedRowsPassTests
         // At or after t5: WO-5 again (the boundary), and the three changed.
         Assert.Equal(["mes work_orders updated_at>=t5"], table.Scans);
         Assert.Equal((4, 1, 2, 1, 1), (write.RowsRead, write.Unchanged, write.Written, write.Retired, write.ReadInPart));
-        var whole = new FormbaseEdgeStore(new FakeFormbase().Client);
+        var whole = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
         await PassAsync(Plant, table, whole, changedOnly: false);
         Assert.Equal(
             await whole.ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken),
@@ -64,7 +64,7 @@ public sealed class ChangedRowsPassTests
     public async Task A_row_deleted_is_seen_only_by_a_whole_pass()
     {
         var table = new ChangingTable([Order("WO-1", "I-1", "t1"), Order("WO-2", "I-2", "t2")]);
-        var store = new FormbaseEdgeStore(new FakeFormbase().Client);
+        var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
         await PassAsync(Plant, table, store, changedOnly: false);
         table.Rows.RemoveAt(0);
 
@@ -92,7 +92,7 @@ public sealed class ChangedRowsPassTests
             new RelationDeclaration("orders_item", "WorkOrder", via, "Item"),
         ]);
         var table = new ChangingTable([Both("WO-1", "I-1", "A-1", "t1"), Both("WO-2", "I-2", "A-2", "t2"), Both("WO-3", "I-3", "A-3", "t3")]);
-        var store = new FormbaseEdgeStore(new FakeFormbase().Client);
+        var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
         await PassAsync(Declared("item"), table, store, changedOnly: false);
 
         // The relation now leads through the other field. No row changed.
@@ -119,7 +119,7 @@ public sealed class ChangedRowsPassTests
     {
         var unhinted = Ontology.Ontology.Create([.. Plant.EntityTypes.Values.Select(t => t with { ChangedAt = null }), .. Plant.Relations.Values]);
         var table = new ChangingTable([Order("WO-1", "I-1", "t1")]);
-        var store = new FormbaseEdgeStore(new FakeFormbase().Client);
+        var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
 
         var first = await PassAsync(Plant, table, store, changedOnly: true);
         var plain = await PassAsync(unhinted, table, store, changedOnly: true);

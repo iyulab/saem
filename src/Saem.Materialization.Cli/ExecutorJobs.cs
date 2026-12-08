@@ -59,7 +59,7 @@ internal static class ExecutorJobs
             using var group = await open(cancellationToken).ConfigureAwait(false);
             var write = await MaterializeRun.RunAsync(
                 group.Ontology, group.Openers, run.Group, iris,
-                new FormbaseEdgeStore(group.Store, run.StoreNamespace), new FormbaseIdentityStore(group.Store, run.StoreNamespace), output, cancellationToken, changedOnly).ConfigureAwait(false);
+                new FormbaseEdgeStore(run.Group, group.Store, run.StoreNamespace), new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), output, cancellationToken, changedOnly).ConfigureAwait(false);
             return new JobOutcome(true, ExitCode: JobOutcome.ExitCodeOf(write.Contradictory));
         }
 
@@ -71,7 +71,7 @@ internal static class ExecutorJobs
                 using var group = await open(cancellationToken).ConfigureAwait(false);
                 var verified = await MaterializeRun.VerifyAsync(
                     group.Ontology, group.Openers, run.Group, iris,
-                    new FormbaseEdgeStore(group.Store, run.StoreNamespace), new FormbaseIdentityStore(group.Store, run.StoreNamespace), output, cancellationToken).ConfigureAwait(false);
+                    new FormbaseEdgeStore(run.Group, group.Store, run.StoreNamespace), new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), output, cancellationToken).ConfigureAwait(false);
                 return new JobOutcome(verified.Agrees, ExitCode: JobOutcome.ExitCodeOf(verified.Contradictory));
             },
 
@@ -88,7 +88,7 @@ internal static class ExecutorJobs
                 using var group = await open(cancellationToken).ConfigureAwait(false);
                 var kept = await FitRun.RunAsync(
                     group.Ontology, identity, group.Openers, run.Group, iris,
-                    new FormbaseIdentityStore(group.Store, run.StoreNamespace), DateTimeOffset.UtcNow, output, cancellationToken).ConfigureAwait(false);
+                    new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), DateTimeOffset.UtcNow, output, cancellationToken).ConfigureAwait(false);
                 return new JobOutcome(kept);
             },
 
@@ -97,12 +97,12 @@ internal static class ExecutorJobs
             {
                 var arguments = call.Arguments;
                 var judgment = new JudgeOptions(
-                    run.CatalogPath, run.BaseIri, run.Store, run.StoreNamespace, run.StoreToken,
+                    run.CatalogPath, run.Group, run.BaseIri, run.Store, run.StoreNamespace, run.StoreToken,
                     Required(arguments.Identity, "identity"), Required(arguments.First, "first"), Required(arguments.Second, "second"),
                     arguments.Same ?? throw new MaterializeUsageException("same is required for a judgment: true when the pair is one thing, false when it is two."),
                     call.RequestedBy);
                 using var group = await open(cancellationToken).ConfigureAwait(false);
-                await JudgeRun.RunAsync(group.Ontology, judgment, new FormbaseIdentityStore(group.Store, run.StoreNamespace), DateTimeOffset.UtcNow, output, cancellationToken).ConfigureAwait(false);
+                await JudgeRun.RunAsync(group.Ontology, judgment, new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), DateTimeOffset.UtcNow, output, cancellationToken).ConfigureAwait(false);
                 return new JobOutcome(true);
             },
 
@@ -110,7 +110,7 @@ internal static class ExecutorJobs
             ["candidates"] = async (_, output, cancellationToken) =>
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
-                var pairs = await new FormbaseIdentityStore(group.Store, run.StoreNamespace).CandidatesAsync(group.Ontology, cancellationToken).ConfigureAwait(false);
+                var pairs = await new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace).CandidatesAsync(group.Ontology, cancellationToken).ConfigureAwait(false);
                 await output.WriteLineAsync($"group {run.Group}: {pairs.Count} pair(s) await a person's judgment.").ConfigureAwait(false);
                 return new JobOutcome(true, JsonSerializer.Serialize(new { candidates = pairs.Select(pair => Candidate(group.Ontology, iris, pair)) }, CandidateJson));
             },
@@ -119,7 +119,7 @@ internal static class ExecutorJobs
             ["status"] = async (_, output, cancellationToken) =>
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
-                var status = await GroupStatus.ReadAsync(group.Ontology, new FormbaseEdgeStore(group.Store, run.StoreNamespace), new FormbaseIdentityStore(group.Store, run.StoreNamespace), cancellationToken).ConfigureAwait(false);
+                var status = await GroupStatus.ReadAsync(group.Ontology, new FormbaseEdgeStore(run.Group, group.Store, run.StoreNamespace), new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), cancellationToken).ConfigureAwait(false);
                 await output.WriteLineAsync($"group {run.Group}: {status.Relations.Sum(r => r.Edges)} edge(s) over {status.Relations.Count} relation(s), {status.Identities.Sum(i => i.Things)} thing(s) over {status.Identities.Count} identity(ies).").ConfigureAwait(false);
                 return new JobOutcome(true, JsonSerializer.Serialize(new { status }, CandidateJson));
             },

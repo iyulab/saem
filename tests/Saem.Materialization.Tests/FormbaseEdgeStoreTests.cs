@@ -24,7 +24,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var formbase = new FakeFormbase();
 
-        var write = await new FormbaseEdgeStore(formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2")), TestContext.Current.CancellationToken);
+        var write = await new FormbaseEdgeStore("g-plant", formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2")), TestContext.Current.CancellationToken);
 
         Assert.Equal(new EdgeWrite(Written: 2, Unchanged: 0, Retired: 0), write with { ReadFrom = null, RowsRead = 0 });
         var declaration = Assert.IsType<JsonObject>(formbase.Declaration);
@@ -33,7 +33,7 @@ public sealed class FormbaseEdgeStoreTests
             ["from_iri", "relation", "to_iri", "source_system", "source_table", "source_record"],
             declaration["fields"]!.AsArray().Select(f => (string?)f!["name"]));
         Assert.All(declaration["fields"]!.AsArray(), f => Assert.Equal(("text", false), ((string?)f!["type"], (bool)f["nullable"]!)));
-        Assert.Equal([Edge("WO-1", "I-1"), Edge("WO-2", "I-2")], await new FormbaseEdgeStore(formbase.Client).ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Equal([Edge("WO-1", "I-1"), Edge("WO-2", "I-2")], await new FormbaseEdgeStore("g-plant", formbase.Client).ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken));
     }
 
     /// <summary>A document carries the edge's six fields and nothing else — there is nowhere a record's body could go.</summary>
@@ -42,7 +42,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var formbase = new FakeFormbase();
 
-        await new FormbaseEdgeStore(formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
+        await new FormbaseEdgeStore("g-plant", formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
 
         var document = Assert.Single(formbase.Stream).Body!;
         Assert.Equal(["from_iri", "relation", "to_iri", "source_system", "source_table", "source_record"], document.Select(p => p.Key));
@@ -53,7 +53,7 @@ public sealed class FormbaseEdgeStoreTests
     public async Task A_pass_made_again_over_the_same_edges_sends_nothing()
     {
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2")), TestContext.Current.CancellationToken);
 
         var again = await store.ReplaceAsync(Of(Edge("WO-2", "I-2"), Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
@@ -66,7 +66,7 @@ public sealed class FormbaseEdgeStoreTests
     public async Task An_entity_that_now_leads_elsewhere_is_corrected_and_one_no_longer_given_is_retired()
     {
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2")), TestContext.Current.CancellationToken);
 
         var next = await store.ReplaceAsync(Of(Edge("WO-1", "I-9")), TestContext.Current.CancellationToken);
@@ -80,14 +80,14 @@ public sealed class FormbaseEdgeStoreTests
     public async Task The_edges_leading_to_an_entity_are_those_of_the_relation_whose_target_it_is()
     {
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2"), Edge("WO-3", "I-1"), Edge("WO-4", "I-1", relation: "replaces")), TestContext.Current.CancellationToken);
 
         var leading = await store.LeadingToAsync("orders_item", "https://example.org/Item/I-1", 50, TestContext.Current.CancellationToken);
 
         Assert.Equal([Edge("WO-1", "I-1"), Edge("WO-3", "I-1")], leading.Edges);
         Assert.False(leading.Incomplete);
-        Assert.Empty((await new FormbaseEdgeStore(new FakeFormbase().Client).LeadingToAsync("orders_item", "https://example.org/Item/I-1", 50, TestContext.Current.CancellationToken)).Edges);
+        Assert.Empty((await new FormbaseEdgeStore("g-plant", new FakeFormbase().Client).LeadingToAsync("orders_item", "https://example.org/Item/I-1", 50, TestContext.Current.CancellationToken)).Edges);
     }
 
     /// <summary>A limit stops the read at one past it: enough to know there are more, without reading them all.</summary>
@@ -95,7 +95,7 @@ public sealed class FormbaseEdgeStoreTests
     public async Task The_edges_leading_to_an_entity_are_read_to_one_past_the_limit()
     {
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-1"), Edge("WO-3", "I-1"), Edge("WO-4", "I-1")), TestContext.Current.CancellationToken);
 
         var leading = await store.LeadingToAsync("orders_item", "https://example.org/Item/I-1", 1, TestContext.Current.CancellationToken);
@@ -113,9 +113,9 @@ public sealed class FormbaseEdgeStoreTests
     {
         var ct = TestContext.Current.CancellationToken;
         var formbase = new FakeFormbase();
-        await new FormbaseEdgeStore(formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), ct);
+        await new FormbaseEdgeStore("g-plant", formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), ct);
         formbase.Edges.Skipped = 1;
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
 
         var leading = await store.LeadingToAsync("orders_item", "https://example.org/Item/I-1", 50, ct);
 
@@ -132,7 +132,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var ct = TestContext.Current.CancellationToken;
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2"), Edge("WO-3", "I-3")), ct);
         var appended = formbase.Stream.Count;
 
@@ -143,7 +143,7 @@ public sealed class FormbaseEdgeStoreTests
         Assert.Equal(new EdgeComparison(Matching: 1, Missing: 1, Differing: 1, Extra: 1, SkippedDocuments: 0), drifted);
         Assert.False(drifted.Agrees);
         Assert.Equal(appended, formbase.Stream.Count);
-        Assert.Equal(new EdgeComparison(0, 2, 0, 0, 0), await new FormbaseEdgeStore(new FakeFormbase().Client).CompareAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2")), ct));
+        Assert.Equal(new EdgeComparison(0, 2, 0, 0, 0), await new FormbaseEdgeStore("g-plant", new FakeFormbase().Client).CompareAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-2")), ct));
     }
 
     /// <summary>A projection that skipped documents does not agree, whatever else matches: it holds edges it cannot show.</summary>
@@ -152,10 +152,10 @@ public sealed class FormbaseEdgeStoreTests
     {
         var ct = TestContext.Current.CancellationToken;
         var formbase = new FakeFormbase();
-        await new FormbaseEdgeStore(formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), ct);
+        await new FormbaseEdgeStore("g-plant", formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), ct);
         formbase.Edges.Skipped = 2;
 
-        var comparison = await new FormbaseEdgeStore(formbase.Client).CompareAsync(Of(Edge("WO-1", "I-1")), ct);
+        var comparison = await new FormbaseEdgeStore("g-plant", formbase.Client).CompareAsync(Of(Edge("WO-1", "I-1")), ct);
 
         Assert.Equal(new EdgeComparison(1, 0, 0, 0, 2), comparison);
         Assert.False(comparison.Agrees);
@@ -174,7 +174,7 @@ public sealed class FormbaseEdgeStoreTests
             },
         };
 
-        await Assert.ThrowsAsync<EdgeStoreException>(() => new FormbaseEdgeStore(formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<EdgeStoreException>(() => new FormbaseEdgeStore("g-plant", formbase.Client).ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken));
         Assert.Empty(formbase.Stream);
     }
 
@@ -206,7 +206,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var ct = TestContext.Current.CancellationToken;
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
 
         var write = await store.ReplaceAsync(Of(Edge("WO-2", "I-3"), Edge("WO-1", "I-1"), Edge("WO-9", "I-9"), Edge("WO-1", "I-2")), ct);
 
@@ -222,7 +222,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var ct = TestContext.Current.CancellationToken;
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-3")), ct);
 
         var write = await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-1", "I-1"), Edge("WO-2", "I-3")), ct);
@@ -239,7 +239,7 @@ public sealed class FormbaseEdgeStoreTests
     public async Task A_row_that_leads_nowhere_and_one_that_leads_somewhere_under_one_key_contradict_too()
     {
         var ct = TestContext.Current.CancellationToken;
-        var store = new FormbaseEdgeStore(new FakeFormbase().Client);
+        var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
 
         var write = await store.MergeAsync(Rows(Leading("WO-1", "I-1"), LeadingNowhere("WO-1"), Leading("WO-2", "I-3")), Whole, None, None, ct);
 
@@ -253,7 +253,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var many = Enumerable.Range(0, FormbaseEdgeStore.ContradictionsCited + 5).SelectMany(i => new[] { Edge($"WO-{i:000}", "I-1"), Edge($"WO-{i:000}", "I-2") }).ToArray();
 
-        var write = await new FormbaseEdgeStore(new FakeFormbase().Client).ReplaceAsync(Of(many), TestContext.Current.CancellationToken);
+        var write = await new FormbaseEdgeStore("g-plant", new FakeFormbase().Client).ReplaceAsync(Of(many), TestContext.Current.CancellationToken);
 
         Assert.Equal(FormbaseEdgeStore.ContradictionsCited + 5, write.Contradictory);
         Assert.Equal(FormbaseEdgeStore.ContradictionsCited, write.Contradictions.Count);
@@ -269,7 +269,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var ct = TestContext.Current.CancellationToken;
         var formbase = new FakeFormbase();
-        var store = new FormbaseEdgeStore(formbase.Client);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client);
         await store.ReplaceAsync(Of(Edge("WO-1", "I-1"), Edge("WO-2", "I-3")), ct);
 
         var before = await store.CompareAsync(Rows(Leading("WO-1", "I-1"), LeadingNowhere("WO-1"), Leading("WO-2", "I-3")), ct);
@@ -288,7 +288,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var formbase = new FakeFormbase();
 
-        await new FormbaseEdgeStore(formbase.Client, "g-plant").ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
+        await new FormbaseEdgeStore("g-plant", formbase.Client, "g-plant").ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
 
         Assert.All(formbase.Requests, r => Assert.Equal("g-plant", r));
     }
@@ -307,7 +307,7 @@ public sealed class FormbaseEdgeStoreTests
     {
         var formbase = new FakeFormbase();
         var started = new DateTimeOffset(2026, 10, 25, 3, 0, 0, TimeSpan.Zero);
-        var store = new FormbaseEdgeStore(formbase.Client, time: new FixedClock(started));
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client, time: new FixedClock(started));
         Assert.Null(await store.AsOfAsync(TestContext.Current.CancellationToken));
 
         var write = await store.ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
@@ -325,9 +325,9 @@ public sealed class FormbaseEdgeStoreTests
     {
         var formbase = new FakeFormbase();
         var first = new DateTimeOffset(2026, 10, 25, 3, 0, 0, TimeSpan.Zero);
-        await new FormbaseEdgeStore(formbase.Client, time: new FixedClock(first)).ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
+        await new FormbaseEdgeStore("g-plant", formbase.Client, time: new FixedClock(first)).ReplaceAsync(Of(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken);
 
-        var failing = new FormbaseEdgeStore(formbase.Client, time: new FixedClock(first.AddHours(1)));
+        var failing = new FormbaseEdgeStore("g-plant", formbase.Client, time: new FixedClock(first.AddHours(1)));
         await Assert.ThrowsAsync<IOException>(() => failing.ReplaceAsync(Unreadable(Edge("WO-1", "I-1")), TestContext.Current.CancellationToken));
 
         Assert.Equal(first, await failing.AsOfAsync(TestContext.Current.CancellationToken));

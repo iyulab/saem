@@ -39,11 +39,15 @@ namespace Saem.Materialization;
 /// and the secret confined to it, so a write meant for another group has no way there.
 /// </para>
 /// </summary>
+/// <param name="group">The group the store is, as people's tokens name it in their <c>groups</c> claim.</param>
 /// <param name="http">A client whose <see cref="HttpClient.BaseAddress"/> is the group's Formbase. The caller owns its lifetime.</param>
 /// <param name="formbaseNamespace">The Formbase namespace to address, sent as <c>Formbase-Namespace</c>; omitted, the instance's own.</param>
 /// <param name="time">The clock a pass's start is taken from; omitted, the system's.</param>
-public sealed class FormbaseEdgeStore(HttpClient http, string? formbaseNamespace = null, TimeProvider? time = null)
+public sealed class FormbaseEdgeStore(string group, HttpClient http, string? formbaseNamespace = null, TimeProvider? time = null)
 {
+    /// <summary>The group the store is.</summary>
+    public string Group { get; } = !string.IsNullOrWhiteSpace(group) ? group : throw new ArgumentException("A group store is some group's: name it.", nameof(group));
+
     /// <summary>The form type the edges are filed under.</summary>
     public const string FormType = "edges";
 

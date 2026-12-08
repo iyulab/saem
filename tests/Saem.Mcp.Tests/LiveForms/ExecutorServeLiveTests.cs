@@ -79,7 +79,7 @@ public sealed class ExecutorServeLiveTests : IAsyncLifetime
         var ontology = await new FileOntologyCatalog(Path.Combine(_directory, "ontology.json")).GetAsync(ct);
         var iris = new EntityIris(BaseIri);
         string A(string key) => iris.For("WorkOrder", key);
-        await new FormbaseIdentityStore(_store.Formbase).ReplaceAsync(ontology, Found(A), ct);
+        await new FormbaseIdentityStore("g-plant", _store.Formbase).ReplaceAsync(ontology, Found(A), ct);
 
         using var bare = new HttpClient { BaseAddress = _http.BaseAddress };
         Assert.Equal(HttpStatusCode.Unauthorized, (await bare.GetAsync("jobs", ct)).StatusCode);

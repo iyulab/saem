@@ -118,7 +118,7 @@ public sealed class MaterializeCliTests
             ["mes"] = _ => ValueTask.FromResult<ISourceSession>(new Table([Row("WO-1", "I-100"), Row("WO-2", null)])),
         };
 
-        var write = await MaterializeRun.RunAsync(Plant, openers, "g-plant", new EntityIris(new Uri("https://example.org/ontology/")), new FormbaseEdgeStore(formbase.Client), null, output, TestContext.Current.CancellationToken);
+        var write = await MaterializeRun.RunAsync(Plant, openers, "g-plant", new EntityIris(new Uri("https://example.org/ontology/")), new FormbaseEdgeStore("g-plant", formbase.Client), null, output, TestContext.Current.CancellationToken);
 
         Assert.Equal(new EdgeWrite(1, 0, 0), write with { ReadFrom = null, RowsRead = 0 });
         Assert.Equal($"group g-plant: 1 edge(s) written, 0 unchanged, 0 retired; as of {write.ReadFrom:O}.", output.ToString().Trim());
@@ -139,9 +139,9 @@ public sealed class MaterializeCliTests
         };
         var iris = new EntityIris(new Uri("https://example.org/ontology/"));
 
-        var write = await MaterializeRun.RunAsync(Plant, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), null, output, TestContext.Current.CancellationToken);
+        var write = await MaterializeRun.RunAsync(Plant, openers, "g-plant", iris, new FormbaseEdgeStore("g-plant", formbase.Client), null, output, TestContext.Current.CancellationToken);
         var verified = new StringWriter();
-        var agrees = await MaterializeRun.VerifyAsync(Plant, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), null, verified, TestContext.Current.CancellationToken);
+        var agrees = await MaterializeRun.VerifyAsync(Plant, openers, "g-plant", iris, new FormbaseEdgeStore("g-plant", formbase.Client), null, verified, TestContext.Current.CancellationToken);
 
         Assert.Equal((1, 1), (write.Written, write.Contradictory));
         var lines = output.ToString().Trim().ReplaceLineEndings("\n").Split('\n');
@@ -172,7 +172,7 @@ public sealed class MaterializeCliTests
 
         var write = await MaterializeRun.RunAsync(
             duplicates, openers, "g-plant", new EntityIris(new Uri("https://example.org/ontology/")),
-            new FormbaseEdgeStore(formbase.Client), new FormbaseIdentityStore(formbase.Client), output, TestContext.Current.CancellationToken);
+            new FormbaseEdgeStore("g-plant", formbase.Client), new FormbaseIdentityStore("g-plant", formbase.Client), output, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, write.Contradictory);
         Assert.Contains("identified thing(s)", output.ToString(), StringComparison.Ordinal);
@@ -195,7 +195,7 @@ public sealed class MaterializeCliTests
         ]);
 
         await MaterializeRun.RunAsync(
-            duplicates, openers, "g-plant", new EntityIris(new Uri("https://example.org/ontology/")), new FormbaseEdgeStore(formbase.Client), new FormbaseIdentityStore(formbase.Client), output, TestContext.Current.CancellationToken);
+            duplicates, openers, "g-plant", new EntityIris(new Uri("https://example.org/ontology/")), new FormbaseEdgeStore("g-plant", formbase.Client), new FormbaseIdentityStore("g-plant", formbase.Client), output, TestContext.Current.CancellationToken);
 
         Assert.EndsWith(
             "group g-plant: 1 identified thing(s) — 1 new, 0 merged, 0 gone; 2 cross-reference(s) and 1 ground(s) written.",
@@ -203,7 +203,7 @@ public sealed class MaterializeCliTests
             StringComparison.Ordinal);
         Assert.Equal(
             ["https://example.org/ontology/WorkOrder/WO-1", "https://example.org/ontology/WorkOrder/WO-2"],
-            Assert.Single(await new FormbaseIdentityStore(formbase.Client).ReadAsync(TestContext.Current.CancellationToken)).Members);
+            Assert.Single(await new FormbaseIdentityStore("g-plant", formbase.Client).ReadAsync(TestContext.Current.CancellationToken)).Members);
     }
 
     [Fact]
@@ -221,11 +221,11 @@ public sealed class MaterializeCliTests
             IdentityLinkerTests.Supplier, IdentityLinkerTests.Vendor, IdentityLinkerTests.Names, IdentityLinkerTests.Same(IdentityDecision.Automatic),
         ]);
         var iris = new EntityIris(new Uri("https://example.org/ontology/"));
-        var store = new FormbaseIdentityStore(formbase.Client);
+        var store = new FormbaseIdentityStore("g-plant", formbase.Client);
         var ct = TestContext.Current.CancellationToken;
 
         var before = new StringWriter();
-        await MaterializeRun.RunAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), store, before, ct);
+        await MaterializeRun.RunAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore("g-plant", formbase.Client), store, before, ct);
         Assert.Contains("group g-plant: identity 'same_supplier' left out — no fit is kept for it — run the fit first.", before.ToString(), StringComparison.Ordinal);
         Assert.Empty(await store.ReadAsync(ct));
 
@@ -235,17 +235,17 @@ public sealed class MaterializeCliTests
         Assert.Equal(DateTimeOffset.UnixEpoch, (await store.FitsAsync(ct))["same_supplier"].FittedAt);
 
         var after = new StringWriter();
-        await MaterializeRun.RunAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), store, after, ct);
+        await MaterializeRun.RunAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore("g-plant", formbase.Client), store, after, ct);
         Assert.DoesNotContain("left out", after.ToString(), StringComparison.Ordinal);
         Assert.Equal(8, (await store.ReadAsync(ct)).Count);
         Assert.All(formbase.Type("identity_grounds").Rows, r => Assert.Equal("supplier-names", (string?)r.Body!["rule"]));
 
         var verified = new StringWriter();
-        Assert.True((await MaterializeRun.VerifyAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), store, verified, ct)).Agrees);
+        Assert.True((await MaterializeRun.VerifyAsync(linked, openers, "g-plant", iris, new FormbaseEdgeStore("g-plant", formbase.Client), store, verified, ct)).Agrees);
 
         // The identity dropped from the catalog leaves no fit behind.
         await MaterializeRun.RunAsync(
-            Ontology.Ontology.Create([IdentityLinkerTests.Supplier, IdentityLinkerTests.Vendor]), openers, "g-plant", iris, new FormbaseEdgeStore(formbase.Client), store, new StringWriter(), ct);
+            Ontology.Ontology.Create([IdentityLinkerTests.Supplier, IdentityLinkerTests.Vendor]), openers, "g-plant", iris, new FormbaseEdgeStore("g-plant", formbase.Client), store, new StringWriter(), ct);
         Assert.Empty(await store.FitsAsync(ct));
     }
 
@@ -266,7 +266,7 @@ public sealed class MaterializeCliTests
     {
         var formbase = new FakeFormbase();
         var options = JudgeRun.Parse(
-            ["--catalog", "c.json", "--store", "http://store.test", "--base-iri", "https://example.org/ontology/", "--identity", "same_order", "--first", "https://example.org/ontology/WorkOrder/2", "--second", "https://example.org/ontology/WorkOrder/1", "--different", "--by", "p-3"],
+            ["--catalog", "c.json", "--group", "g-plant", "--store", "http://store.test", "--base-iri", "https://example.org/ontology/", "--identity", "same_order", "--first", "https://example.org/ontology/WorkOrder/2", "--second", "https://example.org/ontology/WorkOrder/1", "--different", "--by", "p-3"],
             name => name == "SAEM_STORE_TOKEN" ? "k" : null);
         var duplicates = Ontology.Ontology.Create(
         [
@@ -275,7 +275,7 @@ public sealed class MaterializeCliTests
         ]);
         var output = new StringWriter();
 
-        await JudgeRun.RunAsync(duplicates, options, new FormbaseIdentityStore(formbase.Client), DateTimeOffset.UnixEpoch, output, TestContext.Current.CancellationToken);
+        await JudgeRun.RunAsync(duplicates, options, new FormbaseIdentityStore("g-plant", formbase.Client), DateTimeOffset.UnixEpoch, output, TestContext.Current.CancellationToken);
 
         Assert.Equal((new Uri("http://store.test/"), "k", false), (options.Store, options.StoreToken, options.Same));
         var ground = Assert.Single(formbase.Type("identity_grounds").Rows);
@@ -285,12 +285,13 @@ public sealed class MaterializeCliTests
     }
 
     [Theory]
-    [InlineData(new[] { "--catalog", "c", "--store", "http://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--by", "p" }, "--same or --different is required.")]
-    [InlineData(new[] { "--catalog", "c", "--store", "http://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--same", "--different", "--by", "p" }, "--same and --different are given more than once together.")]
-    [InlineData(new[] { "--catalog", "c", "--store", "ftp://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--same", "--by", "p" }, "--store takes an http(s) address, not 'ftp://s'.")]
-    [InlineData(new[] { "--catalog", "c", "--store", "http://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--same" }, "--by is required.")]
-    [InlineData(new[] { "--catalog", "c", "--store", "http://s", "--identity", "i", "--first", "a", "--second", "b", "--same", "--by", "p" }, "--base-iri is required.")]
-    [InlineData(new[] { "--catalog", "c", "--store", "http://s", "--base-iri", "relative/path", "--identity", "i", "--first", "a", "--second", "b", "--same", "--by", "p" }, "--base-iri takes an absolute IRI, not 'relative/path'.")]
+    [InlineData(new[] { "--catalog", "c", "--group", "g", "--store", "http://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--by", "p" }, "--same or --different is required.")]
+    [InlineData(new[] { "--catalog", "c", "--group", "g", "--store", "http://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--same", "--different", "--by", "p" }, "--same and --different are given more than once together.")]
+    [InlineData(new[] { "--catalog", "c", "--group", "g", "--store", "ftp://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--same", "--by", "p" }, "--store takes an http(s) address, not 'ftp://s'.")]
+    [InlineData(new[] { "--catalog", "c", "--group", "g", "--store", "http://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--same" }, "--by is required.")]
+    [InlineData(new[] { "--catalog", "c", "--store", "http://s", "--base-iri", "https://example.org/", "--identity", "i", "--first", "a", "--second", "b", "--same", "--by", "p" }, "--group is required.")]
+    [InlineData(new[] { "--catalog", "c", "--group", "g", "--store", "http://s", "--identity", "i", "--first", "a", "--second", "b", "--same", "--by", "p" }, "--base-iri is required.")]
+    [InlineData(new[] { "--catalog", "c", "--group", "g", "--store", "http://s", "--base-iri", "relative/path", "--identity", "i", "--first", "a", "--second", "b", "--same", "--by", "p" }, "--base-iri takes an absolute IRI, not 'relative/path'.")]
     public void A_judge_command_line_that_is_incomplete_is_refused(string[] args, string message)
     {
         Assert.Equal(message, Assert.Throws<MaterializeUsageException>(() => JudgeRun.Parse(args, _ => null)).Message);
@@ -303,7 +304,7 @@ public sealed class MaterializeCliTests
         var formbase = new FakeFormbase();
 
         await Assert.ThrowsAsync<MaterializeUsageException>(() => MaterializeRun.RunAsync(
-            Plant, new Dictionary<string, SourceOpener>(), "g-plant", new EntityIris(new Uri("https://example.org/ontology/")), new FormbaseEdgeStore(formbase.Client), new FormbaseIdentityStore(formbase.Client), TextWriter.Null, TestContext.Current.CancellationToken));
+            Plant, new Dictionary<string, SourceOpener>(), "g-plant", new EntityIris(new Uri("https://example.org/ontology/")), new FormbaseEdgeStore("g-plant", formbase.Client), new FormbaseIdentityStore("g-plant", formbase.Client), TextWriter.Null, TestContext.Current.CancellationToken));
         Assert.Empty(formbase.Requests);
     }
 

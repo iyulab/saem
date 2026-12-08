@@ -32,7 +32,7 @@ public sealed class FormbaseIdentityStoreTests
     private static FormbaseIdentityStore Store(FakeFormbase formbase, DateTimeOffset at)
     {
         var issued = 0;
-        return new FormbaseIdentityStore(formbase.Client, time: new FixedClock(at), issue: () => $"id-{at:MMdd}-{++issued}");
+        return new FormbaseIdentityStore("g-plant", formbase.Client, time: new FixedClock(at), issue: () => $"id-{at:MMdd}-{++issued}");
     }
 
     private static async IAsyncEnumerable<IdentityCluster> Of(params IdentityCluster[] clusters)
