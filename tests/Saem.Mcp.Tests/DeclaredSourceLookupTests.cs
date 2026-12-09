@@ -1,0 +1,82 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Saem.Mcp.Tests;
+
+/// <summary>
+/// A source that cannot tell people apart, attached by declaring the group that may see it whole, end to end through the server as
+/// configured: a member's lookup is answered from it, anyone else's is refused as when a source shows a person no row, and nothing of
+/// the row reaches them.
+/// </summary>
+public sealed class DeclaredSourceLookupTests : IAsyncLifetime
+{
+    private const string Secret = "CANARY-declared-row";
+
+    private const string OntologyJson = """
+        [
+          { "kind": "entityType", "name": "Note", "system": "log", "table": "notes", "key": "id", "fields": { "body": "body" } }
+        ]
+        """;
+
+    private readonly string _file = Path.Combine(Path.GetTempPath(), "saem-declared-lookup-" + Guid.NewGuid().ToString("N") + ".db");
+    private TestServer _server = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await using (var connection = new SqliteConnection($"Data Source={_file};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT); INSERT INTO notes VALUES (1, '{Secret}');";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        _server = await TestServer.StartAsync(
+            OntologyJson,
+            new Dictionary<string, string?>
+            {
+                ["Saem:Identity:Authority"] = TestServer.Issuer,
+                ["Saem:Identity:Audience"] = TestServer.Audience,
+                ["Saem:Sources:Sqlite:log"] = _file,
+                ["Saem:Sources:Declared:log:Group"] = "plant",
+            },
+            services => services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, TestServer.TrustTestKey));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        File.Delete(_file);
+    }
+
+    private static Dictionary<string, object?> Call(string key) => new()
+    {
+        ["start"] = new Dictionary<string, object?> { ["type"] = "Note", ["key"] = key },
+        ["path"] = Array.Empty<string>(),
+        ["read"] = new[] { "body" },
+    };
+
+    [Fact]
+    public async Task A_member_of_the_declared_group_is_answered_and_anyone_else_is_refused_without_the_row()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var member = await _server.ClientAsync(TestServer.Token("alice", groups: ["plant"]), ct);
+        var answered = await member.CallToolAsync("lookup", Call("1"), cancellationToken: ct);
+        await using var outsider = await _server.ClientAsync(TestServer.Token("bob", groups: ["office"]), ct);
+        var refused = await outsider.CallToolAsync("lookup", Call("1"), cancellationToken: ct);
+
+        Assert.NotEqual(true, answered.IsError);
+        var answer = answered.StructuredContent!.Value;
+        Assert.Equal("answered", answer.GetProperty("kind").GetString());
+        Assert.Equal(Secret, Assert.Single(answer.GetProperty("claims").EnumerateArray()).GetProperty("value").GetString());
+
+        Assert.NotEqual(true, refused.IsError);
+        var refusal = refused.StructuredContent!.Value;
+        Assert.Equal("refused", refusal.GetProperty("kind").GetString());
+        Assert.Equal("noVisibleResult", refusal.GetProperty("refusal").GetProperty("reason").GetString());
+        Assert.DoesNotContain(Secret, refusal.GetRawText(), StringComparison.Ordinal);
+    }
+}

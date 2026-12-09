@@ -26,6 +26,12 @@ Record bodies are read with the credentials of the person asking, or of the pers
 for. Row- and field-level rules are the source system's, enforced by the source system — saem keeps
 no copy of them to evaluate elsewhere.
 
+A source that cannot tell people apart has no such rules to read through. It is attached only when
+whoever answers for its data declares the one group that may see it whole; saem then answers from it
+for that group's members and shows anyone else nothing of it. That is saem enforcing a declaration,
+not reimplementing a source's rules — and a source that does tell people apart is never read this
+way. *(Amended 2026-12-09.)*
+
 Read this clause together with clause 4: it states the design, and clause 4 states how far that
 design has been shown.
 

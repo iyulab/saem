@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A SQLite source: one database file, opened read-only. SQLite has no logins, so no session is anyone's
+    in particular — a deployment attaches such a source only by declaring which group may see it whole
+    (Saem.Mcp SourceOptions.Declared), and saem answers from it for that group's members alone.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Saem.Query\Saem.Query.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Saem.Connectors.Sqlite.Tests" />
+  </ItemGroup>
+
+</Project>

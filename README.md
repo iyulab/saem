@@ -10,7 +10,7 @@ as a wellspring of knowledge
 > and every fact it returns carries its source.
 
 **Status: early implementation — nothing is published.** What runs: connectors that read
-PostgreSQL, MySQL, MorphDB and Formbase sources; an authoring pass (`saem-author`) that drafts the
+PostgreSQL, MySQL, MorphDB, Formbase and SQLite sources; an authoring pass (`saem-author`) that drafts the
 ontology's declarations from Eyu's proposals for a person to review; a lookup walk that reads each hop
 through a session opened as the person it is for; an MCP server whose one lookup tool runs as the
 person a request's bearer token names; and a materialization pass (`saem-materialize`) that keeps
@@ -104,7 +104,7 @@ system at query time alone would leave the relationship graph outside the permis
 | Point | Covers | How |
 |---|---|---|
 | Materialization | Graph, indexes, embeddings | Materialized per group profile; instance edges inherit source-record visibility |
-| Query | Record bodies | Federated with the credentials of the person asking — or the person an AI is asking for; row- and field-level rules are enforced by the source system |
+| Query | Record bodies | Federated with the credentials of the person asking — or the person an AI is asking for; row- and field-level rules are enforced by the source system. A source that cannot tell people apart is read only for the one group declared to see it whole |
 
 **Edges by group, bodies by user.** A documented residual: within a group, differences between
 individuals are not reflected in edge visibility — group partitioning narrows that exposure but
@@ -631,6 +631,17 @@ is the session's login, and the account is named by the token's subject. Postgre
 sources not configured for tokens, take a password login configured per person (PostgreSQL until its
 driver can present a token). The token the request presented is kept only for the exchange and never logged.
 
+A source that cannot tell one person from another — one login reads everything, or no login at all, as with a
+SQLite file — has no rules of the person's for saem to read through. Such a source is attached only by a
+declaration from whoever answers for its data: the one group that may see it whole (`Sources:Declared:<system>`,
+its `Group` and, for a PostgreSQL or MySQL source, the one `Login` it is read with; a SQLite file under `Sqlite`
+takes none). A member of that group (the token's `groups` claim) reads it through that login; anyone else is shown
+nothing of it, and a lookup that reaches it is refused as `noVisibleResult`, as when a source shows a person no row
+of theirs. There is no default group, and a source that does tell people apart — a token source, or one with
+logins per person — cannot be declared: the server refuses to start rather than blur what the source would
+have decided. For the materialization pass, a SQLite system in the sources file names the group it is visible to
+(`"visibleTo"`), and a pass for any other group is refused before anything is read.
+
 Each lookup gets an id of its own — made by the server, never taken from the request (a trace id is the caller's to choose, so
 calls sharing one would otherwise be one interaction); the interaction carries the request's W3C trace id beside it when there is one —
 which the server logs with the person and the agent, and which each source session carries as its name (`application_name=saem/<id>`
@@ -664,6 +675,8 @@ refuses to start, and a lookup that arrives after the level is raised at run tim
       "MySql": { "erp": "Server=erp;Database=erp;SslMode=Required" },
       "MySqlToken": { "ledger": { "ConnectionString": "Server=ledger;Database=ledger;SslMode=Required", "Audience": "ledger" } },
       "MorphDb": { "forms": { "Url": "https://forms.example/", "ProjectId": "…", "Audience": "morphdb" } },
+      "Sqlite": { "log": "/data/log.db" },
+      "Declared": { "log": { "Group": "plant" } },
       "TokenExchange": { "TokenEndpoint": "https://issuer.example/realm/token", "ClientId": "saem", "ClientSecret": "…" },
       "PasswordLogins": {
         "mes": { "alice": { "User": "alice_login", "Password": "…" } },

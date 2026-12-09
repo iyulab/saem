@@ -41,7 +41,7 @@ internal static class ExecutorJobs
         return For(run, async cancellationToken =>
         {
             var ontology = await new FileOntologyCatalog(run.CatalogPath).GetAsync(cancellationToken).ConfigureAwait(false);
-            var sources = GroupSources.Load(await File.ReadAllTextAsync(run.SourcesPath, cancellationToken).ConfigureAwait(false), environment);
+            var sources = GroupSources.Load(await File.ReadAllTextAsync(run.SourcesPath, cancellationToken).ConfigureAwait(false), environment, run.Group);
             return new GroupContext(ontology, sources.Openers, StoreClient(run), sources);
         });
     }

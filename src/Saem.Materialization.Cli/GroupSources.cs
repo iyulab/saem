@@ -2,6 +2,7 @@ using System.Text.Json;
 using Saem.Connectors.MorphDb;
 using Saem.Connectors.MySql;
 using Saem.Connectors.Postgres;
+using Saem.Connectors.Sqlite;
 using Saem.Query;
 
 namespace Saem.Materialization.Cli;
@@ -9,7 +10,9 @@ namespace Saem.Materialization.Cli;
 /// <summary>
 /// How one group's account reads each source system, from the sources file and the environment: where the
 /// system is and the account's login name come from the file, the account's secret from
-/// <c>SAEM_SOURCE_SECRET_&lt;SYSTEM&gt;</c>. A system whose secret is not set is refused before anything is read.
+/// <c>SAEM_SOURCE_SECRET_&lt;SYSTEM&gt;</c>. A system whose secret is not set is refused before anything is read. A SQLite
+/// system has no login and no secret; it names the one group it is declared visible to (<c>visibleTo</c>), and a pass for any
+/// other group is refused before anything is read — its edges would otherwise land in a group that may not see them.
 /// </summary>
 internal sealed class GroupSources : IDisposable
 {
@@ -22,8 +25,11 @@ internal sealed class GroupSources : IDisposable
     /// <summary>An opener per system, each logging in as the group's account.</summary>
     public Dictionary<string, SourceOpener> Openers { get; } = new(StringComparer.Ordinal);
 
-    /// <exception cref="MaterializeUsageException">The file is not a sources file, or a system's secret is not set.</exception>
-    public static GroupSources Load(string json, Func<string, string?> environment)
+    /// <param name="json">The sources file.</param>
+    /// <param name="environment">Where secrets are read from.</param>
+    /// <param name="group">The group the pass is for; null for a check, which writes nothing to any group.</param>
+    /// <exception cref="MaterializeUsageException">The file is not a sources file, a system's secret is not set, or a SQLite system is declared for another group.</exception>
+    public static GroupSources Load(string json, Func<string, string?> environment, string? group)
     {
         var sources = new GroupSources();
         try
@@ -39,6 +45,12 @@ internal sealed class GroupSources : IDisposable
             var variables = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var system in document.RootElement.EnumerateObject())
             {
+                if (system.Value.ValueKind == JsonValueKind.Object && system.Value.TryGetProperty("sqlite", out _))
+                {
+                    sources.Openers.Add(system.Name, Sqlite(system.Name, system.Value, group));
+                    continue;
+                }
+
                 var variable = MaterializeOptions.SecretVariable(system.Name);
                 if (!variables.TryAdd(variable, system.Name))
                 {
@@ -63,6 +75,21 @@ internal sealed class GroupSources : IDisposable
         }
 
         return sources;
+    }
+
+    private static SourceOpener Sqlite(string system, JsonElement source, string? group)
+    {
+        string? Text(string property) => source.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
+
+        var path = Text("sqlite") ?? throw new MaterializeUsageException($"The system '{system}' names no 'sqlite' file.");
+        var visibleTo = Text("visibleTo")
+            ?? throw new MaterializeUsageException($"The SQLite system '{system}' has no logins to tell people apart: name the one group it is visible to ('visibleTo').");
+        if (group is not null && !string.Equals(group, visibleTo, StringComparison.Ordinal))
+        {
+            throw new MaterializeUsageException($"The SQLite system '{system}' is visible to the group '{visibleTo}' only, and this pass is for '{group}': leave it out of this group's sources.");
+        }
+
+        return new SqliteSource(path).Open();
     }
 
     private SourceOpener Opener(string system, JsonElement source, string secret)
@@ -96,7 +123,7 @@ internal sealed class GroupSources : IDisposable
             return new MorphDbSource(http, Guid.Parse(Text("projectId"))).As(Secret);
         }
 
-        throw new MaterializeUsageException($"The system '{system}' says neither postgres, mysql nor morphdb.");
+        throw new MaterializeUsageException($"The system '{system}' says neither postgres, mysql, morphdb nor sqlite.");
     }
 
     public void Dispose()

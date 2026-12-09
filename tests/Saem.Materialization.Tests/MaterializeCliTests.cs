@@ -68,7 +68,7 @@ public sealed class MaterializeCliTests
               "erp": { "mysql": "Server=erp.test;Database=erp", "user": "g_plant_pw" },
               "forms": { "morphdb": "http://forms.test", "projectId": "6f1a6f6e-0000-4000-8000-000000000001" }
             }
-            """, v => v.StartsWith("SAEM_SOURCE_SECRET_", StringComparison.Ordinal) ? "s3cret" : null);
+            """, v => v.StartsWith("SAEM_SOURCE_SECRET_", StringComparison.Ordinal) ? "s3cret" : null, "plant");
 
         Assert.Equal(["erp", "forms", "mes"], sources.Openers.Keys.Order(StringComparer.Ordinal));
     }
@@ -82,7 +82,39 @@ public sealed class MaterializeCliTests
     [InlineData("""[ "mes" ]""", true)]
     public void A_source_without_its_secret_or_not_readable_is_refused_before_anything_is_read(string json, bool secretSet)
     {
-        Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => secretSet ? "s3cret" : null));
+        Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => secretSet ? "s3cret" : null, "plant"));
+    }
+
+    /// <summary>
+    /// A SQLite system has no logins to tell people apart, so it names the one group it is visible to and needs no secret. The pass for
+    /// that group opens it; a pass for another group is refused before anything is read, so its rows never become that group's edges.
+    /// A check, which writes to no group, opens it.
+    /// </summary>
+    [Fact]
+    public void A_sqlite_system_opens_only_for_the_group_it_is_visible_to()
+    {
+        const string json = """{ "log": { "sqlite": "/data/log.db", "visibleTo": "plant" } }""";
+
+        using (var forPlant = GroupSources.Load(json, _ => null, "plant"))
+        {
+            Assert.Equal(["log"], forPlant.Openers.Keys);
+        }
+
+        using (var forCheck = GroupSources.Load(json, _ => null, group: null))
+        {
+            Assert.Equal(["log"], forCheck.Openers.Keys);
+        }
+
+        var refused = Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => null, "office"));
+        Assert.Contains("'plant'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("'office'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_sqlite_system_visible_to_no_group_is_refused()
+    {
+        var refused = Assert.Throws<MaterializeUsageException>(() => GroupSources.Load("""{ "log": { "sqlite": "/data/log.db" } }""", _ => null, group: null));
+        Assert.Contains("visibleTo", refused.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -101,7 +133,7 @@ public sealed class MaterializeCliTests
             }
             """;
 
-        var refused = Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => "s3cret"));
+        var refused = Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => "s3cret", "plant"));
 
         Assert.Contains($"'{first}'", refused.Message, StringComparison.Ordinal);
         Assert.Contains($"'{second}'", refused.Message, StringComparison.Ordinal);

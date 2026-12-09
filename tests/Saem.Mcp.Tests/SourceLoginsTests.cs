@@ -180,4 +180,109 @@ public class SourceLoginsTests
 
         Assert.Throws<InvalidOperationException>(() => new ConfiguredSourceLogins(Options.Create(twice), new Clients(new HttpClientHandler())));
     }
+
+    private static string SqliteFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "saem-declared-" + Guid.NewGuid().ToString("N") + ".db");
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE notes (id INTEGER, body TEXT); INSERT INTO notes VALUES (1, 'kept');";
+        command.ExecuteNonQuery();
+        return path;
+    }
+
+    /// <summary>
+    /// A source that cannot tell people apart is attached by declaring the one group that may see it whole: its members read it, anyone else
+    /// is shown nothing of it — the same as a source showing a person no row of theirs, and not an error about how they log in.
+    /// </summary>
+    [Fact]
+    public async Task A_declared_source_is_read_by_its_groups_members_and_shows_anyone_else_nothing()
+    {
+        var path = SqliteFile();
+        try
+        {
+            var options = new SourceOptions();
+            options.Sqlite["log"] = path;
+            options.Declared["log"] = new DeclaredSourceOptions { Group = "plant" };
+            var logins = new ConfiguredSourceLogins(Options.Create(options), new Clients(new HttpClientHandler()));
+
+            var member = logins.SessionsFor(new Person("alice", null) { Groups = ["office", "plant"] }, new PresentedToken("t"), "lookup-1");
+            await using (var session = await member.OpenAsync("log", TestContext.Current.CancellationToken))
+            {
+                var row = Assert.Single(await session.ReadAsync("notes", "id", "1", ["body"], TestContext.Current.CancellationToken));
+                Assert.Equal("kept", row.Values["body"].GetString());
+            }
+
+            var outsider = logins.SessionsFor(new Person("bob", null) { Groups = ["office"] }, new PresentedToken("t"), "lookup-2");
+            await using (var session = await outsider.OpenAsync("log", TestContext.Current.CancellationToken))
+            {
+                Assert.Empty(await session.ReadAsync("notes", "id", "1", ["body"], TestContext.Current.CancellationToken));
+                Assert.Empty(await session.FindAsync("notes", "id", "body", "kept", ["body"], 10, TestContext.Current.CancellationToken));
+                await foreach (var _ in session.ScanAsync("notes", "id", ["body"], TestContext.Current.CancellationToken))
+                {
+                    Assert.Fail("A person outside the declared group is shown no row.");
+                }
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Refused at start: a SQLite source declared for no group, one declared with a login it cannot take, a declaration of a source that tells
+    /// people apart (a token source), a password source declared and also given logins per person, and a declared password source with no login.
+    /// </summary>
+    [Fact]
+    public void A_declaration_that_would_lose_or_blur_who_may_see_a_source_is_refused_at_start()
+    {
+        static void Refused(SourceOptions options) =>
+            Assert.Throws<InvalidOperationException>(() => new ConfiguredSourceLogins(Options.Create(options), new Clients(new HttpClientHandler())));
+
+        var undeclared = new SourceOptions();
+        undeclared.Sqlite["log"] = "/data/log.db";
+        Refused(undeclared);
+
+        var withLogin = new SourceOptions();
+        withLogin.Sqlite["log"] = "/data/log.db";
+        withLogin.Declared["log"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "u", Password = "p" } };
+        Refused(withLogin);
+
+        var tokenSource = new SourceOptions { TokenExchange = Exchange };
+        tokenSource.MorphDb["forms"] = new MorphDbSourceOptions { Url = "http://forms.test", ProjectId = Guid.NewGuid(), Audience = "a" };
+        tokenSource.Declared["forms"] = new DeclaredSourceOptions { Group = "plant" };
+        Refused(tokenSource);
+
+        var both = new SourceOptions();
+        both.Postgres["erp"] = "Host=erp.test;Database=erp";
+        both.Declared["erp"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "svc", Password = "p" } };
+        both.PasswordLogins["erp"] = new() { ["alice"] = new PasswordLogin { User = "alice", Password = "p" } };
+        Refused(both);
+
+        var noLogin = new SourceOptions();
+        noLogin.Postgres["erp"] = "Host=erp.test;Database=erp";
+        noLogin.Declared["erp"] = new DeclaredSourceOptions { Group = "plant" };
+        Refused(noLogin);
+    }
+
+    [Fact]
+    public async Task A_declared_password_source_gives_its_groups_members_its_one_login_and_needs_none_per_person()
+    {
+        var options = new SourceOptions();
+        options.Postgres["erp"] = "Host=127.0.0.1;Port=1;Database=erp;Timeout=2";
+        options.Declared["erp"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "svc", Password = "p" } };
+        var logins = new ConfiguredSourceLogins(Options.Create(options), new Clients(new HttpClientHandler()));
+
+        // Neither person has a login of their own. The member's session goes to the source (here: nothing listens) rather than failing as
+        // «no login»; the outsider's never reaches it and sees nothing.
+        var member = logins.SessionsFor(new Person("alice", null) { Groups = ["plant"] }, new PresentedToken("t"), "l");
+        var reached = await Assert.ThrowsAnyAsync<Exception>(async () => await member.OpenAsync("erp", TestContext.Current.CancellationToken));
+        Assert.IsNotType<Saem.Query.NoSourceLoginException>(reached);
+
+        var outsider = logins.SessionsFor(new Person("bob", null), new PresentedToken("t"), "l");
+        await using var session = await outsider.OpenAsync("erp", TestContext.Current.CancellationToken);
+        Assert.Empty(await session.ReadAsync("t", "k", "1", [], TestContext.Current.CancellationToken));
+    }
 }

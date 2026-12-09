@@ -56,7 +56,7 @@ if (args is ["check", .. var checkArgs])
         var (catalog, sourcesFile, beforeFile, reportFile) = CheckRun.Parse(checkArgs);
         var declared = await new FileOntologyCatalog(catalog).GetAsync(cancellation.Token);
         var before = beforeFile is null ? null : await new FileOntologyCatalog(beforeFile).GetAsync(cancellation.Token);
-        using var accounts = GroupSources.Load(await File.ReadAllTextAsync(sourcesFile, cancellation.Token), Environment.GetEnvironmentVariable);
+        using var accounts = GroupSources.Load(await File.ReadAllTextAsync(sourcesFile, cancellation.Token), Environment.GetEnvironmentVariable, group: null);
         await using var report = reportFile is null ? null : File.Create(reportFile);
         return await CheckRun.RunAsync(declared, accounts.Openers, Console.Out, cancellation.Token, before, report) ? 0 : 1;
     }
@@ -148,7 +148,7 @@ if (args is ["fit", .. var fitArgs])
     {
         var (identity, fitOptions) = FitRun.Parse(fitArgs, Environment.GetEnvironmentVariable);
         var declared = await new FileOntologyCatalog(fitOptions.CatalogPath).GetAsync(cancellation.Token);
-        using var fitSources = GroupSources.Load(await File.ReadAllTextAsync(fitOptions.SourcesPath, cancellation.Token), Environment.GetEnvironmentVariable);
+        using var fitSources = GroupSources.Load(await File.ReadAllTextAsync(fitOptions.SourcesPath, cancellation.Token), Environment.GetEnvironmentVariable, fitOptions.Group);
         using var fitStore = GroupStore.Client(fitOptions.Store, fitOptions.StoreToken);
 
         return await FitRun.RunAsync(
@@ -185,7 +185,7 @@ try
     var verify = args is ["verify", ..];
     var options = MaterializeOptions.Parse(verify ? args[1..] : args, Environment.GetEnvironmentVariable);
     var ontology = await new FileOntologyCatalog(options.CatalogPath).GetAsync(cancellation.Token);
-    using var sources = GroupSources.Load(await File.ReadAllTextAsync(options.SourcesPath, cancellation.Token), Environment.GetEnvironmentVariable);
+    using var sources = GroupSources.Load(await File.ReadAllTextAsync(options.SourcesPath, cancellation.Token), Environment.GetEnvironmentVariable, options.Group);
     using var store = GroupStore.Client(options.Store, options.StoreToken);
 
     var edgeStore = new FormbaseEdgeStore(options.Group, store, options.StoreNamespace);

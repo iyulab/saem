@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using Saem.Connectors.MorphDb;
 using Saem.Connectors.MySql;
 using Saem.Connectors.Postgres;
+using Saem.Connectors.Sqlite;
 using Saem.Query;
 
 namespace Saem.Mcp;
@@ -50,6 +51,20 @@ public sealed class SourceOptions
     /// </summary>
     public Dictionary<string, ProjectionSourceOptions> Projections { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// SQLite sources, by the system name the ontology declares: the path of the database file. SQLite has no logins, so
+    /// each must also be declared under <see cref="Declared"/> — the group that may see it whole.
+    /// </summary>
+    public Dictionary<string, string> Sqlite { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Sources that cannot tell one person from another, by system name — one login reads everything, so there are no
+    /// person's rules for saem to read through. Each is attached only by declaring the group that may see it whole
+    /// (<see cref="DeclaredSourceOptions"/>): its members read it through the declared login, and anyone else is shown
+    /// nothing of it. A source that does tell people apart is not declared; it is read as each person.
+    /// </summary>
+    public Dictionary<string, DeclaredSourceOptions> Declared { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Where a person's token is exchanged for a source's; required when any source takes a token.</summary>
     public TokenExchangeOptions TokenExchange { get; set; } = new();
 
@@ -90,6 +105,19 @@ public sealed class MySqlTokenSourceOptions
     public string Audience { get; set; } = "";
 }
 
+/// <summary>
+/// The declaration that a source is visible whole to one group — made by whoever answers for its data, because the source
+/// itself cannot say who may see what. The group is the one a person's token names (its <c>groups</c> claim).
+/// </summary>
+public sealed class DeclaredSourceOptions
+{
+    /// <summary>The one group whose members may read the source; no default — a source declared for no group is not attached.</summary>
+    public string Group { get; set; } = "";
+
+    /// <summary>The login the source is read with, for a source that takes one (PostgreSQL, MySQL); none for SQLite.</summary>
+    public PasswordLogin? Login { get; set; }
+}
+
 /// <summary>A login to one source: the user name and the password.</summary>
 public sealed class PasswordLogin
 {
@@ -105,7 +133,8 @@ public sealed class PasswordLogin
 /// from the request's, a MySQL source configured for tokens the same way, PostgreSQL and the other MySQL sources with
 /// the person's own password login. A person without a
 /// login for a password source gets no opener for it, so a lookup that reaches that system fails rather
-/// than reading as someone else.
+/// than reading as someone else. A declared source (<see cref="SourceOptions.Declared"/>) is read through its one login for
+/// the declared group's members, and shows everyone else nothing — as a source shows a person rows that are not theirs.
 /// </summary>
 internal sealed class ConfiguredSourceLogins : ISourceLogins
 {
@@ -114,6 +143,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
     private readonly Dictionary<string, Login> _passwordSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MorphDbSource Source, string Audience)> _tokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MySqlSource Source, string Audience)> _mySqlTokenSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Group, SourceOpener Open)> _declaredSources = new(StringComparer.Ordinal);
     private readonly SourceOptions _options;
     private readonly TokenExchange? _exchange;
 
@@ -152,15 +182,60 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             Add(system, () => _mySqlTokenSources.TryAdd(system, (new MySqlSource(mySql.ConnectionString), mySql.Audience)));
         }
 
+        foreach (var (system, path) in _options.Sqlite)
+        {
+            Add(system, () => true);
+            _declaredSources[system] = (DeclaredGroup(system), new SqliteSource(path).Open());
+        }
+
+        foreach (var (system, declared) in _options.Declared)
+        {
+            if (_options.Sqlite.ContainsKey(system))
+            {
+                if (declared.Login is not null)
+                {
+                    throw new InvalidOperationException($"The SQLite source '{system}' is declared with a login, and SQLite takes none: leave the login out.");
+                }
+
+                continue;
+            }
+
+            if (!_passwordSources.Remove(system, out var login))
+            {
+                // A token source tells people apart by their tokens; declaring it visible whole would throw that away.
+                throw new InvalidOperationException(
+                    $"The source '{system}' is declared visible to a group, and it is not a PostgreSQL, MySQL or SQLite source configured here: only a source that cannot tell people apart is declared.");
+            }
+
+            if (_options.PasswordLogins.ContainsKey(system))
+            {
+                throw new InvalidOperationException($"The source '{system}' is declared visible to a group and also has logins per person: it is one or the other.");
+            }
+
+            if (declared.Login is not { User.Length: > 0, Password.Length: > 0 } credential)
+            {
+                throw new InvalidOperationException($"The declared source '{system}' names no login: give the user name and password it is read with.");
+            }
+
+            var password = credential.Password;
+            _declaredSources[system] = (DeclaredGroup(system), login(credential.User, _ => ValueTask.FromResult(password), "saem/declared"));
+        }
+
         if (_tokenSources.Count > 0 || _mySqlTokenSources.Count > 0)
         {
             _exchange = new TokenExchange(httpClients.CreateClient(nameof(TokenExchange)), _options.TokenExchange);
         }
     }
 
+    private string DeclaredGroup(string system) =>
+        _options.Declared.TryGetValue(system, out var declared) && declared.Group is { Length: > 0 } group
+            ? group
+            : throw new InvalidOperationException(
+                $"The source '{system}' cannot tell people apart and is declared visible to no group: declare the group that may see it whole (Sources:Declared:{system}:Group), or leave it out.");
+
     private void Add(string system, Func<bool> add)
     {
-        if (_passwordSources.ContainsKey(system) || _tokenSources.ContainsKey(system) || _mySqlTokenSources.ContainsKey(system) || !add())
+        if (_passwordSources.ContainsKey(system) || _tokenSources.ContainsKey(system) || _mySqlTokenSources.ContainsKey(system) || _declaredSources.ContainsKey(system) || !add())
         {
             throw new InvalidOperationException($"The source system '{system}' is configured twice; a system is one source.");
         }
@@ -188,6 +263,12 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
         {
             // The account is the person's subject; the token is fetched when the session opens, because it is short-lived.
             openers.Add(system, source.As(person.Subject, ct => _exchange!.ForAsync(token, audience, ct), SessionName(lookupId)));
+        }
+
+        foreach (var (system, (group, open)) in _declaredSources)
+        {
+            // Outside the declared group the source shows nothing — not an error about the deployment, and not the source's rows.
+            openers.Add(system, person.Groups.Contains(group, StringComparer.Ordinal) ? open : NothingVisibleSession.Open);
         }
 
         return new PersonSessions(openers);
