@@ -285,4 +285,35 @@ public class SourceLoginsTests
         await using var session = await outsider.OpenAsync("erp", TestContext.Current.CancellationToken);
         Assert.Empty(await session.ReadAsync("t", "k", "1", [], TestContext.Current.CancellationToken));
     }
+
+    /// <summary>
+    /// A declared PostgreSQL source's one login still names each session after its lookup (<c>application_name=saem/&lt;id&gt;</c>), so the
+    /// source's own log can be matched to the request — read here from the startup message the driver sends to a listener standing in for it.
+    /// </summary>
+    [Fact]
+    public async Task A_declared_sources_session_is_named_after_its_lookup()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var startup = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
+            var buffer = new byte[4096];
+            var read = await client.GetStream().ReadAsync(buffer, TestContext.Current.CancellationToken);
+            return Encoding.ASCII.GetString(buffer, 0, read);
+        });
+
+        var options = new SourceOptions();
+        options.Postgres["erp"] = $"Host=127.0.0.1;Port={port};Database=erp;SSL Mode=Disable;Timeout=3";
+        options.Declared["erp"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "svc", Password = "p" } };
+        var logins = new ConfiguredSourceLogins(Options.Create(options), new Clients(new HttpClientHandler()));
+
+        var member = logins.SessionsFor(new Person("alice", null) { Groups = ["plant"] }, new PresentedToken("t"), "lookup-7");
+        await Assert.ThrowsAnyAsync<Exception>(async () => await member.OpenAsync("erp", TestContext.Current.CancellationToken));
+
+        var message = await startup;
+        Assert.Contains("application_name\0saem/lookup-7\0", message, StringComparison.Ordinal);
+        Assert.Contains("user\0svc\0", message, StringComparison.Ordinal);
+    }
 }

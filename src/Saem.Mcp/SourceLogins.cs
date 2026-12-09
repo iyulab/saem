@@ -143,7 +143,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
     private readonly Dictionary<string, Login> _passwordSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MorphDbSource Source, string Audience)> _tokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MySqlSource Source, string Audience)> _mySqlTokenSources = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (string Group, SourceOpener Open)> _declaredSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Group, Func<string, SourceOpener> Open)> _declaredSources = new(StringComparer.Ordinal);
     private readonly SourceOptions _options;
     private readonly TokenExchange? _exchange;
 
@@ -185,7 +185,8 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
         foreach (var (system, path) in _options.Sqlite)
         {
             Add(system, () => true);
-            _declaredSources[system] = (DeclaredGroup(system), new SqliteSource(path).Open());
+            var file = new SqliteSource(path);
+            _declaredSources[system] = (DeclaredGroup(system), _ => file.Open());
         }
 
         foreach (var (system, declared) in _options.Declared)
@@ -218,7 +219,8 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             }
 
             var password = credential.Password;
-            _declaredSources[system] = (DeclaredGroup(system), login(credential.User, _ => ValueTask.FromResult(password), "saem/declared"));
+            // Named per lookup like any other session, so the source's log still says which lookup the declared login was used for.
+            _declaredSources[system] = (DeclaredGroup(system), lookupId => login(credential.User, _ => ValueTask.FromResult(password), SessionName(lookupId)));
         }
 
         if (_tokenSources.Count > 0 || _mySqlTokenSources.Count > 0)
@@ -268,7 +270,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
         foreach (var (system, (group, open)) in _declaredSources)
         {
             // Outside the declared group the source shows nothing — not an error about the deployment, and not the source's rows.
-            openers.Add(system, person.Groups.Contains(group, StringComparer.Ordinal) ? open : NothingVisibleSession.Open);
+            openers.Add(system, person.Groups.Contains(group, StringComparer.Ordinal) ? open(lookupId) : NothingVisibleSession.Open);
         }
 
         return new PersonSessions(openers);
