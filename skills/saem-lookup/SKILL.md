@@ -6,7 +6,7 @@ description: How to ask saem's `lookup` tool for facts about an organisation's r
 # Asking saem
 
 saem has one tool, `lookup`. It reads facts from the organisation's systems **as the person the request acts for**; each
-source decides what that person may see. The tool's input schema is generated from the declared ontology, so the entity
+source decides what that person may see (a source that cannot tell people apart is read only for the group declared to see it, and shows anyone else nothing). The tool's input schema is generated from the declared ontology, so the entity
 types, relations and fields you may name are the ones the schema lists - **name only those**.
 
 ## Shape of a lookup

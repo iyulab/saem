@@ -12,7 +12,10 @@ public static class ReadStatus
     /// <summary>The source returned the record to saem as the person.</summary>
     public const string Read = "read";
 
-    /// <summary>The source returned nothing to the person — the record may not exist or may not be theirs.</summary>
+    /// <summary>
+    /// The source returned nothing to the person — the record may not exist or may not be theirs. Also what a declared source shows a
+    /// person outside its group: there it was not asked at all.
+    /// </summary>
     public const string NotVisible = "notVisible";
 
     /// <summary>The read did not complete: the source failed, answered ambiguously, or the lookup was stopped while it was out.</summary>

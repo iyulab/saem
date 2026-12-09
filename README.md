@@ -6,8 +6,9 @@ as a wellspring of knowledge
 > An on-premises context layer for AI that acts on someone's behalf. It sits read-only on top of
 > an organization's existing line-of-business systems, connects their scattered data into a single
 > ontology, and serves grounded facts from it — to agents and to the applications built on it. It
-> draws no screens of its own. It is designed so that every query runs as the person being acted for,
-> and every fact it returns carries its source.
+> draws no screens of its own. It is designed so that every query runs as the person being acted for —
+> or, at a source that cannot tell people apart, only for the group declared to see it whole — and every
+> fact it returns carries its source.
 
 **Status: early implementation — nothing is published.** What runs: connectors that read
 PostgreSQL, MySQL, MorphDB, Formbase and SQLite sources; an authoring pass (`saem-author`) that drafts the
@@ -460,7 +461,9 @@ SAEM_FORMBASE_URL=http://127.0.0.1:8080 dotnet test --solution saem.slnx -p:Incl
 
 A lookup reads its sources at the moment it is asked, through `ISourceSessions`: a session per
 system, opened as the person the lookup is for, so the source — its grants and its row-level rules —
-decides what comes back, and a row the person may not see is simply not there. `PersonSessions`
+decides what comes back, and a row the person may not see is simply not there. (A source that cannot
+tell people apart is read through the one login declared for its group instead, and shows anyone outside
+that group nothing — see «MCP server» below.) `PersonSessions`
 binds one person's login for each system the ontology names; it is made per lookup and dropped with
 it.
 
@@ -562,7 +565,9 @@ record — and files each as the same thing or two with a `judge` job; the group
 compare the two entities, the application asks `POST /api/graph/local` for each, as the person judging, so a value
 they cannot read is absent from the comparison, not filled in.
 
-`Saem.Connectors.Postgres` and `Saem.Connectors.MySql` are the first such sources. Where a database is
+`Saem.Connectors.Postgres` and `Saem.Connectors.MySql` are the first such sources; `Saem.Connectors.Sqlite`
+reads a SQLite file, which has no logins and is attached only as a declared source (opened read-only, keys
+compared as SQLite casts them to text). Where a database is
 the system's interface, reading it over its own protocol, as the person, *is* talking to it over its
 own interface: the session logs in with the person's credential (`PostgresSource.As(user, secret)`,
 `MySqlSource.As(user, secret)` — the secret asked for when the session opens and not kept), runs in a
