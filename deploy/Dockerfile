@@ -4,7 +4,7 @@
 # Build from the repository root:   docker build -f deploy/Dockerfile --target <mcp|admin|executor|author> .
 # The reference compose file (deploy/compose.yaml) builds the targets it needs.
 
-ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.404
+ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.405
 ARG DOTNET_RUNTIME=mcr.microsoft.com/dotnet/aspnet:10.0
 
 FROM ${DOTNET_SDK} AS build
