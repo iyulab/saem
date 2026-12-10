@@ -21,8 +21,9 @@ internal static class CheckRun
           --before <file>                The declarations the catalog is to replace: checked against the same sources,
                                          and what changes between the two is reported — a change simulated before it
                                          is put in force.
-          --sources <file>               As for a pass: system -> how the account reads it. Its secrets come from
-                                         SAEM_SOURCE_SECRET_<SYSTEM>.
+          --sources <file>               As for a pass: system -> how the account reads it (the four shapes are in
+                                         saem-materialize --help; a SQLite file names its "visibleTo" group). Its
+                                         secrets come from SAEM_SOURCE_SECRET_<SYSTEM>.
           --report <file>                Also write the findings (and, with --before, the differences) as JSON — the
                                          file the admin API shows.
 

@@ -31,8 +31,11 @@ internal sealed record MaterializeOptions(
           --catalog <file>               The ontology declarations in force.
           --sources <file>               JSON object: system -> how this group's account reads it —
                                          { "postgres": "<connection>", "user": "<login>" },
-                                         { "mysql": "<connection>", "user": "<login>" } or
-                                         { "morphdb": "<url>", "projectId": "<id>" }. Connection strings name no login.
+                                         { "mysql": "<connection>", "user": "<login>" },
+                                         { "morphdb": "<url>", "projectId": "<id>" } or
+                                         { "sqlite": "<file>", "visibleTo": "<group>" }. Connection strings name no login.
+                                         A SQLite file has no logins: it names the one group that may see it whole,
+                                         and a pass for another group is refused before anything is read.
           --group <name>                 The group, as people's tokens name it in their groups claim.
           --base-iri <iri>               The absolute IRI entities are named under — the server's Saem:Materialization:BaseIri.
           --store <url>                  The group's Formbase: started over the group's own project and confined secret.
@@ -45,7 +48,7 @@ internal sealed record MaterializeOptions(
 
         Environment:
           SAEM_SOURCE_SECRET_<SYSTEM>    The group account's password (postgres, mysql) or bearer secret (morphdb) for
-                                         each system in the sources file — e.g. SAEM_SOURCE_SECRET_MES for "mes".
+                                         each system in the sources file (a SQLite system takes none) — e.g. SAEM_SOURCE_SECRET_MES for "mes".
           SAEM_STORE_TOKEN               One of the store Formbase's access keys (Formbase:Access:Keys), sent as a bearer token.
 
         Only the relations' leaving types are read, and only their relation fields and record columns. The store
@@ -69,7 +72,8 @@ internal sealed record MaterializeOptions(
         Rows that share a key of the column their type declares as its key contradict that declaration: the pass
         keeps no edge for that entity, writes the rest, says "N contradictory, skipped" and names up to twenty of
         them by IRI. Exit status 0: completed. 3: completed, with such contradictions to correct in the declarations
-        or the data. 1: failed — a source that could not be read fails the whole pass.
+        or the data. 1: failed — a source that could not be read fails the whole pass. 2: the arguments or the
+        sources file are not usable; nothing was read.
 
         To compare the store with what a pass would give now, writing nothing: saem-materialize verify <the same
         arguments> — exit status 1 when it disagrees (edges or identified things missing, different or no longer
