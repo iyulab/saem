@@ -82,14 +82,24 @@ internal sealed class GroupSources : IDisposable
         string? Text(string property) => source.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
 
         var path = Text("sqlite") ?? throw new MaterializeUsageException($"The system '{system}' names no 'sqlite' file.");
-        var visibleTo = Text("visibleTo")
-            ?? throw new MaterializeUsageException($"The SQLite system '{system}' has no logins to tell people apart: name the one group it is visible to ('visibleTo').");
-        if (group is not null && !string.Equals(group, visibleTo, StringComparison.Ordinal))
+        if (VisibleTo(source) is null)
         {
-            throw new MaterializeUsageException($"The SQLite system '{system}' is visible to the group '{visibleTo}' only, and this pass is for '{group}': leave it out of this group's sources.");
+            throw new MaterializeUsageException($"The SQLite system '{system}' has no logins to tell people apart: name the one group it is visible to ('visibleTo').");
         }
 
+        RefuseOtherGroups(system, source, group);
         return new SqliteSource(path).Open();
+    }
+
+    private static string? VisibleTo(JsonElement source) =>
+        source.TryGetProperty("visibleTo", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
+
+    private static void RefuseOtherGroups(string system, JsonElement source, string? group)
+    {
+        if (VisibleTo(source) is { } visibleTo && group is not null && !string.Equals(group, visibleTo, StringComparison.Ordinal))
+        {
+            throw new MaterializeUsageException($"The system '{system}' is visible to the group '{visibleTo}' only, and this pass is for '{group}': leave it out of this group's sources.");
+        }
     }
 
     private SourceOpener Opener(string system, JsonElement source, string secret)
