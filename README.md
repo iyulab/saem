@@ -645,13 +645,15 @@ nothing of it, and a lookup that reaches it is refused as `noVisibleResult`, as 
 of theirs. There is no default group, and a source that does tell people apart — a token source, or one with
 logins per person — cannot be declared: the server refuses to start rather than blur what the source would
 have decided. For the materialization pass, a SQLite system in the sources file names the group it is visible to
-(`"visibleTo"`), and a pass for any other group is refused before anything is read. A sources file with one
+(`"visibleTo"`), and a pass for any other group is refused before anything is read. A declared PostgreSQL or MySQL
+source names its group the same way in the sources file, since its one login is shared: the server's declaration
+and the sources file are separate settings, so the group is written in both. A sources file with one
 system of each kind:
 
 ```json
 {
   "erp":  { "postgres": "Host=erp;Database=erp", "user": "plant_reader" },
-  "mes":  { "mysql": "Server=mes;Database=mes", "user": "plant_reader" },
+  "mes":  { "mysql": "Server=mes;Database=mes", "user": "shared_reader", "visibleTo": "plant" },
   "docs": { "morphdb": "https://morphdb.example/", "projectId": "3f2a8c1e-5b7d-4e19-9a60-2c4d8e7f1b05" },
   "log":  { "sqlite": "/data/line-log.db", "visibleTo": "plant" }
 }

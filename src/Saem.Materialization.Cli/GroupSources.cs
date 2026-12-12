@@ -12,7 +12,9 @@ namespace Saem.Materialization.Cli;
 /// system is and the account's login name come from the file, the account's secret from
 /// <c>SAEM_SOURCE_SECRET_&lt;SYSTEM&gt;</c>. A system whose secret is not set is refused before anything is read. A SQLite
 /// system has no login and no secret; it names the one group it is declared visible to (<c>visibleTo</c>), and a pass for any
-/// other group is refused before anything is read — its edges would otherwise land in a group that may not see them.
+/// other group is refused before anything is read — its edges would otherwise land in a group that may not see them. A system
+/// with logins may name such a group too, when its account is shared by more than one group (a declared source): a pass for
+/// another group is refused the same way, before its secret is read.
 /// </summary>
 internal sealed class GroupSources : IDisposable
 {
@@ -28,7 +30,7 @@ internal sealed class GroupSources : IDisposable
     /// <param name="json">The sources file.</param>
     /// <param name="environment">Where secrets are read from.</param>
     /// <param name="group">The group the pass is for; null for a check, which writes nothing to any group.</param>
-    /// <exception cref="MaterializeUsageException">The file is not a sources file, a system's secret is not set, or a SQLite system is declared for another group.</exception>
+    /// <exception cref="MaterializeUsageException">The file is not a sources file, a system's secret is not set, or a system is declared visible to another group.</exception>
     public static GroupSources Load(string json, Func<string, string?> environment, string? group)
     {
         var sources = new GroupSources();
@@ -55,6 +57,11 @@ internal sealed class GroupSources : IDisposable
                 if (!variables.TryAdd(variable, system.Name))
                 {
                     throw new MaterializeUsageException($"The systems '{variables[variable]}' and '{system.Name}' would share the secret variable {variable}: name them apart.");
+                }
+
+                if (system.Value.ValueKind == JsonValueKind.Object)
+                {
+                    RefuseOtherGroups(system.Name, system.Value, group);
                 }
 
                 var secret = environment(variable) is { Length: > 0 } value

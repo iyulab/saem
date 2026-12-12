@@ -110,6 +110,32 @@ public sealed class MaterializeCliTests
         Assert.Contains("'office'", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A system with logins whose account is shared by more than one group (a declared source) is visible to one group only. Its entry may
+    /// name that group: a pass for another group is then refused before anything is read, so the shared login cannot make edges in a
+    /// group that may not see the rows. A check, which writes to no group, opens it, and an entry that names no group is read as before.
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "mes": { "postgres": "Host=mes.test;Database=mes", "user": "shared", "visibleTo": "plant" } }""")]
+    [InlineData("""{ "mes": { "mysql": "Server=mes.test;Database=mes", "user": "shared", "visibleTo": "plant" } }""")]
+    [InlineData("""{ "mes": { "morphdb": "http://mes.test", "projectId": "6f9619ff-8b86-d011-b42d-00c04fc964ff", "visibleTo": "plant" } }""")]
+    public void A_system_that_names_its_group_opens_only_for_that_group(string json)
+    {
+        using (var forPlant = GroupSources.Load(json, _ => "s3cret", "plant"))
+        {
+            Assert.Equal(["mes"], forPlant.Openers.Keys);
+        }
+
+        using (var forCheck = GroupSources.Load(json, _ => "s3cret", group: null))
+        {
+            Assert.Equal(["mes"], forCheck.Openers.Keys);
+        }
+
+        var refused = Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => "s3cret", "office"));
+        Assert.Contains("'plant'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("'office'", refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_sqlite_system_visible_to_no_group_is_refused()
     {

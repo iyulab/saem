@@ -36,6 +36,8 @@ internal sealed record MaterializeOptions(
                                          { "sqlite": "<file>", "visibleTo": "<group>" }. Connection strings name no login.
                                          A SQLite file has no logins: it names the one group that may see it whole,
                                          and a pass for another group is refused before anything is read.
+                                         Any other system may add "visibleTo": "<group>" when its account is shared
+                                         by more than one group — a pass for another group is then refused the same way.
           --group <name>                 The group, as people's tokens name it in their groups claim.
           --base-iri <iri>               The absolute IRI entities are named under — the server's Saem:Materialization:BaseIri.
           --store <url>                  The group's Formbase: started over the group's own project and confined secret.
