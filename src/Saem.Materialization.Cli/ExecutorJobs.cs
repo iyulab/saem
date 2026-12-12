@@ -111,7 +111,7 @@ internal static class ExecutorJobs
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
                 var pairs = await new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace).CandidatesAsync(group.Ontology, cancellationToken).ConfigureAwait(false);
-                await output.WriteLineAsync($"group {run.Group}: {pairs.Count} pair(s) await a person's judgment.").ConfigureAwait(false);
+                await output.WriteLineAsync($"group {run.Group}: {pairs.Count} pair(s) await a person's judgment.", cancellationToken).ConfigureAwait(false);
                 return new JobOutcome(true, JsonSerializer.Serialize(new { candidates = pairs.Select(pair => Candidate(group.Ontology, iris, pair)) }, CandidateJson));
             },
 
@@ -120,7 +120,7 @@ internal static class ExecutorJobs
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
                 var status = await GroupStatus.ReadAsync(group.Ontology, new FormbaseEdgeStore(run.Group, group.Store, run.StoreNamespace), new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), cancellationToken).ConfigureAwait(false);
-                await output.WriteLineAsync($"group {run.Group}: {status.Relations.Sum(r => r.Edges)} edge(s) over {status.Relations.Count} relation(s), {status.Identities.Sum(i => i.Things)} thing(s) over {status.Identities.Count} identity(ies).").ConfigureAwait(false);
+                await output.WriteLineAsync($"group {run.Group}: {status.Relations.Sum(r => r.Edges)} edge(s) over {status.Relations.Count} relation(s), {status.Identities.Sum(i => i.Things)} thing(s) over {status.Identities.Count} identity(ies).", cancellationToken).ConfigureAwait(false);
                 return new JobOutcome(true, JsonSerializer.Serialize(new { status }, CandidateJson));
             },
 

@@ -99,7 +99,7 @@ internal static class SettleRun
 
         await File.AppendAllTextAsync(options.RecordsPath, text.ToString(), cancellationToken).ConfigureAwait(false);
         await log.WriteLineAsync(string.Create(CultureInfo.InvariantCulture,
-            $"{lines.Count} proposals of {proposed.Pass} settled ({taken} taken) and added to {options.RecordsPath}.")).ConfigureAwait(false);
+            $"{lines.Count} proposals of {proposed.Pass} settled ({taken} taken) and added to {options.RecordsPath}."), cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<bool> RecordsPassAsync(string path, string pass, CancellationToken cancellationToken)

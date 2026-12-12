@@ -171,7 +171,7 @@ public sealed class AuthoringReviewApiTests : IAsyncLifetime
         Assert.Equal("stale-draft", refused.View.GetProperty("code").GetString());
     }
 
-    private static JsonElement Declared(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Declared(string json) => JsonElement.Parse(json);
 
     // Editing a proposal is the same kind of write as taking or leaving one — the draft file, behind the same lock.
     [Fact]

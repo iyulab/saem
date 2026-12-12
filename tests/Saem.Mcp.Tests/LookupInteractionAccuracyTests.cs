@@ -47,7 +47,7 @@ public sealed class LookupInteractionAccuracyTests
     private static IReadOnlyList<string> Interactions(TestServer server) =>
         [.. server.Logs.Lines.Where(l => l.StartsWith("interaction ", StringComparison.Ordinal))];
 
-    private static JsonElement Interaction(string line) => JsonDocument.Parse(line[(line.IndexOf('{', StringComparison.Ordinal))..]).RootElement.Clone();
+    private static JsonElement Interaction(string line) => JsonElement.Parse(line[(line.IndexOf('{', StringComparison.Ordinal))..]);
 
     /// <summary>
     /// A call that is not shaped like a lookup is still a call someone made: it leaves an interaction saying it was invalid,

@@ -12,7 +12,7 @@ namespace Saem.Contracts;
 public static class ContractSchema
 {
     /// <summary>The schema of a lookup's answer.</summary>
-    public static JsonElement Answer { get; } = JsonDocument.Parse(AnswerText).RootElement.Clone();
+    public static JsonElement Answer { get; } = JsonElement.Parse(AnswerText);
 
     private const string AnswerText = """
         {

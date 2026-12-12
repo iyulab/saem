@@ -96,7 +96,7 @@ internal static class MaterializeRun
         await output.WriteLineAsync(
             $"group {group}: {comparison.Matching} edge(s) as the sources give them, {comparison.Missing} missing, {comparison.Differing} different, " +
             $"{comparison.Extra} no longer given, {comparison.SkippedDocuments} document(s) skipped by the projection{contradictory} — " +
-            (comparison.Agrees ? "the store agrees with the sources." : "run the pass to rebuild it.")).ConfigureAwait(false);
+            (comparison.Agrees ? "the store agrees with the sources." : "run the pass to rebuild it."), cancellationToken).ConfigureAwait(false);
         await TellContradictionsAsync(group, comparison.Contradictory, comparison.Contradictions, output).ConfigureAwait(false);
         if (identities is null)
         {
@@ -111,7 +111,7 @@ internal static class MaterializeRun
             $"group {group}: {found.Matching} identified thing(s) as the sources give them, {found.Missing} missing, {found.Differing} different, " +
             $"{found.Extra} no longer found; {found.GroundsMissing} ground(s) missing, {found.GroundsExtra} no longer found, " +
             $"{found.SkippedDocuments} document(s) skipped by the projections — " +
-            (found.Agrees ? "the identities agree with the sources." : "run the pass to rebuild them.")).ConfigureAwait(false);
+            (found.Agrees ? "the identities agree with the sources." : "run the pass to rebuild them."), cancellationToken).ConfigureAwait(false);
         return new Verification(comparison.Agrees && found.Agrees, comparison.Contradictory);
     }
 

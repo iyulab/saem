@@ -26,15 +26,15 @@ public sealed class ExecutorHostTests : IAsyncLifetime
     {
         var kinds = new Dictionary<string, JobWork>(StringComparer.Ordinal)
         {
-            ["echo"] = async (_, output, _) =>
+            ["echo"] = async (_, output, cancellationToken) =>
             {
-                await output.WriteLineAsync("first line");
-                await output.WriteLineAsync("second line");
+                await output.WriteLineAsync("first line", cancellationToken);
+                await output.WriteLineAsync("second line", cancellationToken);
                 return new JobOutcome(true, """{"findings":[]}""");
             },
             ["wait"] = async (_, output, cancellationToken) =>
             {
-                await output.WriteLineAsync("waiting");
+                await output.WriteLineAsync("waiting", cancellationToken);
                 await _release.Task.WaitAsync(cancellationToken);
                 return new JobOutcome(true);
             },
@@ -218,9 +218,9 @@ public sealed class ExecutorHostTests : IAsyncLifetime
     public async Task What_a_job_prints_is_kept_up_to_a_limit_and_says_it_was_cut()
     {
         var store = new JobStore(TimeProvider.System, NullLogger.Instance, keep: 2, outputLimit: 10);
-        Assert.True(store.TryStart("echo", "p", new JobArguments(), async (_, output, _) =>
+        Assert.True(store.TryStart("echo", "p", new JobArguments(), async (_, output, cancellationToken) =>
         {
-            await output.WriteAsync("0123456789abcdef");
+            await output.WriteAsync("0123456789abcdef", cancellationToken);
             return new JobOutcome(true);
         }, CancellationToken.None, out var started));
         await store.DrainAsync(TimeSpan.FromSeconds(10));

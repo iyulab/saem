@@ -60,7 +60,7 @@ internal static class FitRun
         if (parameters.Status == EstimationStatus.HeuristicDefault)
         {
             await output.WriteLineAsync(
-                $"group {group}: '{identity}' could not be fitted on {fit.Records} entities — too few pairs to tell one thing from two; nothing kept.").ConfigureAwait(false);
+                $"group {group}: '{identity}' could not be fitted on {fit.Records} entities — too few pairs to tell one thing from two; nothing kept.", cancellationToken).ConfigureAwait(false);
             return false;
         }
 
@@ -68,7 +68,7 @@ internal static class FitRun
         var converged = parameters.Status == EstimationStatus.Converged ? "converged" : "did not converge within the rounds allowed — kept, check its scores";
         await output.WriteLineAsync(
             $"group {group}: '{identity}' fitted on {fit.Records} entities — {converged}; " +
-            $"a pair is one thing a priori with probability {parameters.MatchPrior:0.####}. Kept for the next pass.").ConfigureAwait(false);
+            $"a pair is one thing a priori with probability {parameters.MatchPrior:0.####}. Kept for the next pass.", cancellationToken).ConfigureAwait(false);
         return true;
     }
 }

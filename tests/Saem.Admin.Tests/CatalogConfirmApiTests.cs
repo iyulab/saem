@@ -88,7 +88,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(Additive, await File.ReadAllTextAsync(_server.OntologyFile, TestContext.Current.CancellationToken));
         Assert.Equal(view.GetProperty("draft").GetString(), await VersionInForce(builder));
-        var line = JsonDocument.Parse(Assert.Single(await File.ReadAllLinesAsync(_confirmations, TestContext.Current.CancellationToken))).RootElement;
+        var line = JsonElement.Parse(Assert.Single(await File.ReadAllLinesAsync(_confirmations, TestContext.Current.CancellationToken)));
         Assert.Equal("alice", line.GetProperty("by").GetString());
         Assert.Equal(view.GetProperty("inForce").GetString(), line.GetProperty("from").GetString());
         Assert.Equal(view.GetProperty("draft").GetString(), line.GetProperty("to").GetString());
@@ -144,7 +144,7 @@ public sealed class CatalogConfirmApiTests : IAsyncLifetime
         using var acknowledged = await builder.PostAsJsonAsync("api/catalog/confirm", new { ask.@base, ask.draft, acknowledgeBreaking = true }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, acknowledged.StatusCode);
         Assert.Equal(Breaking, await File.ReadAllTextAsync(_server.OntologyFile, TestContext.Current.CancellationToken));
-        var line = JsonDocument.Parse(Assert.Single(await File.ReadAllLinesAsync(_confirmations, TestContext.Current.CancellationToken))).RootElement;
+        var line = JsonElement.Parse(Assert.Single(await File.ReadAllLinesAsync(_confirmations, TestContext.Current.CancellationToken)));
         Assert.True(line.GetProperty("acknowledgedBreaking").GetBoolean());
         Assert.Equal(1, line.GetProperty("breaking").GetInt32());
     }

@@ -70,10 +70,10 @@ internal static class DiffRun
         var changes = OntologyChanges.Between(before, after);
         var breaking = changes.Count(c => c.Kind == ChangeKind.Breaking);
         await output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture,
-            $"catalog {before.Version} -> {after.Version}: {breaking} breaking, {changes.Count - breaking} additive.")).ConfigureAwait(false);
+            $"catalog {before.Version} -> {after.Version}: {breaking} breaking, {changes.Count - breaking} additive."), cancellationToken).ConfigureAwait(false);
         foreach (var change in changes)
         {
-            await output.WriteLineAsync($"  {(change.Kind == ChangeKind.Breaking ? "breaking" : "additive")}  {change.Declaration}: {change.Change}").ConfigureAwait(false);
+            await output.WriteLineAsync($"  {(change.Kind == ChangeKind.Breaking ? "breaking" : "additive")}  {change.Declaration}: {change.Change}", cancellationToken).ConfigureAwait(false);
         }
 
         return breaking == 0;

@@ -99,7 +99,7 @@ internal static class JudgeRun
         IdentityJudgments.Check(ontology, new EntityIris(options.BaseIri), judgment);
         await store.JudgeAsync(ontology, judgment, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync(
-            $"{options.Identity}: {options.First} and {options.Second} judged {(options.Same ? "one thing" : "two things")} by {options.By}; the next pass takes it in.").ConfigureAwait(false);
+            $"{options.Identity}: {options.First} and {options.Second} judged {(options.Same ? "one thing" : "two things")} by {options.By}; the next pass takes it in.", cancellationToken).ConfigureAwait(false);
     }
 }
 

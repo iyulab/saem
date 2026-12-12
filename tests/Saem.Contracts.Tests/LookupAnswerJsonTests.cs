@@ -16,7 +16,7 @@ public class LookupAnswerJsonTests
 
     private static readonly SourceRecord Erp = new("erp", "suppliers", "S-7");
 
-    private static JsonElement Value(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Value(string json) => JsonElement.Parse(json);
 
     private static string Write(LookupAnswer answer) => JsonSerializer.Serialize(answer, ContractJson.Default.LookupAnswer);
 

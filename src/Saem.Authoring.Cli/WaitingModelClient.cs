@@ -30,7 +30,7 @@ internal sealed class WaitingModelClient(IModelClient inner, TextWriter log, Tim
         {
             await done.CancelAsync().ConfigureAwait(false);
             await talking.ConfigureAwait(false);
-            await log.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"model call {call} came back after {(int)watch.Elapsed.TotalSeconds} s")).ConfigureAwait(false);
+            await log.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"model call {call} came back after {(int)watch.Elapsed.TotalSeconds} s"), CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -41,7 +41,7 @@ internal sealed class WaitingModelClient(IModelClient inner, TextWriter log, Tim
         {
             while (await timer.WaitForNextTickAsync(stop).ConfigureAwait(false))
             {
-                await log.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"still waiting for the model (call {call}, {(int)watch.Elapsed.TotalSeconds} s) — a model that thinks takes minutes")).ConfigureAwait(false);
+                await log.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"still waiting for the model (call {call}, {(int)watch.Elapsed.TotalSeconds} s) — a model that thinks takes minutes"), stop).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)

@@ -65,7 +65,7 @@ public sealed class CatalogConfirmSettlementTests : IAsyncLifetime
         Assert.True(settlement.GetProperty("recorded").GetBoolean());
         Assert.Equal((3, 2), (settlement.GetProperty("proposals").GetInt32(), settlement.GetProperty("taken").GetInt32()));
 
-        var lines = (await File.ReadAllLinesAsync(_records, TestContext.Current.CancellationToken)).Select(l => JsonDocument.Parse(l).RootElement).ToList();
+        var lines = (await File.ReadAllLinesAsync(_records, TestContext.Current.CancellationToken)).Select(l => JsonElement.Parse(l)).ToList();
         Assert.Equal(["entityType:Equipment", "entityType:Shift", "relation:on_line"], lines.Select(l => l.GetProperty("id").GetString()));
         Assert.Equal(["yes", "no", "yes"], lines.Select(l => l.GetProperty("values").GetProperty("taken").GetString()));
         Assert.All(lines, l => Assert.Equal(Pass, l.GetProperty("batch").GetString()));

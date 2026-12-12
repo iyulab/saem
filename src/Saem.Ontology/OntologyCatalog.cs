@@ -77,6 +77,6 @@ public static class OntologyFile
     public static string ToIndentedJson(IReadOnlyList<Declaration> declarations)
     {
         ArgumentNullException.ThrowIfNull(declarations);
-        return JsonSerializer.Serialize(declarations, Indented.GetTypeInfo(typeof(IReadOnlyList<Declaration>))) + "\n";
+        return JsonSerializer.Serialize(declarations, Indented.GetTypeInfo<IReadOnlyList<Declaration>>()) + "\n";
     }
 }

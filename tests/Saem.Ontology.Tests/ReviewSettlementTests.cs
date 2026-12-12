@@ -24,7 +24,7 @@ public sealed class ReviewSettlementTests
 
     private static Dictionary<string, JsonElement> Settle(IReadOnlyList<Declaration> inForce, string? settledBy = null) =>
         ReviewSettlement.Lines(Proposed, inForce, SettledAt, settledBy)
-            .Select(line => JsonDocument.Parse(line).RootElement.Clone())
+            .Select(line => JsonElement.Parse(line))
             .ToDictionary(r => r.GetProperty("id").GetString()!);
 
     [Theory]

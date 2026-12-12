@@ -13,7 +13,7 @@ public class LookupAnswerTests
 
     private static readonly SourceRecord Erp = new("erp", "suppliers", "S-7");
 
-    private static JsonElement Value(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Value(string json) => JsonElement.Parse(json);
 
     [Theory]
     [InlineData("S-7", true)]

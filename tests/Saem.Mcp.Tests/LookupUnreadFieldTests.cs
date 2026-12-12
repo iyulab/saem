@@ -101,7 +101,7 @@ public sealed class LookupUnreadFieldTests
         Assert.Equal(0, result.StructuredContent!.Value.GetProperty("claims").GetArrayLength());
         Assert.Equal(2, result.StructuredContent!.Value.GetProperty("unread").GetArrayLength());
         var line = Assert.Single(server.Logs.Lines, l => l.StartsWith("interaction ", StringComparison.Ordinal));
-        var interaction = JsonDocument.Parse(line[line.IndexOf('{', StringComparison.Ordinal)..]).RootElement;
+        var interaction = JsonElement.Parse(line[line.IndexOf('{', StringComparison.Ordinal)..]);
         Assert.Equal(("answered", 2), (interaction.GetProperty("outcome").GetString(), interaction.GetProperty("unreadFields").GetInt32()));
         Assert.Contains(server.Logs.Lines, l => l.Contains("\"saem_unread_fields\":2", StringComparison.Ordinal));
         Assert.DoesNotContain(Mine, string.Join('\n', server.Logs.Lines), StringComparison.Ordinal);

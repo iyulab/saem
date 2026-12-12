@@ -25,13 +25,13 @@ public sealed class CatalogDraftApiTests : IAsyncLifetime
         ]
         """;
 
-    private static readonly JsonElement Written = JsonDocument.Parse("""
+    private static readonly JsonElement Written = JsonElement.Parse("""
         [
           { "kind": "entityType", "name": "Line", "system": "mes", "table": "lines", "key": "line_id", "fields": { "name": "name" } },
           { "kind": "entityType", "name": "Equipment", "system": "mes", "table": "equipment", "key": "equip_id", "fields": { "line": "line_id" } },
           { "kind": "relation", "name": "on_line", "from": "Equipment", "via": "line", "to": "Line" }
         ]
-        """).RootElement;
+        """);
 
     private AdminServer _server = null!;
     private string _draft = "";
@@ -70,7 +70,7 @@ public sealed class CatalogDraftApiTests : IAsyncLifetime
         Assert.NotEqual(read.GetProperty("draft").GetString(), written);
         Assert.Contains(shown.GetProperty("changes").EnumerateArray(), c => c.GetProperty("declaration").GetString() == "relation on_line");
         // The file holds the declarations in the catalog file's form, and the catalog in force is untouched.
-        var file = JsonDocument.Parse(await File.ReadAllTextAsync(_draft, ct)).RootElement;
+        var file = JsonElement.Parse(await File.ReadAllTextAsync(_draft, ct));
         Assert.Equal(3, file.GetArrayLength());
         Assert.Equal(InForce, await File.ReadAllTextAsync(_server.OntologyFile, ct));
     }
@@ -102,7 +102,7 @@ public sealed class CatalogDraftApiTests : IAsyncLifetime
         File.Delete(_draft);
         using var first = await builder.PutAsJsonAsync("api/catalog/draft", new { draft = (string?)null, declarations = Written }, ct);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-        Assert.Equal(3, JsonDocument.Parse(await File.ReadAllTextAsync(_draft, ct)).RootElement.GetArrayLength());
+        Assert.Equal(3, JsonElement.Parse(await File.ReadAllTextAsync(_draft, ct)).GetArrayLength());
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class CatalogDraftApiTests : IAsyncLifetime
         using var response = await builder.PutAsJsonAsync("api/catalog/draft", new { draft = (string?)null, declarations = Written }, ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(3, JsonDocument.Parse(await File.ReadAllTextAsync(_draft, ct)).RootElement.GetArrayLength());
+        Assert.Equal(3, JsonElement.Parse(await File.ReadAllTextAsync(_draft, ct)).GetArrayLength());
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class CatalogDraftApiTests : IAsyncLifetime
         using var builder = Builder();
         var read = await builder.GetFromJsonAsync<JsonElement>("api/catalog/draft", ct);
         // The relation names a type nobody declared.
-        var dangling = JsonDocument.Parse("""[ { "kind": "relation", "name": "on_line", "from": "Equipment", "via": "line", "to": "Line" } ]""").RootElement;
+        var dangling = JsonElement.Parse("""[ { "kind": "relation", "name": "on_line", "from": "Equipment", "via": "line", "to": "Line" } ]""");
 
         using var response = await builder.PutAsJsonAsync("api/catalog/draft", new { draft = read.GetProperty("draft").GetString(), declarations = dangling }, ct);
 

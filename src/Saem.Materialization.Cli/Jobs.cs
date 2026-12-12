@@ -142,7 +142,14 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
 
         if (running is not null)
         {
-            await Task.WhenAny(running.Done.Task, Task.Delay(patience, time)).ConfigureAwait(false);
+            try
+            {
+                await running.Done.Task.WaitAsync(patience, time).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // Out of patience: the host stops anyway, and the job's own cancellation ends it.
+            }
         }
     }
 

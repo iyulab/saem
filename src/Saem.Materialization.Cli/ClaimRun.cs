@@ -71,7 +71,7 @@ internal static class ClaimRun
         await output.WriteLineAsync(
             before == options.Group ? $"group {options.Group}: the store is already this group's."
             : before is null ? $"group {options.Group}: the store named no group and is now this group's."
-            : $"group {options.Group}: the store was the group {before}'s and is now this group's.").ConfigureAwait(false);
+            : $"group {options.Group}: the store was the group {before}'s and is now this group's.", cancellationToken).ConfigureAwait(false);
     }
 }
 
