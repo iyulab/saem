@@ -113,7 +113,7 @@ public sealed class CatalogConfirmLiveTests : IAsyncLifetime
         Assert.Equal("answered", answered.GetProperty("kind").GetString());
         Assert.Equal(Canary, Assert.Single(answered.GetProperty("claims").EnumerateArray()).GetProperty("value").GetString());
         Assert.Equal(view.GetProperty("draft").GetString(), answered.GetProperty("catalogVersion").GetString());
-        Assert.Equal("pat", JsonDocument.Parse(Assert.Single(await File.ReadAllLinesAsync(_confirmations, ct))).RootElement.GetProperty("by").GetString());
+        Assert.Equal("pat", JsonElement.Parse(Assert.Single(await File.ReadAllLinesAsync(_confirmations, ct))).GetProperty("by").GetString());
     }
 
     private static async Task<string> TokenAsync(string person, CancellationToken ct)
