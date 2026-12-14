@@ -42,14 +42,14 @@ services:
         aliases: [issuer.localhost]
 
   forms-db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_PASSWORD: ${SAEM_PG_PASSWORD}
       POSTGRES_DB: forms
       MORPH_PASSWORD: ${SAEM_MORPH_DB_PASSWORD}
       FORMBASE_PASSWORD: ${SAEM_FORMBASE_DB_PASSWORD}
     volumes:
-      - forms-db:/var/lib/postgresql/data
+      - forms-db:/var/lib/postgresql
       - ./init-db.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
       <<: *probe
