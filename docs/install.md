@@ -105,6 +105,10 @@ docker compose -f deploy/compose.yaml --profile author --profile check --profile
 rm deploy/.env                                        # then `sh deploy/install.sh` makes a new install
 ```
 
+An install made before the forms database moved to PostgreSQL 19 keeps its data in a PostgreSQL 17 volume, and the
+database refuses to start on it (the 18 and later image finds the old data where it now keeps its own). It is an
+evaluation install: remove it as above and install again.
+
 ## Replace a secret
 
 Each group's executor accepts the secret the admin API presents to it. To replace `g-plant`'s, put a new value in `deploy/.env` as

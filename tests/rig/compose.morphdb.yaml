@@ -20,7 +20,7 @@ services:
       - "127.0.0.1:${SAEM_RIG_ISSUER_PORT:-58080}:8080"
 
   forms-db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_PASSWORD: rig-superuser-local-only
       POSTGRES_DB: forms
@@ -33,7 +33,7 @@ services:
 
   forms:
     # The first release that accepts tokens; SAEM_RIG_MORPHDB_IMAGE runs another (a local build, say).
-    image: ${SAEM_RIG_MORPHDB_IMAGE:-ghcr.io/iyulab/morphdb:0.43.0}
+    image: ${SAEM_RIG_MORPHDB_IMAGE:-ghcr.io/iyulab/morphdb:0.43.2}
     environment:
       ConnectionStrings__MorphDB: Host=forms-db;Port=5432;Database=forms;Username=morph;Password=rig-morph-local-only
       Security__MasterSecret: rig-forms-master-local-only
