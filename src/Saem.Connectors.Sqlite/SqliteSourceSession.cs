@@ -13,8 +13,11 @@ namespace Saem.Connectors.Sqlite;
 /// </summary>
 internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
 {
+    private static readonly string[] TextOrIntegerTypes = ["INT", "CHAR", "CLOB", "TEXT"];
+
     private readonly SqliteConnection _connection;
     private readonly SqliteTransaction _transaction;
+    private readonly Dictionary<(string Table, string Column), bool> _indexable = [];
 
     private SqliteSourceSession(SqliteConnection connection, SqliteTransaction transaction)
     {
@@ -52,7 +55,8 @@ internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
         string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(columns);
-        await using var command = Command(SelectWhere(table, keyColumn, keyColumn, columns, limit: null), ("value", key));
+        await using var command = Command(
+            SelectWhere(table, keyColumn, keyColumn, columns, limit: null, await IsIndexableAsync(table, keyColumn, cancellationToken).ConfigureAwait(false)), ("value", key));
         return await ListAsync(command, columns, cancellationToken).ConfigureAwait(false);
     }
 
@@ -62,7 +66,8 @@ internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
     {
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
-        await using var command = Command(SelectWhere(table, keyColumn, column, columns, limit), ("value", value));
+        await using var command = Command(
+            SelectWhere(table, keyColumn, column, columns, limit, await IsIndexableAsync(table, column, cancellationToken).ConfigureAwait(false)), ("value", value));
         return await ListAsync(command, columns, cancellationToken).ConfigureAwait(false);
     }
 
@@ -101,6 +106,29 @@ internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
             yield return row;
         }
     }
+
+    /// <summary>
+    /// Whether the column may be compared as itself before it is compared as text (see <see cref="SelectWhere"/>): it is declared with
+    /// text or integer affinity, so a value and the text it casts to are equal. An integer in an undeclared column, or in a
+    /// view's expression, equals no text, and whether a real's text reads back as the same number is up to the SQLite version, so for
+    /// those the text comparison stands alone. Asked once per column in a session.
+    /// </summary>
+    private async ValueTask<bool> IsIndexableAsync(string table, string column, CancellationToken cancellationToken)
+    {
+        if (_indexable.TryGetValue((table, column), out var known))
+        {
+            return known;
+        }
+
+        await using var command = Command(
+            "SELECT type FROM pragma_table_info(@table) WHERE name = @column COLLATE NOCASE", ("table", table), ("column", column));
+        var type = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
+        return _indexable[(table, column)] = HasTextOrIntegerAffinity(type);
+    }
+
+    /// <summary>SQLite's own rule for a declared type's affinity, for the two that matter here.</summary>
+    internal static bool HasTextOrIntegerAffinity(string? type) =>
+        type is not null && TextOrIntegerTypes.Any(t => type.Contains(t, StringComparison.OrdinalIgnoreCase));
 
     private SqliteCommand Command(string sql, params (string Name, string Value)[] parameters)
     {
@@ -154,11 +182,15 @@ internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
         $"CAST({Identifier(keyColumn)} AS TEXT){(columns.Count == 0 ? "" : ", " + string.Join(", ", columns.Select(Identifier)))}";
 
     /// <summary>
-    /// <c>SELECT CAST(key AS TEXT), columns… FROM table WHERE CAST(column AS TEXT) = @value ORDER BY 1 [LIMIT n]</c>. The names come
-    /// from the ontology and are quoted as identifiers all the same.
+    /// <c>SELECT CAST(key AS TEXT), columns… FROM table WHERE [column = @value AND] CAST(column AS TEXT) = @value ORDER BY 1 [LIMIT n]</c>.
+    /// The names come from the ontology and are quoted as identifiers all the same. A cast around the column alone is read as a
+    /// function of every row, so the table is scanned for each key; where the column allows it (<paramref name="indexable"/>) it is
+    /// compared as itself first, and the source's index decides which rows are looked at. The text comparison keeps the spelling exact.
     /// </summary>
-    internal static string SelectWhere(string table, string keyColumn, string column, IReadOnlyList<string> columns, int? limit) =>
-        $"SELECT {Columns(keyColumn, columns)} FROM {Identifier(table)} WHERE CAST({Identifier(column)} AS TEXT) = @value ORDER BY 1"
+    internal static string SelectWhere(string table, string keyColumn, string column, IReadOnlyList<string> columns, int? limit, bool indexable) =>
+        $"SELECT {Columns(keyColumn, columns)} FROM {Identifier(table)} WHERE "
+        + (indexable ? $"{Identifier(column)} = @value AND " : "")
+        + $"CAST({Identifier(column)} AS TEXT) = @value ORDER BY 1"
         + (limit is { } n ? " LIMIT " + n.ToString(CultureInfo.InvariantCulture) : "");
 
     /// <summary><c>SELECT CAST(key AS TEXT), columns… FROM table ORDER BY 1</c> — every row, in key order as text.</summary>

@@ -49,6 +49,49 @@ public class SqliteSourceTests
         Assert.Equal(rows, (await session.ReadAsync(table, "id", key, [], Ct)).Count);
     }
 
+    /// <summary>A key is found through the source's index, not by reading every row: what a lookup costs does not grow with the table.</summary>
+    [Theory]
+    [InlineData("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")]
+    [InlineData("CREATE TABLE t (id TEXT PRIMARY KEY, v TEXT)")]
+    [InlineData("CREATE TABLE t (id VARCHAR(40) UNIQUE, v TEXT)")]
+    public void A_typed_key_is_searched_by_its_index(string schema)
+    {
+        using var file = new SqliteFile(schema);
+        using var connection = new SqliteConnection($"Data Source={file.Path};Mode=ReadOnly;Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + SqliteSourceSession.SelectWhere("t", "id", "id", ["v"], limit: null, indexable: true);
+        command.Parameters.AddWithValue("@value", "7");
+        using var reader = command.ExecuteReader();
+
+        Assert.True(reader.Read());
+        Assert.StartsWith("SEARCH", reader.GetString(3), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("INTEGER", true)]
+    [InlineData("bigint", true)]
+    [InlineData("varchar(40)", true)]
+    [InlineData("TEXT", true)]
+    [InlineData("REAL", false)]
+    [InlineData("DECIMAL(10,2)", false)]
+    [InlineData("BLOB", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_a_text_or_integer_column_is_compared_as_itself(string? type, bool expected) =>
+        Assert.Equal(expected, SqliteSourceSession.HasTextOrIntegerAffinity(type));
+
+    /// <summary>Where a value is not equal to the text it casts to, the text alone names the row: an integer in an undeclared column or a view's expression.</summary>
+    [Fact]
+    public async Task A_row_is_named_by_its_text_where_the_column_does_not_equal_it()
+    {
+        using var file = new SqliteFile("CREATE TABLE t (id); INSERT INTO t VALUES (7); CREATE VIEW named AS SELECT id + 0 AS id FROM t;");
+        await using var session = await OpenAsync(file);
+
+        Assert.Single(await session.ReadAsync("t", "id", "7", [], Ct));
+        Assert.Single(await session.ReadAsync("named", "id", "7", [], Ct));
+    }
+
     [Fact]
     public async Task A_find_returns_the_rows_a_field_names_in_key_order_up_to_the_limit()
     {
