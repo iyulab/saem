@@ -391,13 +391,20 @@ public enum FieldKind
 public sealed record SourceRecord(string System, string Table, string Record)
 {
     /// <summary>
-    /// When saem read the record from its source to state the value — the moment the value is as of. Every
-    /// source of an answer is read at the moment the lookup is asked, as the person, so this is the age of
-    /// what the answer says; null where the record is named without having been read (an edge built ahead
-    /// of time names the record it was built from).
+    /// When saem read the record to state the value — the moment the value is as of, unless it was read from a
+    /// copy (<see cref="AsOf"/>). Every source of an answer is read at the moment the lookup is asked, so this is
+    /// the age of what the answer says; null where the record is named without having been read (an edge built
+    /// ahead of time names the record it was built from).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ReadAt { get; init; }
+
+    /// <summary>
+    /// Where the record was read from a copy collected from the source: the time up to which that copy had caught up
+    /// with it. The value is as of then, not as of <see cref="ReadAt"/>. Null when the source itself was read.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? AsOf { get; init; }
 
     /// <summary>
     /// Where the table is a projection of documents kept elsewhere (a form's records), and that projection is
@@ -465,7 +472,7 @@ public sealed record Hop(string Relation, EntityKey From, EntityKey To)
 
     /// <summary>
     /// When <see cref="Partition"/>'s edges were read from the sources — the start of the pass that built
-    /// them; null when the hop followed a field, or the partition does not say. The entity the hop led to was
+    /// them, or, where it read a copy of a source that was current only to an earlier time, that time; null when the hop followed a field, or the partition does not say. The entity the hop led to was
     /// read again as the person, so what is stated of it is current; what the time bounds is the walk: an
     /// entity that came to lead here after it has no edge yet, and is not among the answers.
     /// </summary>
@@ -508,6 +515,13 @@ public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, 
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SourceProjection? Projection { get; init; }
+
+    /// <summary>
+    /// Where what returned nothing is a copy collected from the source: the time up to which that copy had caught up
+    /// with it. What came to the source after that was not looked at. Null when the source itself was asked.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? AsOf { get; init; }
 
     /// <summary>
     /// What a refusal means, worded so it cannot be read as absence. Carried in every refusal so a

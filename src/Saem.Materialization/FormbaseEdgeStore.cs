@@ -26,7 +26,8 @@ namespace Saem.Materialization;
 /// <para>
 /// A pass also files when it began reading the sources — one record of a second form type,
 /// <see cref="PassFormType"/> — once its edges are in: the edges are the sources as read from then on, so a
-/// row a source gained after that time may have no edge yet (<see cref="AsOfAsync"/>).
+/// row a source gained after that time may have no edge yet (<see cref="AsOfAsync"/>). Where a row was read from a copy of
+/// its source that had caught up to an earlier time only, that earlier time is filed instead.
 /// </para>
 /// <para>
 /// A pass may have read some relations in part — only the rows changed since the last one
@@ -138,7 +139,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
         // The edges are read from the sources as they are enumerated, from here on — all of them before any is written: whether an
         // entity is one row or several is known only once every row of its relation has been read.
         var readFrom = _time.GetUtcNow();
-        var (given, contradictory, read) = await ReadAsync(rows, cancellationToken).ConfigureAwait(false);
+        var (given, contradictory, read) = await ReadAsync(Dated(rows, asOf => readFrom = asOf < readFrom ? asOf : readFrom, cancellationToken), cancellationToken).ConfigureAwait(false);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         int written = 0, unchanged = 0, retired = 0;
         foreach (var (key, row) in given)
@@ -315,6 +316,21 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
         };
     }
 
+    /// <summary>The rows as they are, telling <paramref name="copied"/> up to when each one read from a copy is current.</summary>
+    private static async IAsyncEnumerable<EdgeRow> Dated(
+        IAsyncEnumerable<EdgeRow> rows, Action<DateTimeOffset> copied, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var row in rows.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            if (row.AsOf is { } asOf)
+            {
+                copied(asOf);
+            }
+
+            yield return row;
+        }
+    }
+
     /// <summary>
     /// Every row of a pass, read to its end, told apart: the rows that are each one entity of their relation, by the record key
     /// their edge is filed under and in the order read, and the entities more than one row is, in key order. Rows of one entity
@@ -351,8 +367,9 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
         contradictory.Count == 0 ? [] : [.. contradictory.Take(ContradictionsCited).Select(c => c.Entity)];
 
     /// <summary>
-    /// When the latest pass began reading the sources — the time the held edges are as of: an edge a source
-    /// row gained after it may be missing. Null before a pass has filed one (a store a pass of an earlier
+    /// When the latest pass began reading the sources — or up to when the oldest copy it read in place of one was
+    /// current, when that is earlier: the time the held edges are as of, so an edge a source row gained after it
+    /// may be missing. Null before a pass has filed one (a store a pass of an earlier
     /// version wrote has edges and no time).
     /// </summary>
     public async Task<DateTimeOffset?> AsOfAsync(CancellationToken cancellationToken = default)

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A collected copy of other systems' tables, served over HTTP and read at query time. The service knows applications, not
+    people, so a deployment attaches one only by declaring the group that may see it whole. What it holds is as of when the copy
+    last caught up with its source, and every read says so.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Saem.Query\Saem.Query.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Saem.Connectors.CollectedCopy.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,7 +1,7 @@
 namespace Saem.Materialization.Cli;
 
 /// <summary>What a group's store holds, in counts and times — no edge and no entity is named, so nothing of a record is in it.</summary>
-/// <param name="AsOf">When the latest pass began reading the sources: the time the held edges are as of; null before a pass filed one.</param>
+/// <param name="AsOf">When the latest pass began reading the sources, or up to when the oldest copy it read in place of one was current: the time the held edges are as of; null before a pass filed one.</param>
 /// <param name="Relations">Each declared relation: the edges held and where its last incremental read left off.</param>
 /// <param name="Identities">Each declared identity: the things and members held, and the pairs awaiting a person.</param>
 internal sealed record GroupStatus(DateTimeOffset? AsOf, IReadOnlyList<RelationStatus> Relations, IReadOnlyList<IdentityStatus> Identities)

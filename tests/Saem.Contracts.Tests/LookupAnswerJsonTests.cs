@@ -179,6 +179,22 @@ public class LookupAnswerJsonTests
         Assert.DoesNotContain("catalogVersion", bare, StringComparison.Ordinal);
     }
 
+    /// <summary>A source read from a copy, and a refusal at one, say up to when the copy is current; nothing is said of a source read itself.</summary>
+    [Fact]
+    public void What_a_copy_is_current_to_travels_with_a_source_and_a_refusal_and_is_left_out_otherwise()
+    {
+        var asOf = new DateTimeOffset(2026, 12, 17, 1, 2, 3, TimeSpan.Zero);
+        var answered = Write(new Answered([new Claim(Supplier, "name", Value("\"Acme\""), [Erp with { AsOf = asOf }], [[]])]));
+        var refused = Write(new Refused(new Refusal(RefusalReason.NoVisibleResult, 0, null, "erp") { AsOf = asOf }));
+
+        Assert.Contains("\"asOf\":\"2026-12-17T01:02:03+00:00\"", answered, StringComparison.Ordinal);
+        Assert.Equal(asOf, Assert.IsType<Answered>(Read(answered)).Claims[0].Sources[0].AsOf);
+        Assert.Equal(asOf, Assert.IsType<Refused>(Read(refused)).Refusal.AsOf);
+        Assert.DoesNotContain("asOf", Write(new Answered([new Claim(Supplier, "name", Value("\"Acme\""), [Erp], [[]])])), StringComparison.Ordinal);
+        var defs = ContractSchema.Answer.GetProperty("$defs");
+        Assert.All(["sourceRecord", "refusal"], d => Assert.Equal("date-time", defs.GetProperty(d).GetProperty("properties").GetProperty("asOf").GetProperty("format").GetString()));
+    }
+
     /// <summary>F-17 ③: a source and a refusal say how far a projection is behind by name, and nothing when it is current.</summary>
     [Fact]
     public void A_projection_behind_its_documents_travels_by_name_and_is_left_out_when_current()

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Saem.Connectors.CollectedCopy;
 using Saem.Connectors.MorphDb;
 using Saem.Connectors.MySql;
 using Saem.Connectors.Postgres;
@@ -58,6 +59,13 @@ public sealed class SourceOptions
     public Dictionary<string, string> Sqlite { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Copies collected from other systems and served over HTTP, by the system name the ontology declares. The service gives an
+    /// application a key and knows no people, so each must also be declared under <see cref="Declared"/> — the group that may see
+    /// it whole. Data meant for different groups is configured as one system for each, with a key that reads only its own.
+    /// </summary>
+    public Dictionary<string, CollectedCopyOptions> CollectedCopies { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Sources that cannot tell one person from another, by system name — one login reads everything, so there are no
     /// person's rules for saem to read through. Each is attached only by declaring the group that may see it whole
     /// (<see cref="DeclaredSourceOptions"/>): its members read it through the declared login, and anyone else is shown
@@ -91,6 +99,16 @@ public sealed class MorphDbSourceOptions
     public string Audience { get; set; } = "";
 }
 
+/// <summary>One collected copy: the service that answers from it, and the application key it is read with.</summary>
+public sealed class CollectedCopyOptions
+{
+    /// <summary>The service's base address.</summary>
+    public string Url { get; set; } = "";
+
+    /// <summary>The key the service gave this application.</summary>
+    public string Key { get; set; } = "";
+}
+
 /// <summary>
 /// One MySQL source that logs a person in with a token exchanged for it (the server's OpenID Connect login):
 /// where it is, and the audience its tokens must carry. The account a session logs in as is named by the
@@ -114,7 +132,7 @@ public sealed class DeclaredSourceOptions
     /// <summary>The one group whose members may read the source; no default — a source declared for no group is not attached.</summary>
     public string Group { get; set; } = "";
 
-    /// <summary>The login the source is read with, for a source that takes one (PostgreSQL, MySQL); none for SQLite.</summary>
+    /// <summary>The login the source is read with, for a source that takes one (PostgreSQL, MySQL); none for a SQLite file or a collected copy.</summary>
     public PasswordLogin? Login { get; set; }
 }
 
@@ -189,8 +207,33 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             _declaredSources[system] = (DeclaredGroup(system), _ => file.Open());
         }
 
+        foreach (var (system, copy) in _options.CollectedCopies)
+        {
+            if (string.IsNullOrWhiteSpace(copy.Url) || string.IsNullOrWhiteSpace(copy.Key))
+            {
+                throw new InvalidOperationException($"The collected copy '{system}' is read with a key: name the service's address and the key it gave this application.");
+            }
+
+            Add(system, () => true);
+            var http = httpClients.CreateClient("CollectedCopy:" + system);
+            http.BaseAddress = new Uri(copy.Url.EndsWith('/') ? copy.Url : copy.Url + "/");
+            var key = copy.Key;
+            var open = new CollectedCopySource(http).As(_ => ValueTask.FromResult(key));
+            _declaredSources[system] = (DeclaredGroup(system), _ => open);
+        }
+
         foreach (var (system, declared) in _options.Declared)
         {
+            if (_options.CollectedCopies.ContainsKey(system))
+            {
+                if (declared.Login is not null)
+                {
+                    throw new InvalidOperationException($"The collected copy '{system}' is declared with a login, and it is read with its key: leave the login out.");
+                }
+
+                continue;
+            }
+
             if (_options.Sqlite.ContainsKey(system))
             {
                 if (declared.Login is not null)
@@ -205,7 +248,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             {
                 // A token source tells people apart by their tokens; declaring it visible whole would throw that away.
                 throw new InvalidOperationException(
-                    $"The source '{system}' is declared visible to a group, and it is not a PostgreSQL, MySQL or SQLite source configured here: only a source that cannot tell people apart is declared.");
+                    $"The source '{system}' is declared visible to a group, and it is not a PostgreSQL, MySQL or SQLite source or a collected copy configured here: only a source that cannot tell people apart is declared.");
             }
 
             if (_options.PasswordLogins.ContainsKey(system))

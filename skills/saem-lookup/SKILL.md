@@ -23,6 +23,8 @@ item, read the item's name field. One lookup answers it; do not walk step by ste
 - `kind: answered` - facts, each a claim (`entity`, `field`, `value`) with `sources` (the record each value was read from) and the
   `path` of relations followed. **Cite sources for every value you state, and cite the sources of the hops too** (`path[].source`):
   the record that named the next entity is part of why the answer is what it is.
+- `asOf` on a source - the record was read from a copy of that system, current up to that time and not up to `readAt`. State the
+  value as of `asOf` when the question is about now. On a refusal it means the same: what came to the system since was not looked at.
 - `unread` on an answer - fields saem read and does not state, each with a `reason` and `sources`. A field listed there is **not
   empty**: with `skippedAtProjection`, the form document the source names holds a value its projection could not put in the table.
   Say the value is in that document and was not read here; do not report the field as blank. An answer may have no claim at all and

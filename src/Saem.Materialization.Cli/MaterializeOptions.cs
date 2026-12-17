@@ -32,9 +32,11 @@ internal sealed record MaterializeOptions(
           --sources <file>               JSON object: system -> how this group's account reads it —
                                          { "postgres": "<connection>", "user": "<login>" },
                                          { "mysql": "<connection>", "user": "<login>" },
-                                         { "morphdb": "<url>", "projectId": "<id>" } or
+                                         { "morphdb": "<url>", "projectId": "<id>" },
+                                         { "copy": "<url>", "visibleTo": "<group>" } or
                                          { "sqlite": "<file>", "visibleTo": "<group>" }. Connection strings name no login.
-                                         A SQLite file has no logins: it names the one group that may see it whole,
+                                         A SQLite file has no logins, and a collected copy is read with an
+                                         application's key: each names the one group that may see it whole,
                                          and a pass for another group is refused before anything is read.
                                          Any other system may add "visibleTo": "<group>" when its account is shared
                                          by more than one group — a pass for another group is then refused the same way.
@@ -49,7 +51,7 @@ internal sealed record MaterializeOptions(
                                          is read whole. Identities are not matched — a thing needs every member read.
 
         Environment:
-          SAEM_SOURCE_SECRET_<SYSTEM>    The group account's password (postgres, mysql) or bearer secret (morphdb) for
+          SAEM_SOURCE_SECRET_<SYSTEM>    The group account's password (postgres, mysql) or bearer secret (morphdb, copy) for
                                          each system in the sources file (a SQLite system takes none) — e.g. SAEM_SOURCE_SECRET_MES for "mes".
           SAEM_STORE_TOKEN               One of the store Formbase's access keys (Formbase:Access:Keys), sent as a bearer token.
 

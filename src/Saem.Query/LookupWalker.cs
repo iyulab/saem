@@ -11,7 +11,8 @@ namespace Saem.Query;
 /// person the lookup is for. The answer is built from what the reads returned and nothing else;
 /// where a read returns nothing, the lookup is refused at that hop. A field whose column is empty because
 /// a projection could not put the document's value there is not stated as empty: the answer says it was
-/// read and is not stated (<see cref="Answered.Unread"/>).
+/// read and is not stated (<see cref="Answered.Unread"/>). A session that reads a copy of its source (<see cref="ICopiedSource"/>)
+/// says up to when the copy is current, and so does every source record and refusal that comes of it.
 /// <para>
 /// A step that walks a relation backwards — anywhere in the path — asks the person's materialized partitions which entities
 /// lead to the one reached, then reads each of those as the person — keeping only the ones the source
@@ -110,7 +111,7 @@ public sealed class LookupWalker
                 var found = await FindAsync(open, sessions, at, where, MaxCandidatesPerStep + 1, cancellationToken).ConfigureAwait(false);
                 if (found.Count == 0)
                 {
-                    return Refuse(0, null, at.System, await StateAsync(states, at, cancellationToken).ConfigureAwait(false));
+                    return Refuse(0, null, at.System, await StateAsync(states, at, cancellationToken).ConfigureAwait(false), AsOf(open, at));
                 }
 
                 if (found.Count > MaxCandidatesPerStep)
@@ -134,7 +135,7 @@ public sealed class LookupWalker
 
                     var projection = await StateAsync(states, at, cancellationToken).ConfigureAwait(false);
                     return new Candidates([.. found.Select(row => new Candidate(
-                        new EntityKey(at.Name, row.Key), new SourceRecord(at.System, at.Table, RecordOf(at, row)) { ReadAt = readAt, Projection = projection }))]);
+                        new EntityKey(at.Name, row.Key), new SourceRecord(at.System, at.Table, RecordOf(at, row)) { ReadAt = readAt, AsOf = AsOf(open, at), Projection = projection }))]);
                 }
 
                 key = at.Normalize(found[0].Key);
@@ -214,7 +215,7 @@ public sealed class LookupWalker
 
                 if (walked.Count == 0)
                 {
-                    return With(Refuse(hop + 1, step.Name, reached.System, reports.Count > 0 ? await StateAsync(states, reached, cancellationToken).ConfigureAwait(false) : null));
+                    return With(Refuse(hop + 1, step.Name, reached.System, reports.Count > 0 ? await StateAsync(states, reached, cancellationToken).ConfigureAwait(false) : null, AsOf(open, reached)));
                 }
 
                 frontier = walked;
@@ -235,7 +236,7 @@ public sealed class LookupWalker
 
             if (survivors.Count == 0)
             {
-                return With(Refuse(hop, hop == 0 ? null : plan.Steps[hop - 1].Name, at.System, await StateAsync(states, at, cancellationToken).ConfigureAwait(false)));
+                return With(Refuse(hop, hop == 0 ? null : plan.Steps[hop - 1].Name, at.System, await StateAsync(states, at, cancellationToken).ConfigureAwait(false), AsOf(open, at)));
             }
 
             if (step is null)
@@ -251,7 +252,7 @@ public sealed class LookupWalker
                 var unread = new List<UnreadField>();
                 foreach (var (branch, row) in survivors)
                 {
-                    Answer(at, row, _time.GetUtcNow(), projection.Behind, skipped, plan.Read, branch.Hops, claims, unread);
+                    Answer(at, row, _time.GetUtcNow(), AsOf(open, at), projection.Behind, skipped, plan.Read, branch.Hops, claims, unread);
                 }
 
                 return With(new Answered(OneClaimPerFact(claims), OneEntryPerField(unread)));
@@ -266,7 +267,7 @@ public sealed class LookupWalker
                 {
                     // The field holds the next entity's key as the next type spells keys.
                     var nextKey = to.Normalize(via);
-                    var followed = new Hop(step.Name, new EntityKey(at.Name, row.Key), new EntityKey(to.Name, nextKey)) { Source = Read(at, row) };
+                    var followed = new Hop(step.Name, new EntityKey(at.Name, row.Key), new EntityKey(to.Name, nextKey)) { Source = Read(open, at, row) };
                     next.Add(new Branch(nextKey, [.. branch.Hops, followed], null));
                 }
             }
@@ -403,7 +404,7 @@ public sealed class LookupWalker
                     Partition = partition,
                     PartitionAsOf = report.AsOf,
                     Identity = step.Identity?.Decision,
-                    Source = Read(from, row),
+                    Source = Read(open, from, row),
                 };
                 next.Add(new Branch(from.Normalize(row.Key), [.. branch.Hops, back], row));
             }
@@ -508,12 +509,13 @@ public sealed class LookupWalker
     /// </summary>
     /// <param name="readAt">When the row came back from its source — taken as each read returns, so a walk that
     /// crosses systems says when each one was read.</param>
+    /// <param name="asOf">Up to when what was read is current, where it is a copy of the source; null for the source itself.</param>
     private static void Answer(
-        EntityTypeDeclaration type, SourceRow row, DateTimeOffset readAt, SourceProjection? projection, SkippedFields skipped,
+        EntityTypeDeclaration type, SourceRow row, DateTimeOffset readAt, DateTimeOffset? asOf, SourceProjection? projection, SkippedFields skipped,
         IReadOnlyList<string> read, IReadOnlyList<Hop> hops, List<Claim> claims, List<UnreadField> unread)
     {
         var entity = new EntityKey(type.Name, row.Key);
-        var source = new SourceRecord(type.System, type.Table, RecordOf(type, row)) { ReadAt = readAt, Projection = projection };
+        var source = new SourceRecord(type.System, type.Table, RecordOf(type, row)) { ReadAt = readAt, AsOf = asOf, Projection = projection };
         foreach (var field in read)
         {
             var column = type.Fields[field];
@@ -583,8 +585,12 @@ public sealed class LookupWalker
     }
 
     /// <summary>The record <paramref name="row"/> is, as read from its source just now.</summary>
-    private SourceRecord Read(EntityTypeDeclaration type, SourceRow row) =>
-        new(type.System, type.Table, RecordOf(type, row)) { ReadAt = _time.GetUtcNow() };
+    private SourceRecord Read(Dictionary<string, ISourceSession> open, EntityTypeDeclaration type, SourceRow row) =>
+        new(type.System, type.Table, RecordOf(type, row)) { ReadAt = _time.GetUtcNow(), AsOf = AsOf(open, type) };
+
+    /// <summary>Up to when what was read of <paramref name="type"/>'s table is current, where its session reads a copy; null for a source read itself.</summary>
+    private static DateTimeOffset? AsOf(Dictionary<string, ISourceSession> open, EntityTypeDeclaration type) =>
+        open.TryGetValue(type.System, out var session) && session is ICopiedSource copy ? copy.AsOf(type.Table) : null;
 
     private static string RecordOf(EntityTypeDeclaration type, SourceRow row) =>
         type.Record is null ? row.Key : string.Join('/', type.Record.Select(column => Text(row.Values[column]) ?? ""));
@@ -596,8 +602,8 @@ public sealed class LookupWalker
         _ => value.GetRawText(),
     };
 
-    private static Refused Refuse(int atHop, string? relation, string system, SourceProjection? projection = null) =>
-        new(new Refusal(RefusalReason.NoVisibleResult, atHop, relation, system) { Projection = projection });
+    private static Refused Refuse(int atHop, string? relation, string system, SourceProjection? projection = null, DateTimeOffset? asOf = null) =>
+        new(new Refusal(RefusalReason.NoVisibleResult, atHop, relation, system) { Projection = projection, AsOf = asOf });
 }
 
 /// <summary>

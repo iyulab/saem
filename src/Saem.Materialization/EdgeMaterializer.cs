@@ -26,7 +26,11 @@ public sealed record MaterializedEdge(string From, string Relation, string To, S
 /// <param name="Relation">The relation, as the ontology names it.</param>
 /// <param name="From">The IRI of the entity the row is.</param>
 /// <param name="Edge">The edge the row gives; null when it leads nowhere.</param>
-public sealed record EdgeRow(string Relation, string From, MaterializedEdge? Edge);
+public sealed record EdgeRow(string Relation, string From, MaterializedEdge? Edge)
+{
+    /// <summary>Where the row was read from a copy of its source: the time up to which the copy had caught up with it. Null for the source itself.</summary>
+    public DateTimeOffset? AsOf { get; init; }
+}
 
 /// <summary>
 /// Builds the instance edges of every relation the ontology declares, from what the sessions let their
@@ -164,7 +168,10 @@ public sealed class EdgeMaterializer(Ontology.Ontology ontology, EntityIris iris
                         entity,
                         relation.Name,
                         iris.For(relation.To, to.Normalize(target)),
-                        new SourceRecord(from.System, from.Table, from.Record is null ? row.Key : string.Join('/', from.Record.Select(c => Text(row.Values[c]) ?? "")))));
+                        new SourceRecord(from.System, from.Table, from.Record is null ? row.Key : string.Join('/', from.Record.Select(c => Text(row.Values[c]) ?? "")))))
+                    {
+                        AsOf = (session as ICopiedSource)?.AsOf(from.Table),
+                    };
                 }
             }
         }

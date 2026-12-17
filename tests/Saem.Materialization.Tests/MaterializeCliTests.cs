@@ -143,6 +143,21 @@ public sealed class MaterializeCliTests
         Assert.Contains("visibleTo", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A collected copy is read with an application's key, which tells no people apart: its entry names the one group it is visible to, and its key comes from the environment.</summary>
+    [Fact]
+    public void A_collected_copy_names_its_group_and_takes_its_key_from_the_environment()
+    {
+        const string json = """{ "ops": { "copy": "http://copy.test", "visibleTo": "plant" } }""";
+        using (var forPlant = GroupSources.Load(json, name => name == "SAEM_SOURCE_SECRET_OPS" ? "key" : null, "plant"))
+        {
+            Assert.Equal(["ops"], forPlant.Openers.Keys);
+        }
+
+        Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => null, "plant"));
+        Assert.Contains("'office'", Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => "key", "office")).Message, StringComparison.Ordinal);
+        Assert.Contains("visibleTo", Assert.Throws<MaterializeUsageException>(() => GroupSources.Load("""{ "ops": { "copy": "http://copy.test" } }""", _ => "key", null)).Message, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// A system's secret variable is its name with everything but letters and digits made «_» and the letters upper-cased, so two names
     /// can name the same variable. They would then log in with one secret, each as if it were its own: refused, naming both.

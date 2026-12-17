@@ -11,7 +11,7 @@ as a wellspring of knowledge
 > fact it returns carries its source.
 
 **Status: early implementation — nothing is published.** What runs: connectors that read
-PostgreSQL, MySQL, MorphDB, Formbase and SQLite sources; an authoring pass (`saem-author`) that drafts the
+PostgreSQL, MySQL, MorphDB, Formbase and SQLite sources, and copies of other systems served over HTTP; an authoring pass (`saem-author`) that drafts the
 ontology's declarations from Eyu's proposals for a person to review; a lookup walk that reads each hop
 through a session opened as the person it is for; an MCP server whose one lookup tool runs as the
 person a request's bearer token names; and a materialization pass (`saem-materialize`) that keeps
@@ -184,7 +184,8 @@ have cited): with `skippedAtProjection`, the form document holds a value its pro
 stated as an empty field — read the document. An entity whose every asked field is one of these is still answered, with no claim, not refused. A refusal never
 says "does not exist": a source that enforces its own permissions returns no rows both for what is
 absent and for what this person may not see, and saem cannot tell the two apart. An answer is not a
-snapshot: each source record says when it was read (`readAt`), and a walk that crosses systems reads
+snapshot: each source record says when it was read (`readAt`) and, where it was read from a collected copy,
+up to when that copy is current (`asOf`), and a walk that crosses systems reads
 them one after another. Every answer names the version of the ontology it was walked in
 (`catalogVersion`), and `ContractSchema` gives the same shape as a JSON Schema — it holds the rules
 the constructors hold, so a consumer validating against it refuses what the contract cannot build.
@@ -389,8 +390,10 @@ is not taken for anyone else's once passed on.
 
 Each source an answer cites says when saem read it (`readAt`): every source is read at the moment the
 lookup is asked, as the person, so that is the time the value is as of — an agent holding the answer
-knows how old the fact is. A relation walked backwards is found through edges built ahead of time, and
-its hop says when its group's edges were read from the sources (`partitionAsOf`): the entities it leads
+knows how old the fact is. One read from a collected copy is as of an earlier time, which its source says beside it
+(`asOf`: up to when the copy had caught up with the system it was collected from), and a refusal at a copy says the same:
+what came to that system since was not looked at. A relation walked backwards is found through edges built ahead of time, and
+its hop says when its group's edges were read from the sources (`partitionAsOf` — for edges read from a copy, up to when the copy was current): the entities it leads
 to are read again as the person, so what is stated of them is current, but one that came to lead there
 after that time has no edge yet and is not among the answers. After a pass that read only changed rows
 (below), the time is that pass's: a row a long transaction wrote with an earlier change time may still
@@ -567,7 +570,8 @@ they cannot read is absent from the comparison, not filled in.
 
 `Saem.Connectors.Postgres` and `Saem.Connectors.MySql` are the first such sources; `Saem.Connectors.Sqlite`
 reads a SQLite file, which has no logins and is attached only as a declared source (opened read-only, keys
-compared as SQLite casts them to text). Where a database is
+compared as SQLite casts them to text). `Saem.Connectors.CollectedCopy` reads a copy another service collected from its
+source systems and serves over HTTP, also only as a declared source (see «MCP server»). Where a database is
 the system's interface, reading it over its own protocol, as the person, *is* talking to it over its
 own interface: the session logs in with the person's credential (`PostgresSource.As(user, secret)`,
 `MySqlSource.As(user, secret)` — the secret asked for when the session opens and not kept), runs in a
@@ -637,15 +641,15 @@ sources not configured for tokens, take a password login configured per person (
 driver can present a token). The token the request presented is kept only for the exchange and never logged.
 
 A source that cannot tell one person from another — one login reads everything, or no login at all, as with a
-SQLite file — has no rules of the person's for saem to read through. Such a source is attached only by a
+SQLite file, or an application key, as with a collected copy — has no rules of the person's for saem to read through. Such a source is attached only by a
 declaration from whoever answers for its data: the one group that may see it whole (`Sources:Declared:<system>`,
 its `Group` and, for a PostgreSQL or MySQL source, the one `Login` it is read with; a SQLite file under `Sqlite`
-takes none). A member of that group (the token's `groups` claim) reads it through that login; anyone else is shown
+and a copy under `CollectedCopies` take none). A member of that group (the token's `groups` claim) reads it through that login; anyone else is shown
 nothing of it, and a lookup that reaches it is refused as `noVisibleResult`, as when a source shows a person no row
 of theirs. There is no default group, and a source that does tell people apart — a token source, or one with
 logins per person — cannot be declared: the server refuses to start rather than blur what the source would
 have decided. For the materialization pass, a SQLite system in the sources file names the group it is visible to
-(`"visibleTo"`), and a pass for any other group is refused before anything is read. A declared PostgreSQL or MySQL
+(`"visibleTo"`), and a pass for any other group is refused before anything is read; a collected copy does the same. A declared PostgreSQL or MySQL
 source names its group the same way in the sources file, since its one login is shared: the server's declaration
 and the sources file are separate settings, so the group is written in both. A sources file with one
 system of each kind:
@@ -655,12 +659,28 @@ system of each kind:
   "erp":  { "postgres": "Host=erp;Database=erp", "user": "plant_reader" },
   "mes":  { "mysql": "Server=mes;Database=mes", "user": "shared_reader", "visibleTo": "plant" },
   "docs": { "morphdb": "https://morphdb.example/", "projectId": "3f2a8c1e-5b7d-4e19-9a60-2c4d8e7f1b05" },
-  "log":  { "sqlite": "/data/line-log.db", "visibleTo": "plant" }
+  "log":  { "sqlite": "/data/line-log.db", "visibleTo": "plant" },
+  "ops":  { "copy": "https://copies.example/", "visibleTo": "plant" }
 }
 ```
 
 Connection strings name no login and no password; each secret comes from `SAEM_SOURCE_SECRET_<SYSTEM>`
-(`SAEM_SOURCE_SECRET_ERP` for `erp`), and a SQLite system takes none.
+(`SAEM_SOURCE_SECRET_ERP` for `erp`; for a copy, its application key), and a SQLite system takes none.
+
+A **collected copy** is a service that keeps its own copy of tables it collects from other systems and answers reads from it, so
+that the systems are not asked each time. saem asks it `GET datasets/{table}/items` with the application key as a bearer token, a
+condition as `{column}=eq.{value}`, `limit`, and `after` for the next page, and reads a page of `items` (each with the row as
+`content`), `next`, `more` and `currentAsOf`. The type's `table` is the dataset's name, and the columns a lookup compares — the key, and any
+field a start names by value — have to be copied and be ones the service takes conditions on. What to know before attaching one:
+
+- The service knows applications and not people, so a copy is seen whole by its declared group. A system whose rules differ
+  from person to person is read itself, as that person; its rules are in no copy. Tables meant for different groups are configured as
+  one system for each, with a key that reads only those tables.
+- An answer is as of the copy's `currentAsOf`, and says so (`asOf`). When the system behind it stops answering, the copy goes on answering and that
+  time stands still.
+- A service that cannot answer — the table was never collected to its end, the key no longer reads it, the column was never copied — fails the lookup; it
+  is never an empty field or «no rows». A copy that keeps only recent rows returns nothing for an older one, which is refused as any row that is not there.
+- `saem-materialize --changed` reads a copy whole.
 
 Each lookup gets an id of its own — made by the server, never taken from the request (a trace id is the caller's to choose, so
 calls sharing one would otherwise be one interaction); the interaction carries the request's W3C trace id beside it when there is one —
@@ -696,7 +716,8 @@ refuses to start, and a lookup that arrives after the level is raised at run tim
       "MySqlToken": { "ledger": { "ConnectionString": "Server=ledger;Database=ledger;SslMode=Required", "Audience": "ledger" } },
       "MorphDb": { "forms": { "Url": "https://forms.example/", "ProjectId": "…", "Audience": "morphdb" } },
       "Sqlite": { "log": "/data/log.db" },
-      "Declared": { "log": { "Group": "plant" } },
+      "CollectedCopies": { "ops": { "Url": "https://copies.example/", "Key": "…" } },
+      "Declared": { "log": { "Group": "plant" }, "ops": { "Group": "plant" } },
       "TokenExchange": { "TokenEndpoint": "https://issuer.example/realm/token", "ClientId": "saem", "ClientSecret": "…" },
       "PasswordLogins": {
         "mes": { "alice": { "User": "alice_login", "Password": "…" } },

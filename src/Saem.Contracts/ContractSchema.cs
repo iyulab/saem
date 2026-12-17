@@ -78,6 +78,11 @@ public static class ContractSchema
                 "table": { "type": "string" },
                 "record": { "type": "string" },
                 "readAt": { "type": "string", "format": "date-time" },
+                "asOf": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Present when the record was read from a copy collected from the source: the value is as of this time, not readAt."
+                },
                 "projection": { "$ref": "#/$defs/sourceProjection" }
               }
             },
@@ -128,7 +133,12 @@ public static class ContractSchema
                 "relation": { "type": ["string", "null"] },
                 "system": { "type": "string" },
                 "statement": { "type": "string" },
-                "projection": { "$ref": "#/$defs/sourceProjection" }
+                "projection": { "$ref": "#/$defs/sourceProjection" },
+                "asOf": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Present when a copy collected from the source was asked: what came to the source after this time was not looked at."
+                }
               }
             },
             "candidate": {

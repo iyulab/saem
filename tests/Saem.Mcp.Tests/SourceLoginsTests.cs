@@ -245,6 +245,20 @@ public class SourceLoginsTests
         undeclared.Sqlite["log"] = "/data/log.db";
         Refused(undeclared);
 
+        var undeclaredCopy = new SourceOptions();
+        undeclaredCopy.CollectedCopies["ops"] = new CollectedCopyOptions { Url = "http://copy.test", Key = "k" };
+        Refused(undeclaredCopy);
+
+        var keylessCopy = new SourceOptions();
+        keylessCopy.CollectedCopies["ops"] = new CollectedCopyOptions { Url = "http://copy.test" };
+        keylessCopy.Declared["ops"] = new DeclaredSourceOptions { Group = "plant" };
+        Refused(keylessCopy);
+
+        var copyWithLogin = new SourceOptions();
+        copyWithLogin.CollectedCopies["ops"] = new CollectedCopyOptions { Url = "http://copy.test", Key = "k" };
+        copyWithLogin.Declared["ops"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "u", Password = "p" } };
+        Refused(copyWithLogin);
+
         var withLogin = new SourceOptions();
         withLogin.Sqlite["log"] = "/data/log.db";
         withLogin.Declared["log"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "u", Password = "p" } };
@@ -265,6 +279,36 @@ public class SourceLoginsTests
         noLogin.Postgres["erp"] = "Host=erp.test;Database=erp";
         noLogin.Declared["erp"] = new DeclaredSourceOptions { Group = "plant" };
         Refused(noLogin);
+    }
+
+    /// <summary>A collected copy is read with its application key for the declared group's members; the service is not asked at all for anyone else.</summary>
+    [Fact]
+    public async Task A_collected_copy_is_read_with_its_key_by_its_group_and_never_asked_for_anyone_else()
+    {
+        var asked = new List<string?>();
+        var service = new Recorder((request, _) =>
+        {
+            asked.Add(request.Headers.Authorization?.Parameter);
+            return Json(new { currentAsOf = "2026-12-17T01:02:03Z", items = new[] { new { content = new { Id = "1", Body = "kept" } } }, more = false });
+        });
+        var options = new SourceOptions();
+        options.CollectedCopies["ops"] = new CollectedCopyOptions { Url = "http://copy.test", Key = "app-key" };
+        options.Declared["ops"] = new DeclaredSourceOptions { Group = "plant" };
+        var logins = new ConfiguredSourceLogins(Options.Create(options), new Clients(service));
+
+        await using (var session = await logins.SessionsFor(new Person("bob", null) { Groups = ["office"] }, new PresentedToken("t"), "l1").OpenAsync("ops", TestContext.Current.CancellationToken))
+        {
+            Assert.Empty(await session.ReadAsync("Notes", "Id", "1", ["Body"], TestContext.Current.CancellationToken));
+        }
+
+        Assert.Empty(asked);
+
+        await using (var session = await logins.SessionsFor(new Person("alice", null) { Groups = ["plant"] }, new PresentedToken("t"), "l2").OpenAsync("ops", TestContext.Current.CancellationToken))
+        {
+            Assert.Equal("kept", Assert.Single(await session.ReadAsync("Notes", "Id", "1", ["Body"], TestContext.Current.CancellationToken)).Values["Body"].GetString());
+        }
+
+        Assert.Equal(["app-key"], asked);
     }
 
     [Fact]

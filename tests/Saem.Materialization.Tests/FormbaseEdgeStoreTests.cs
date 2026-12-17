@@ -320,6 +320,33 @@ public sealed class FormbaseEdgeStoreTests
         Assert.Equal("saem_edge_passes", (string?)formbase.Passes.Declaration!["tableName"]);
     }
 
+    /// <summary>An edge read from a copy is as of when the copy had caught up, not of when the pass read it: the oldest such time is the pass's.</summary>
+    [Fact]
+    public async Task A_pass_over_a_copy_is_as_of_the_time_the_copy_is_current_to()
+    {
+        var formbase = new FakeFormbase();
+        var started = new DateTimeOffset(2026, 12, 17, 3, 0, 0, TimeSpan.Zero);
+        var store = new FormbaseEdgeStore("g-plant", formbase.Client, time: new FixedClock(started));
+        var edges = new[] { Edge("WO-1", "I-1"), Edge("WO-2", "I-1"), Edge("WO-3", "I-1") };
+        DateTimeOffset?[] asOf = [null, started.AddMinutes(-9), started.AddMinutes(-2)];
+
+        var write = await store.MergeAsync(
+            Rows(edges.Zip(asOf, (edge, at) => new EdgeRow(edge.Relation, edge.From, edge) { AsOf = at })),
+            new HashSet<string>(), new Dictionary<string, string>(), new Dictionary<string, string>(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(started.AddMinutes(-9), write.ReadFrom);
+        Assert.Equal(started.AddMinutes(-9), await store.AsOfAsync(TestContext.Current.CancellationToken));
+
+        static async IAsyncEnumerable<EdgeRow> Rows(IEnumerable<EdgeRow> rows)
+        {
+            foreach (var row in rows)
+            {
+                await Task.Yield();
+                yield return row;
+            }
+        }
+    }
+
     [Fact]
     public async Task A_pass_that_fails_leaves_the_time_of_the_last_one_that_did_not()
     {

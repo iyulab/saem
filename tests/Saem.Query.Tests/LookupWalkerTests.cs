@@ -233,7 +233,7 @@ public class LookupWalkerTests
         Assert.Equal(8, Assert.Single(answer.Claims).Value.GetInt32());
     }
 
-    private static Task<LookupAnswer> Run(FakeSessions sessions, string start, string key, string[] path, string[] read) =>
+    private static Task<LookupAnswer> Run(ISourceSessions sessions, string start, string key, string[] path, string[] read) =>
         Walker.RunAsync(new LookupCall(new EntityKey(start, key), path, read), sessions, TestContext.Current.CancellationToken);
 
     private static Task<LookupAnswer> Find(FakeSessions sessions, string start, string field, string value, string[] path, string[] read, LookupWalker? walker = null) =>
@@ -1063,6 +1063,61 @@ public class LookupWalkerTests
         Assert.Equal("2026-10-25T02:00:00+00:00", wire.GetProperty("claims")[0].GetProperty("sources")[0].GetProperty("readAt").GetString());
         var named = System.Text.Json.JsonSerializer.SerializeToElement(new SourceRecord("mes", "work_orders", "WO-1"), ContractJson.Default.SourceRecord);
         Assert.False(named.TryGetProperty("readAt", out _), "a record named without being read has no read time");
+    }
+
+    /// <summary>
+    /// A system read from a copy: every source record of it, on a claim and on a hop, and a refusal at it say up to when the copy is
+    /// current — and a source read itself, in the same walk, says nothing of it.
+    /// </summary>
+    [Fact]
+    public async Task What_is_read_from_a_copy_says_up_to_when_the_copy_is_current()
+    {
+        var caught = ReadAt.AddMinutes(-7);
+        var copies = new CopiedSessions(new FakeSessions("bob"), "erp", caught);
+
+        var answered = Assert.IsType<Answered>(await Run(copies, "WorkOrder", "WO-1", ["orders_item", "supplied_by"], ["name"]));
+        var claim = Assert.Single(answered.Claims);
+        var source = Assert.Single(claim.Sources);
+        Assert.Equal((ReadAt, caught), (source.ReadAt, source.AsOf));
+        Assert.Equal([null, caught], Assert.Single(claim.Paths).Select(h => h.Source!.AsOf));
+
+        var refused = Assert.IsType<Refused>(await Run(copies, "WorkOrder", "WO-2", ["orders_item", "supplied_by"], ["name"]));
+        Assert.Equal(("erp", caught), (refused.Refusal.System, refused.Refusal.AsOf));
+        Assert.Null(Assert.IsType<Refused>(await Run(copies, "WorkOrder", "WO-3", [], ["quantity"])).Refusal.AsOf);
+    }
+
+    /// <summary>Sessions whose <paramref name="copied"/> system is a copy, current to <paramref name="asOf"/> once something of a table was read.</summary>
+    private sealed class CopiedSessions(ISourceSessions inner, string copied, DateTimeOffset asOf) : ISourceSessions
+    {
+        public async ValueTask<ISourceSession> OpenAsync(string system, CancellationToken cancellationToken = default)
+        {
+            var session = await inner.OpenAsync(system, cancellationToken);
+            return system == copied ? new Copy(session, asOf) : session;
+        }
+
+        private sealed class Copy(ISourceSession inner, DateTimeOffset asOf) : ISourceSession, ICopiedSource
+        {
+            private readonly HashSet<string> _read = [];
+
+            public DateTimeOffset? AsOf(string table) => _read.Contains(table) ? asOf : null;
+
+            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            {
+                _read.Add(table);
+                return inner.ReadAsync(table, keyColumn, key, columns, cancellationToken);
+            }
+
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+            {
+                _read.Add(table);
+                return inner.FindAsync(table, keyColumn, column, value, columns, limit, cancellationToken);
+            }
+
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+                inner.ScanAsync(table, keyColumn, columns, cancellationToken);
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

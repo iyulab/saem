@@ -300,6 +300,7 @@ internal sealed partial class LookupTool
             .Append("or a refusal saying where the walk found nothing visible to this person — which never means the thing does not exist. ")
             .Append("A field the answer lists under 'unread' is not stated and is not empty: with the reason skippedAtProjection, the form document its source names ")
             .Append("holds a value the projection could not put in the table — read the document. ")
+            .Append("A source or a refusal with 'asOf' was read from a copy of that system: it is as of that time, not of now. ")
             .Append("A start named by a field's value that several visible entities hold answers with those candidates instead; start again from one by its key.");
         if (ontology.EntityTypes.Count == 0)
         {

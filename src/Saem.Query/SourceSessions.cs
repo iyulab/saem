@@ -81,6 +81,19 @@ public interface IRowSecurity
 }
 
 /// <summary>
+/// A session that reads a copy collected from another system rather than the system itself. A row it returns is what the source
+/// held when the copy last caught up with it, and a row it does not return may have come since — so the answer says as of when.
+/// </summary>
+public interface ICopiedSource
+{
+    /// <summary>
+    /// The time up to which the copy of <paramref name="table"/> had caught up with its source, as of what this session has read of
+    /// it — the oldest, where reads were given different ones; null when the session has read nothing of it.
+    /// </summary>
+    DateTimeOffset? AsOf(string table);
+}
+
+/// <summary>
 /// A session that can narrow a pass over a table to the rows changed since the last one, by a column the source sets
 /// when a row changes (an entity type's <c>changedAt</c>). The value it is compared by is the source's own, spelled as
 /// the source spells it, and compared by the source — never by saem's clock, so a source whose clock differs from

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saem.Connectors.CollectedCopy;
 using Saem.Connectors.MorphDb;
 using Saem.Connectors.MySql;
 using Saem.Connectors.Postgres;
@@ -14,7 +15,8 @@ namespace Saem.Materialization.Cli;
 /// system has no login and no secret; it names the one group it is declared visible to (<c>visibleTo</c>), and a pass for any
 /// other group is refused before anything is read — its edges would otherwise land in a group that may not see them. A system
 /// with logins may name such a group too, when its account is shared by more than one group (a declared source): a pass for
-/// another group is refused the same way, before its secret is read.
+/// another group is refused the same way, before its secret is read. A collected copy must name one: it is read with an application's
+/// key, which tells no people apart.
 /// </summary>
 internal sealed class GroupSources : IDisposable
 {
@@ -61,6 +63,11 @@ internal sealed class GroupSources : IDisposable
 
                 if (system.Value.ValueKind == JsonValueKind.Object)
                 {
+                    if (system.Value.TryGetProperty("copy", out _) && VisibleTo(system.Value) is null)
+                    {
+                        throw new MaterializeUsageException($"The collected copy '{system.Name}' tells no people apart: name the one group it is visible to ('visibleTo').");
+                    }
+
                     RefuseOtherGroups(system.Name, system.Value, group);
                 }
 
@@ -132,15 +139,24 @@ internal sealed class GroupSources : IDisposable
             return new MySqlSource(Text("mysql")).As(Text("user"), Secret, "saem-materialize");
         }
 
-        if (source.TryGetProperty("morphdb", out _))
+        HttpClient Client(string url)
         {
-            var url = Text("morphdb");
             var http = new HttpClient { BaseAddress = new Uri(url.EndsWith('/') ? url : url + "/") };
             _clients.Add(http);
-            return new MorphDbSource(http, Guid.Parse(Text("projectId"))).As(Secret);
+            return http;
         }
 
-        throw new MaterializeUsageException($"The system '{system}' says neither postgres, mysql, morphdb nor sqlite.");
+        if (source.TryGetProperty("copy", out _))
+        {
+            return new CollectedCopySource(Client(Text("copy"))).As(Secret);
+        }
+
+        if (source.TryGetProperty("morphdb", out _))
+        {
+            return new MorphDbSource(Client(Text("morphdb")), Guid.Parse(Text("projectId"))).As(Secret);
+        }
+
+        throw new MaterializeUsageException($"The system '{system}' says neither postgres, mysql, morphdb, copy nor sqlite.");
     }
 
     public void Dispose()
