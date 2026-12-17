@@ -93,6 +93,8 @@ public static class SaemMcpServer
                 jwt.MapInboundClaims = false;
                 jwt.TokenValidationParameters.NameClaimType = "sub";
                 jwt.TokenValidationParameters.ValidateAudience = true;
+                // A token past its expiry is not the person's say any more. The minute is for clocks that differ, not the library's five.
+                jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
             });
         services.AddOptions<McpAuthenticationOptions>(McpAuthenticationDefaults.AuthenticationScheme)
             .Configure<IOptions<IdentityOptions>>((mcp, identity) =>

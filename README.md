@@ -627,8 +627,8 @@ catalog is read again on every lookup. A lookup still running at its deadline
 like a source that fails, never a refusal.
 
 Who a lookup runs as is never an argument. Every request carries a bearer token from an issuer the
-deployment trusts; the server validates it (signature, lifetime, audience) and runs the lookup as the
-token's `sub`, recording the agent named in its `act` claim when an agent obtained the token on the
+deployment trusts; the server validates it (signature, audience, and lifetime — one minute is allowed
+for clocks that differ) and runs the lookup as the token's `sub`, recording the agent named in its `act` claim when an agent obtained the token on the
 person's behalf (RFC 8693) — a token whose `act` claim does not name an agent is refused as naming no
 person, not read as a direct call. A request without a valid token gets `401` with a pointer to the issuer
 (RFC 9728 protected resource metadata). Each person then logs in to each source the way that source

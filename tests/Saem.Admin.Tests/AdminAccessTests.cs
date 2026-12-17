@@ -105,6 +105,17 @@ public sealed class AdminAccessTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("api/me", TestContext.Current.CancellationToken)).StatusCode);
     }
 
+    /// <summary>A minute is allowed for clocks that differ; two minutes past its expiry a token is nobody's.</summary>
+    [Fact]
+    public async Task A_token_past_its_expiry_is_not_accepted()
+    {
+        using var expired = _server.Client(AdminServer.Token("alice", ["ontology-builders"], expires: DateTime.UtcNow.AddMinutes(-2)));
+        using var justNow = _server.Client(AdminServer.Token("alice", ["ontology-builders"], expires: DateTime.UtcNow.AddSeconds(-5)));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await expired.GetAsync("api/me", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await justNow.GetAsync("api/me", TestContext.Current.CancellationToken)).StatusCode);
+    }
+
     [Fact]
     public async Task A_token_meant_for_the_mcp_server_is_not_accepted_here()
     {

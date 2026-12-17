@@ -127,6 +127,8 @@ public static class SaemAdmin
                 jwt.TokenValidationParameters.NameClaimType = "sub";
                 jwt.TokenValidationParameters.RoleClaimType = ClaimTypes.Role;
                 jwt.TokenValidationParameters.ValidateAudience = true;
+                // A token past its expiry is not the person's say any more. The minute is for clocks that differ, not the library's five.
+                jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
             });
         services.AddTransient<IClaimsTransformation, GroupRoles>();
         services.AddAuthorizationBuilder()

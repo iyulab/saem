@@ -487,9 +487,10 @@ public sealed class LookupToolTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("someone-else")]
-    public async Task A_request_without_a_token_for_this_server_is_turned_away_and_told_where_to_get_one(string? audience)
+    [InlineData(null, 5)]
+    [InlineData("someone-else", 5)]
+    [InlineData(TestServer.Audience, -2)] // past its expiry by more than the minute allowed for clocks that differ
+    public async Task A_request_without_a_valid_token_for_this_server_is_turned_away_and_told_where_to_get_one(string? audience)
     {
         var ct = TestContext.Current.CancellationToken;
         using var http = new HttpClient();
@@ -500,7 +501,7 @@ public sealed class LookupToolTests : IAsyncLifetime
         request.Headers.Accept.ParseAdd("application/json, text/event-stream");
         if (audience is not null)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestServer.Token("alice", audience));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestServer.Token("alice", audience, expires: DateTime.UtcNow.AddMinutes(expiresInMinutes)));
         }
 
         using var response = await http.SendAsync(request, ct);

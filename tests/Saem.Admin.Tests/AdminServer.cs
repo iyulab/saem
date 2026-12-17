@@ -94,13 +94,14 @@ internal sealed class AdminServer : IAsyncDisposable
         return client;
     }
 
-    public static string Token(string subject, string[]? groups = null, string audience = Audience, Dictionary<string, object>? more = null) =>
+    public static string Token(string subject, string[]? groups = null, string audience = Audience, Dictionary<string, object>? more = null, DateTime? expires = null) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Issuer,
             Audience = audience,
             Claims = new Dictionary<string, object>(more ?? []) { ["sub"] = subject, ["groups"] = groups ?? [] },
-            Expires = DateTime.UtcNow.AddMinutes(5),
+            NotBefore = DateTime.UtcNow.AddHours(-1),
+            Expires = expires ?? DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(Key, SecurityAlgorithms.HmacSha256),
         });
 

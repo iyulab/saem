@@ -92,7 +92,7 @@ internal sealed class TestServer : IAsyncDisposable
         return new TestServer(app, ontologyFile, logs);
     }
 
-    public static string Token(string? subject, string audience = Audience, string? actor = null, string[]? groups = null)
+    public static string Token(string? subject, string audience = Audience, string? actor = null, string[]? groups = null, DateTime? expires = null)
     {
         var claims = new Dictionary<string, object>();
         if (subject is not null)
@@ -115,7 +115,8 @@ internal sealed class TestServer : IAsyncDisposable
             Issuer = Issuer,
             Audience = audience,
             Claims = claims,
-            Expires = DateTime.UtcNow.AddMinutes(5),
+            NotBefore = DateTime.UtcNow.AddHours(-1),
+            Expires = expires ?? DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(Key, SecurityAlgorithms.HmacSha256),
         });
     }
