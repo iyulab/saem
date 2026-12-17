@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
+using Saem.Query;
 using Xunit;
 
 namespace Saem.Mcp.Tests;
@@ -344,6 +345,73 @@ public sealed class LookupToolTests : IAsyncLifetime
         Assert.Contains(server.Logs.Lines, l => l.Contains("\"errorType\":\"deadline\"", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The deadline holds over a source that stopped responding and a driver that does not hear the cancellation: the lookup ends when
+    /// it says it does, says so as the deadline and not as a failed source, and its log names the record it was out for.
+    /// </summary>
+    [Theory]
+    [InlineData("open", null)]
+    [InlineData("read", "\"status\":\"failed\"")]
+    [InlineData("close", "\"status\":\"read\"")]
+    public async Task A_source_deaf_to_cancellation_does_not_hold_a_lookup_past_its_deadline(string hangsAt, string? logged)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var released = new TaskCompletionSource();
+        await using var server = await TestServer.StartAsync(OntologyJson, new DeafLogins(hangsAt, released.Task), new Dictionary<string, string?>
+        {
+            ["Saem:Lookup:Deadline"] = "00:00:00.300",
+        });
+        await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var result = await alice.CallToolAsync("lookup", Call("WorkOrder", "WO-3", [], ["note"]), cancellationToken: ct).AsTask().WaitAsync(TimeSpan.FromSeconds(20), ct);
+
+        Assert.False(released.Task.IsCompleted);
+        released.SetResult();
+        Assert.True(result.IsError);
+        Assert.Contains("not answered within 0.3 seconds", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+        var line = Assert.Single(server.Logs.Lines, l => l.Contains("\"errorType\":\"deadline\"", StringComparison.Ordinal));
+        if (logged is null)
+        {
+            Assert.DoesNotContain("\"status\"", line, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains(logged, line, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A source whose driver, at one point, waits for the test and for nothing else.</summary>
+    private sealed class DeafLogins(string hangsAt, Task released) : ISourceLogins
+    {
+        public ISourceSessions SessionsFor(Person person, PresentedToken token, string lookupId) => new PersonSessions(new Dictionary<string, SourceOpener>
+        {
+            ["mes"] = async _ =>
+            {
+                await At("open");
+                return new Session(this);
+            },
+        });
+
+        private Task At(string point) => point == hangsAt ? released : Task.CompletedTask;
+
+        private sealed class Session(DeafLogins source) : ISourceSession
+        {
+            public async ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            {
+                await source.At("read");
+                return [FakeLogins.Row(key, ("note", "n"))];
+            }
+
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public async ValueTask DisposeAsync() => await source.At("close");
+        }
+    }
+
     /// <summary>Through the tool: a start by a field's value several visible work orders hold answers with them; one walks.</summary>
     [Fact]
     public async Task A_start_by_a_value_answers_with_the_candidates_or_walks_from_the_one()
@@ -490,7 +558,7 @@ public sealed class LookupToolTests : IAsyncLifetime
     [InlineData(null, 5)]
     [InlineData("someone-else", 5)]
     [InlineData(TestServer.Audience, -2)] // past its expiry by more than the minute allowed for clocks that differ
-    public async Task A_request_without_a_valid_token_for_this_server_is_turned_away_and_told_where_to_get_one(string? audience)
+    public async Task A_request_without_a_valid_token_for_this_server_is_turned_away_and_told_where_to_get_one(string? audience, int expiresInMinutes)
     {
         var ct = TestContext.Current.CancellationToken;
         using var http = new HttpClient();

@@ -192,7 +192,13 @@ internal sealed partial class LookupTool
         try
         {
             var relations = new GroupRelations(_groups.StoresOf(person), _groups.Iris, _logger);
-            answer = await _walker.RunAsync(call, _logins.SessionsFor(person, token, lookupId), relations, trace, deadline.Token).ConfigureAwait(false);
+            var walk = _walker.RunAsync(call, _logins.SessionsFor(person, token, lookupId), relations, trace, deadline.Token);
+
+            // The caller stops waiting at the deadline whether or not the walk does: a driver that is connecting, or closing a session, to
+            // a source that has stopped responding does not hear the cancellation and holds on until its own time-out. The walk left behind
+            // closes its sessions as it ends, and what it comes to is nobody's answer.
+            _ = walk.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            answer = await walk.WaitAsync(deadline.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

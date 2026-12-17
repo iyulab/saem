@@ -624,7 +624,8 @@ more than once in `read` is read once, and a name, key or value longer than 1,00
 on that no source is configured for, and of a catalog it cannot read — it still starts, since the
 catalog is read again on every lookup. A lookup still running at its deadline
 (`Saem:Lookup:Deadline`, 10 seconds by default) is stopped and reported as not answered — a failure,
-like a source that fails, never a refusal.
+like a source that fails, never a refusal. The deadline holds when a source has stopped responding too:
+the caller is answered then, and the connection left waiting is closed when its driver gives it up.
 
 Who a lookup runs as is never an argument. Every request carries a bearer token from an issuer the
 deployment trusts; the server validates it (signature, audience, and lifetime — one minute is allowed

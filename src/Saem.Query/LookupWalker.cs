@@ -454,6 +454,7 @@ public sealed class LookupWalker
         // The record columns are read beside the asked ones: the answer cites the record a row is.
         var columns = fields.Select(f => type.Fields[f]).Concat(type.Record ?? []).Distinct(StringComparer.Ordinal).ToList();
         IReadOnlyList<SourceRow> rows;
+        trace?.Ask(type.Name, key);
         try
         {
             rows = await session.ReadAsync(type.Table, type.Key, key, columns, cancellationToken).ConfigureAwait(false);
@@ -462,6 +463,7 @@ public sealed class LookupWalker
         {
             // The entity the walk starts from, asked for by a key its key column cannot hold: no record was asked for — there
             // is no record such a key could name — so the trace gets none, and the caller is told which member to correct.
+            trace?.Withdraw();
             throw new UncomparableValueException(type.Key, startKey: true);
         }
         catch
