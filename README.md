@@ -16,9 +16,9 @@ ontology's declarations from Eyu's proposals for a person to review; a lookup wa
 through a session opened as the person it is for; an MCP server whose one lookup tool runs as the
 person a request's bearer token names; and a materialization pass (`saem-materialize`) that keeps
 each group's relation edges and identities in that group's own store, whole or only where rows changed
-(all below). A MorphDB source is read with
-the person's own token, exchanged for one meant for it; the relational sources still log in with a
-password per person, until their drivers can present a token. All of it runs on synthetic fixtures,
+(all below). A MorphDB source, and a MySQL source whose server accepts OpenID Connect logins, is read with
+the person's own token, exchanged for one meant for it; a PostgreSQL source still logs in with a
+password per person, until its driver can present a token. All of it runs on synthetic fixtures,
 not yet on a real organization's systems — so much of this README, the permission principle
 included, still describes what saem is meant to be rather than what it has shown. The architecture
 and ADRs are still under active revalidation. What comes next is under [Roadmap](#roadmap).
@@ -591,10 +591,10 @@ var sessions = new PersonSessions(new Dictionary<string, SourceOpener> { ["mes"]
 var answer = await new LookupWalker(catalog).RunAsync(call, sessions, ct);
 ```
 
-The credential is a password for now. Both sources accept an OpenID Connect token as a login
-(PostgreSQL 18's OAuth, Percona Server's `auth_openid_connect`), which is how a person's own token would
-reach them, but neither .NET driver can send one yet; when they can, the secret becomes the token and
-nothing else in the path changes.
+What `GetSecretAsync` returns is a password, or — for a MySQL server that logs a session in by an OpenID
+Connect token (Percona Server's `auth_openid_connect`) — the person's own token, issued for that server.
+PostgreSQL 18 can take such a token too (its OAuth login), but its .NET driver cannot send one yet; when it
+can, the secret becomes the token there as well and nothing else in the path changes.
 
 `Saem.Connectors.MorphDb` reads a [MorphDB](https://github.com/iyulab/MorphDB) project the same way,
 with the person's token already: `MorphDbSource(http, projectId).As(token)` presents the token on every
@@ -870,10 +870,9 @@ Order, not dates.
 **Done on the rig: query-time delegation.** Two independent relational sources that enforce their
 own row-level rules, two users whose visibility differs, one question that crosses both systems — and
 two different answers, each fact citing only records that user can read, each lookup shown in the log
-to have run as that user. It runs over PostgreSQL and MySQL with per-person password logins, and over
-a MorphDB source with the person's own token — exchanged for one meant for the source, which checks it
-and applies its row-level security as that person. The relational sources take the token once their
-drivers can present one.
+to have run as that user. It runs over a MySQL and a MorphDB source with the person's own token —
+exchanged for one meant for the source, which checks it and applies its own row rules as that person —
+and over PostgreSQL with a password login per person, until its driver can present a token.
 
 **Done on the rig: one chain from a form to an answer.** A form document accepted by Formbase and
 projected into MorphDB is answered through the MCP server with the document's own id as the record its
