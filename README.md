@@ -681,6 +681,9 @@ field a start names by value — have to be copied and be ones the service takes
   time stands still.
 - A service that cannot answer — the table was never collected to its end, the key no longer reads it, the column was never copied — fails the lookup; it
   is never an empty field or «no rows». A copy that keeps only recent rows returns nothing for an older one, which is refused as any row that is not there.
+- A value the service says does not fit the column it is compared with (`400 invalid-read` with `fault: value-does-not-fit` — text given for a
+  number, say) is the caller's to mend, and the lookup says so as it does for the other sources. Any other `fault`, or none from a service that does not give
+  one, fails the lookup: the type's declaration or the service's configuration has to change, and another value would not help.
 - `saem-materialize --changed` reads a copy whole.
 
 Each lookup gets an id of its own — made by the server, never taken from the request (a trace id is the caller's to choose, so

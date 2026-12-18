@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -19,6 +20,12 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
 
     /// <summary>The largest error body read to learn the service's name for a refusal; a larger one is not the service's error.</summary>
     private const int MaxErrorBytes = 64 * 1024;
+
+    /// <summary>The service's name for a read it does not answer as asked.</summary>
+    private const string InvalidRead = "invalid-read";
+
+    /// <summary>The service's name, beside <see cref="InvalidRead"/>, for a condition whose value is not one its column holds.</summary>
+    private const string ValueDoesNotFit = "value-does-not-fit";
 
     private readonly Dictionary<string, DateTimeOffset> _asOf = new(StringComparer.Ordinal);
 
@@ -95,9 +102,18 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
             using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                var code = await CodeAsync(response, cancellationToken).ConfigureAwait(false);
+                var (code, fault) = await ReasonAsync(response, cancellationToken).ConfigureAwait(false);
+
+                // The one refusal the asker can mend: the value given is not one the compared column holds. The copy says so
+                // by name; a service that gives no such name (an older one) is failed as before.
+                if (condition is { } compared && response.StatusCode == HttpStatusCode.BadRequest && code == InvalidRead && fault == ValueDoesNotFit)
+                {
+                    throw new UncomparableValueException(compared.Column);
+                }
+
                 throw new CollectedCopyException(
-                    $"The copy answered {(int)response.StatusCode}{(code is null ? "" : $" ({code})")} reading '{table}'{(condition is { } c ? $" by '{c.Column}'" : "")}.", response.StatusCode, code);
+                    $"The copy answered {(int)response.StatusCode}{(code is null ? "" : fault is null ? $" ({code})" : $" ({code}: {fault})")} reading '{table}'{(condition is { } c ? $" by '{c.Column}'" : "")}.",
+                    response.StatusCode, code, fault);
             }
 
             using var body = await PageAsync(response, table, cancellationToken).ConfigureAwait(false);
@@ -170,28 +186,35 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
     private static CollectedCopyException Unreadable(string table, string what, HttpResponseMessage response) =>
         new($"The copy's page of '{table}' {what}, so it cannot be answered from.", response.StatusCode);
 
-    /// <summary>The refusal's <c>code</c> — its name, and none of its words, which may quote the request.</summary>
-    private static async ValueTask<string?> CodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    /// <summary>
+    /// The refusal's <c>code</c> and, where the service says who can mend the read, its <c>fault</c> — their names, and none of
+    /// its words, which may quote the request.
+    /// </summary>
+    private static async ValueTask<(string? Code, string? Fault)> ReasonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.Content.Headers.ContentLength is null or > MaxErrorBytes)
         {
-            return null;
+            return default;
         }
 
         try
         {
             using var error = await JsonDocument.ParseAsync(
                 await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), cancellationToken: cancellationToken).ConfigureAwait(false);
-            return error.RootElement.ValueKind == JsonValueKind.Object && error.RootElement.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String
-                && code.GetString() is { Length: > 0 and <= 64 } name && name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')
-                ? name
-                : null;
+            return error.RootElement.ValueKind == JsonValueKind.Object ? (Name(error.RootElement, "code"), Name(error.RootElement, "fault")) : default;
         }
         catch (JsonException)
         {
-            return null;
+            return default;
         }
     }
+
+    /// <summary>A member that is a name — short, of letters, digits and hyphens — or nothing: anything else could be the request's own words.</summary>
+    private static string? Name(JsonElement error, string member) =>
+        error.TryGetProperty(member, out var value) && value.ValueKind == JsonValueKind.String
+        && value.GetString() is { Length: > 0 and <= 64 } name && name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')
+            ? name
+            : null;
 
     /// <summary>
     /// A column of an item. The copy holds an empty column as null; one that is not there was never copied, and stating it as empty

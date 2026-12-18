@@ -143,6 +143,53 @@ public class CollectedCopySourceTests
         Assert.DoesNotContain("CANARY", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>The copy says who can mend a read it does not answer: only a value that does not fit its column is the asker's to mend.</summary>
+    [Fact]
+    public async Task A_value_the_copy_says_does_not_fit_its_column_is_the_askers_to_mend()
+    {
+        object Refusal() => new { title = "t", detail = "quoted CANARY", code = "invalid-read", fault = "value-does-not-fit" };
+        var (session, _) = await OpenAsync(Json(HttpStatusCode.BadRequest, Refusal()), Json(HttpStatusCode.BadRequest, Refusal()));
+
+        var read = await Assert.ThrowsAsync<UncomparableValueException>(async () => await session.ReadAsync("Orders", "Id", "CANARY", [], Ct));
+        var found = await Assert.ThrowsAsync<UncomparableValueException>(async () => await session.FindAsync("Orders", "Id", "Count", "CANARY", [], 5, Ct));
+
+        Assert.Equal(("Id", "Count"), (read.Column, found.Column));
+        Assert.DoesNotContain("CANARY", read.Message + found.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Every other reason is the deployment's or the connector's, so it stays a failure; so does a refusal with no reason given
+    /// (a service older than the reasons), one with a reason this connector does not know, and one whose reason is not a name.
+    /// </summary>
+    [Theory]
+    [InlineData("not-offered", "not-offered")]
+    [InlineData("malformed", "malformed")]
+    [InlineData("too-large", "too-large")]
+    [InlineData("a-reason-not-yet-known", "a-reason-not-yet-known")]
+    [InlineData("quoted CANARY", null)]
+    [InlineData(null, null)]
+    public async Task Any_other_reason_for_an_unanswered_read_stays_a_failure(string? fault, string? kept)
+    {
+        object body = fault is null
+            ? new { title = "t", detail = "quoted CANARY", code = "invalid-read" }
+            : new { title = "t", detail = "quoted CANARY", code = "invalid-read", fault };
+        var (session, _) = await OpenAsync(Json(HttpStatusCode.BadRequest, body));
+
+        var refused = await Assert.ThrowsAsync<CollectedCopyException>(async () => await session.ReadAsync("Orders", "Id", "CANARY", [], Ct));
+
+        Assert.Equal(("invalid-read", kept), (refused.Code, refused.Fault));
+        Assert.DoesNotContain("CANARY", refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A scan gives no value, so a copy that blames one is not believed: the scan fails as any other.</summary>
+    [Fact]
+    public async Task A_scan_has_no_value_to_mend()
+    {
+        var (session, _) = await OpenAsync(Json(HttpStatusCode.BadRequest, new { code = "invalid-read", fault = "value-does-not-fit" }));
+
+        Assert.Equal("value-does-not-fit", (await Assert.ThrowsAsync<CollectedCopyException>(async () => await ScanAsync(session))).Fault);
+    }
+
     [Fact]
     public async Task A_refusal_that_is_not_the_services_is_still_an_error()
     {
