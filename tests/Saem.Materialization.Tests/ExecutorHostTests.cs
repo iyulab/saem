@@ -41,6 +41,8 @@ public sealed class ExecutorHostTests : IAsyncLifetime
             ["refuse"] = (_, _, _) => Task.FromResult(new JobOutcome(false)),
             ["misuse"] = (_, _, _) => throw new MaterializeUsageException("--sources is required."),
             ["crash"] = (_, _, _) => throw new ArithmeticException("a detail the caller is not told"),
+            // What a client whose time ran out throws: nobody cancelled, the service asked just did not answer.
+            ["unanswered"] = (_, _, _) => throw new TaskCanceledException("The request was canceled due to the configured timeout elapsing.", new TimeoutException()),
         };
         _app = ExecutorHost.Build(new Uri("http://127.0.0.1:0"), [Secret, Next], kinds);
         await _app.StartAsync(TestContext.Current.CancellationToken);
@@ -169,6 +171,29 @@ public sealed class ExecutorHostTests : IAsyncLifetime
         Assert.Equal("failed", job.GetProperty("state").GetString());
         Assert.Contains("ArithmeticException", job.GetProperty("output").GetString());
         Assert.DoesNotContain("a detail the caller is not told", job.GetProperty("output").GetString());
+    }
+
+    /// <summary>A service that did not answer in time is not a defect of the job: the caller is told to wait and ask again.</summary>
+    [Fact]
+    public async Task A_call_that_was_not_answered_in_time_fails_the_job_and_says_so()
+    {
+        var job = await Finished((await Post("unanswered", "p")).Id);
+
+        Assert.Equal("failed", job.GetProperty("state").GetString());
+        Assert.Contains("did not answer in time", job.GetProperty("output").GetString());
+        Assert.DoesNotContain("unexpectedly", job.GetProperty("output").GetString());
+    }
+
+    /// <summary>
+    /// What a pass asks of the store takes as long as the pass has rows to change, so the client has no clock of its own: a call
+    /// given up on at a fixed time is asked again from the start by the next pass, which gives up at the same place.
+    /// </summary>
+    [Fact]
+    public void A_call_to_the_store_has_no_clock_of_its_own()
+    {
+        using var client = GroupStore.Client(new Uri("http://store.invalid/"), token: null);
+
+        Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
     }
 
     [Theory]

@@ -182,6 +182,13 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
         {
             job.Writer.WriteLine(e.Message);
         }
+        catch (TaskCanceledException e) when (e.InnerException is TimeoutException)
+        {
+            // Nobody cancelled the job: something it asked did not answer in the time its client allows. Said as that, since
+            // «wait and run it again» is what the caller can do with it — and logged, since which call it was is in the trace.
+            LogUnexpected(logger, e, job.Id, job.Kind);
+            job.Writer.WriteLine("A source or the store did not answer in time, and the job stopped there. Run it again once the service answers; the executor's log names the call.");
+        }
         catch (Exception e)
         {
             // The caller is told it failed, not what was inside: the executor's log has the rest.
