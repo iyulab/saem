@@ -27,7 +27,9 @@ internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnl
                                          plain HTTP across a network.
           --jobs <file>                  Keep the jobs in this file too, so an executor that starts again still answers
                                          for the jobs asked of the one before it. One file for one executor, on storage
-                                         that outlives the process. Without it the jobs are in memory only.
+                                         that outlives the process. Without it the jobs are in memory only. The file
+                                         holds what the jobs printed and reported — a check's report carries source
+                                         values — so keep it as you keep the reports.
 
         Environment, besides a pass's:
           SAEM_EXECUTOR_SECRET           What a caller presents as "Authorization: Bearer <secret>" (at least 24 characters).
