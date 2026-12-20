@@ -53,6 +53,38 @@ public sealed class LookupInputTests
         Assert.DoesNotContain(server.Logs.Lines, l => l.Contains("failed at a source", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Half of a surrogate pair parses as JSON and cannot be read as text. Sent as raw JSON (a client library would not
+    /// write it), the protocol library refuses the message before the lookup is reached: the caller gets a protocol
+    /// error, no source is asked and nothing of the message is repeated.
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "start": { "type": "WorkOrder", "key": "\ud800" }, "path": [], "read": ["note"] }""")]
+    [InlineData("""{ "start": { "type": "\ud800", "key": "WO-3" }, "path": [], "read": ["note"] }""")]
+    [InlineData("""{ "start": { "type": "WorkOrder", "key": "WO-3" }, "path": [], "read": ["\ud800"] }""")]
+    [InlineData("""{ "start": { "type": "WorkOrder", "key": "WO-3", "\ud800": 1 }, "path": [], "read": ["note"] }""")]
+    public async Task Half_of_a_surrogate_pair_in_the_arguments_is_an_error_that_reaches_no_source(string arguments)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(OntologyJson, Alice());
+        using var http = new HttpClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", TestServer.Token("alice"));
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
+        using var request = new HttpRequestMessage(HttpMethod.Post, server.Endpoint)
+        {
+            Content = new StringContent("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"lookup","arguments":""" + arguments + "}}", System.Text.Encoding.UTF8, "application/json"),
+        };
+
+        using var answered = await http.SendAsync(request, ct);
+        var body = await answered.Content.ReadAsStringAsync(ct);
+
+        Assert.True((int)answered.StatusCode < 500, $"{(int)answered.StatusCode} {body}");
+        Assert.Contains("\"error\"", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"result\"", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("WO-3", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(server.Logs.Lines, l => l.Contains("failed at a source", StringComparison.Ordinal));
+    }
+
     /// <summary>A value or a key is written as a string whatever the field holds; one written as a number is told so, in the member's own name.</summary>
     [Theory]
     [InlineData("value")]

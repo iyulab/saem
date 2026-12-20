@@ -163,7 +163,7 @@ public static class SaemAdmin
         // A container orchestrator's probe: it says the host is up and nothing else — no catalog, no person.
         app.MapGet(HealthPath, () => Results.Ok()).AllowAnonymous();
 
-        var api = app.MapGroup("/api").RequireAuthorization(AdminRoles.AnyRole);
+        var api = app.MapGroup("/api").RequireAuthorization(AdminRoles.AnyRole).AddEndpointFilter(AdminBody.RefuseUnreadableText);
         CatalogApi.Map(api);
         CatalogConfirmApi.Map(api);
         CatalogDraftApi.Map(api);

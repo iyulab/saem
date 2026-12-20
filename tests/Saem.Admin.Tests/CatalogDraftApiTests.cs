@@ -133,6 +133,51 @@ public sealed class CatalogDraftApiTests : IAsyncLifetime
         Assert.Equal(Held, await File.ReadAllTextAsync(_draft, ct));
     }
 
+    [Theory]
+    [InlineData("""{ "draft": "\ud800", "declarations": [] }""")]
+    [InlineData("""{ "draft": null, "declarations": [ { "kind": "entityType", "name": "\ud800", "system": "mes", "table": "lines", "key": "line_id", "fields": { "name": "name" } } ] }""")]
+    [InlineData("""{ "draft": null, "declarations": [ { "kind": "entityType", "name": "Line", "system": "mes", "table": "lines", "key": "line_id", "fields": { "\ud800": "name" } } ] }""")]
+    [InlineData("""{ "draft": null, "\ud800": 1, "declarations": [] }""")]
+    public async Task A_request_holding_half_of_a_surrogate_pair_is_refused_and_the_draft_is_kept(string body)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var builder = Builder();
+
+        using var response = await builder.PutAsync("api/catalog/draft", new StringContent(body, System.Text.Encoding.UTF8, "application/json"), ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(Held, await File.ReadAllTextAsync(_draft, ct));
+    }
+
+    [Fact]
+    public async Task Every_route_that_takes_a_body_refuses_half_of_a_surrogate_pair_the_same_way()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var builder = Builder();
+
+        using var response = await builder.PostAsync("api/graph/local", new StringContent("""{ "from": "\ud800" }""", System.Text.Encoding.UTF8, "application/json"), ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(60)]
+    [InlineData(70)]
+    public async Task A_declaration_nested_deeper_than_any_declaration_is_refused_and_the_draft_is_kept(int depth)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var builder = Builder();
+        var nested = string.Concat(Enumerable.Repeat("{\"a\":", depth)) + "1" + new string('}', depth);
+        var body = $$"""{ "draft": null, "declarations": [ { "kind": "entityType", "name": "Line", "system": "mes", "table": "lines", "key": "line_id", "fields": {{nested}} } ] }""";
+
+        using var response = await builder.PutAsync("api/catalog/draft", new StringContent(body, System.Text.Encoding.UTF8, "application/json"), ct);
+
+        Assert.InRange((int)response.StatusCode, 400, 499);
+        Assert.Equal(Held, await File.ReadAllTextAsync(_draft, ct));
+    }
+
     [Fact]
     public async Task Only_a_builder_writes_the_draft_and_a_member_nobody_reads_is_refused()
     {
