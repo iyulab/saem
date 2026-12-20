@@ -272,6 +272,77 @@ public sealed class ExecutorHostTests : IAsyncLifetime
         Assert.NotNull(store.Get(ids[2]));
     }
 
+    [Fact]
+    public async Task A_job_kept_in_a_file_is_answered_by_the_executor_that_starts_next()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("saem-jobs-").FullName, "jobs.json");
+        var first = new JobStore(TimeProvider.System, NullLogger.Instance, path: path);
+        Assert.True(first.TryStart("echo", "person-1", new JobArguments(Identity: "item"), async (_, output, cancellationToken) =>
+        {
+            await output.WriteLineAsync("done".AsMemory(), cancellationToken);
+            return new JobOutcome(true, Report: "a report", ExitCode: 3);
+        }, CancellationToken.None, out var started));
+        await first.DrainAsync(TimeSpan.FromSeconds(10));
+        var before = first.Get(started.Id)!;
+
+        var next = new JobStore(TimeProvider.System, NullLogger.Instance, path: path);
+
+        var kept = next.Get(started.Id)!;
+        Assert.Equal(before with { Arguments = kept.Arguments }, kept);
+        Assert.Equal("item", kept.Arguments.Identity);
+        Assert.Equal(("succeeded", 3, "a report"), (kept.State, kept.ExitCode, kept.Report));
+    }
+
+    [Fact]
+    public async Task A_job_its_executor_stopped_under_is_interrupted_and_does_not_hold_the_next_one_back()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("saem-jobs-").FullName, "jobs.json");
+        var never = new TaskCompletionSource<JobOutcome>();
+        var first = new JobStore(TimeProvider.System, NullLogger.Instance, path: path);
+        Assert.True(first.TryStart("pass", "person-1", new JobArguments(), (_, _, _) => never.Task, CancellationToken.None, out var started));
+
+        // The first executor is gone without a word: nothing finishes its job, and its file still says «running».
+        var next = new JobStore(TimeProvider.System, NullLogger.Instance, path: path);
+
+        var left = next.Get(started.Id)!;
+        Assert.Equal(JobStore.Interrupted, left.State);
+        Assert.Null(left.ExitCode);
+        Assert.Contains("The executor stopped while this job ran", left.Output, StringComparison.Ordinal);
+        Assert.False(next.Cancel(started.Id));
+        Assert.True(next.TryStart("pass", "person-1", new JobArguments(), (_, _, _) => Task.FromResult(new JobOutcome(true)), CancellationToken.None, out var again));
+        await next.DrainAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("succeeded", next.Get(again.Id)!.State);
+
+        // And the one after that reads the same: the interruption was written down, not worked out again.
+        var third = new JobStore(TimeProvider.System, NullLogger.Instance, path: path);
+        Assert.Equal([again.Id, started.Id], third.Recent().Select(j => j.Id));
+        Assert.Equal(left.Output, third.Get(started.Id)!.Output);
+        never.SetResult(new JobOutcome(true));
+    }
+
+    [Fact]
+    public void A_jobs_file_that_cannot_be_read_starts_the_executor_with_none()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("saem-jobs-").FullName, "jobs.json");
+        File.WriteAllText(path, "{ not the jobs");
+
+        var store = new JobStore(TimeProvider.System, NullLogger.Instance, path: path);
+
+        Assert.Empty(store.Recent());
+        Assert.True(store.TryStart("echo", "p", new JobArguments(), (_, _, _) => Task.FromResult(new JobOutcome(true)), CancellationToken.None, out _));
+    }
+
+    [Fact]
+    public void Serve_takes_a_file_to_keep_the_jobs_in()
+    {
+        string[] run = ["--catalog", "c.json", "--sources", "s.json", "--group", "g", "--base-iri", "https://example.org/o/", "--store", "http://store:8080", "--listen", "http://127.0.0.1:8080"];
+        string? Environment(string name) => name is ServeOptions.SecretVariable ? new string('s', 32) : name == "SAEM_STORE_TOKEN" ? "t" : null;
+
+        Assert.Null(ServeOptions.Parse(run, Environment).JobsPath);
+        Assert.Equal("/state/jobs.json", ServeOptions.Parse([.. run, "--jobs", "/state/jobs.json"], Environment).JobsPath);
+        Assert.Throws<MaterializeUsageException>(() => ServeOptions.Parse([.. run, "--jobs"], Environment));
+    }
+
     private async Task<(HttpStatusCode Status, string Id, JsonElement Body)> Post(string kind, string requestedBy, string? identity = null)
     {
         using var response = await _http.PostAsJsonAsync("jobs", new { kind, requestedBy, arguments = new { identity } }, TestContext.Current.CancellationToken);

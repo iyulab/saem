@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Saem.Connectors.MorphDb;
 using Saem.Connectors.Postgres;
@@ -57,10 +58,62 @@ internal sealed record JobView(
 /// refusal names the job in the way. That is this process's rule: a one-shot command run against the same store
 /// beside it is not held back — one writer per group store at a time is the operator's to keep. Only the last few are kept, in memory — what a job did is in the group's store.
 /// </summary>
-internal sealed partial class JobStore(TimeProvider time, ILogger logger, int keep = 20, int outputLimit = 256 * 1024)
+internal sealed partial class JobStore
 {
+    /// <summary>What a job that was running when its executor stopped is said to be: it did not end, and nothing ended it.</summary>
+    public const string Interrupted = "interrupted";
+
+    private static readonly JsonSerializerOptions _kept = new(JsonSerializerDefaults.Web);
+
     private readonly object _gate = new();
     private readonly List<Job> _jobs = [];
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly int _keep;
+    private readonly int _outputLimit;
+    private readonly string? _path;
+
+    /// <param name="path">
+    /// A file the jobs are kept in besides memory, so an executor that starts again still answers for the jobs asked of
+    /// the one before it; none keeps them in memory only.
+    /// </param>
+    public JobStore(TimeProvider time, ILogger logger, int keep = 20, int outputLimit = 256 * 1024, string? path = null)
+    {
+        (_time, _logger, _keep, _outputLimit, _path) = (time, logger, keep, outputLimit, path);
+        if (path is null || !File.Exists(path))
+        {
+            return;
+        }
+
+        // A file that cannot be read is said and left behind, not a reason to refuse work: the store and the reports are
+        // what a pass leaves, and this is only who asked for what.
+        List<JobView>? kept = null;
+        try
+        {
+            kept = JsonSerializer.Deserialize<List<JobView>>(File.ReadAllText(path), _kept);
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            LogUnreadable(logger, e, path);
+        }
+
+        foreach (var view in (kept ?? []).TakeLast(keep))
+        {
+            // The executor that ran it is gone, so it is not running: left as running it would refuse every job after it.
+            _jobs.Add(view.State == "running"
+                ? new Job(view with
+                {
+                    State = Interrupted,
+                    Output = view.Output + "The executor stopped while this job ran. What it had written stays written; run it again to finish." + Environment.NewLine,
+                }, outputLimit)
+                : new Job(view, outputLimit));
+        }
+
+        if (kept is not null)
+        {
+            Keep();
+        }
+    }
 
     /// <summary>
     /// Starts <paramref name="work"/> unless a job is running, in which case that job is returned instead.
@@ -77,12 +130,15 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
                 return false;
             }
 
-            started = new Job(Guid.NewGuid().ToString("N"), kind, requestedBy, arguments, time.GetUtcNow(), outputLimit, CancellationTokenSource.CreateLinkedTokenSource(stopping));
+            started = new Job(Guid.NewGuid().ToString("N"), kind, requestedBy, arguments, _time.GetUtcNow(), _outputLimit, CancellationTokenSource.CreateLinkedTokenSource(stopping));
             _jobs.Add(started);
-            while (_jobs.Count > keep)
+            while (_jobs.Count > _keep)
             {
                 _jobs.RemoveAt(0);
             }
+
+            // Kept as it starts, so an executor that dies under it leaves word that it was asked.
+            Keep();
 
             job = started.View();
         }
@@ -144,12 +200,39 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
         {
             try
             {
-                await running.Done.Task.WaitAsync(patience, time).ConfigureAwait(false);
+                await running.Done.Task.WaitAsync(patience, _time).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
                 // Out of patience: the host stops anyway, and the job's own cancellation ends it.
             }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The jobs kept in {Path} could not be read; starting with none.")]
+    private static partial void LogUnreadable(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The jobs could not be kept in {Path}; they are in memory only until this is put right.")]
+    private static partial void LogUnkept(ILogger logger, Exception exception, string path);
+
+    /// <summary>Writes the jobs to the file, whole and in one move, so a reader never finds half of it. Called under the gate.</summary>
+    private void Keep()
+    {
+        if (_path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var beside = _path + ".writing";
+            File.WriteAllText(beside, JsonSerializer.Serialize(_jobs.Select(j => j.View()), _kept));
+            File.Move(beside, _path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The job itself is not failed for it: what it does is in the store.
+            LogUnkept(_logger, e, _path);
         }
     }
 
@@ -186,45 +269,63 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
         {
             // Nobody cancelled the job: something it asked did not answer in the time its client allows. Said as that, since
             // «wait and run it again» is what the caller can do with it — and logged, since which call it was is in the trace.
-            LogUnexpected(logger, e, job.Id, job.Kind);
+            LogUnexpected(_logger, e, job.Id, job.Kind);
             job.Writer.WriteLine("A source or the store did not answer in time, and the job stopped there. Run it again once the service answers; the executor's log names the call.");
         }
         catch (Exception e)
         {
             // The caller is told it failed, not what was inside: the executor's log has the rest.
-            LogUnexpected(logger, e, job.Id, job.Kind);
+            LogUnexpected(_logger, e, job.Id, job.Kind);
             job.Writer.WriteLine($"The job failed unexpectedly ({e.GetType().Name}); the executor's log has the detail.");
         }
 
         lock (_gate)
         {
-            job.Finish(state, exitCode, report, time.GetUtcNow());
+            job.Finish(state, exitCode, report, _time.GetUtcNow());
+            Keep();
         }
 
         job.Cancellation.Dispose();
         job.Done.SetResult();
     }
 
-    private sealed class Job(string id, string kind, string requestedBy, JobArguments arguments, DateTimeOffset startedAt, int outputLimit, CancellationTokenSource cancellation)
+    private sealed class Job
     {
         private readonly StringBuilder _output = new();
+        private readonly DateTimeOffset _startedAt;
+        private readonly int _outputLimit;
         private bool _truncated;
         private int? _exitCode;
         private DateTimeOffset? _finishedAt;
         private string? _report;
         private TextWriter? _writer;
 
-        public string Id { get; } = id;
+        public Job(string id, string kind, string requestedBy, JobArguments arguments, DateTimeOffset startedAt, int outputLimit, CancellationTokenSource cancellation)
+        {
+            (Id, Kind, RequestedBy, Arguments, _startedAt, _outputLimit, Cancellation) = (id, kind, requestedBy, arguments, startedAt, outputLimit, cancellation);
+        }
 
-        public string Kind { get; } = kind;
+        /// <summary>A job an earlier executor kept: over, whatever it says of itself.</summary>
+        public Job(JobView kept, int outputLimit)
+        {
+            (Id, Kind, RequestedBy, Arguments, _startedAt, _outputLimit) = (kept.Id, kept.Kind, kept.RequestedBy, kept.Arguments, kept.StartedAt, outputLimit);
+            (State, _exitCode, _truncated, _finishedAt, _report) = (kept.State, kept.ExitCode, kept.OutputTruncated, kept.FinishedAt, kept.Report);
+            _output.Append(kept.Output);
+            Cancellation = new CancellationTokenSource();
+            Done.SetResult();
+        }
 
-        public string RequestedBy { get; } = requestedBy;
+        public string Id { get; }
 
-        public JobArguments Arguments { get; } = arguments;
+        public string Kind { get; }
+
+        public string RequestedBy { get; }
+
+        public JobArguments Arguments { get; }
 
         public string State { get; private set; } = "running";
 
-        public CancellationTokenSource Cancellation { get; } = cancellation;
+        public CancellationTokenSource Cancellation { get; }
 
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -245,7 +346,7 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
         {
             lock (_output)
             {
-                return new JobView(Id, Kind, RequestedBy, Arguments, State, _exitCode, _output.ToString(), _truncated, startedAt, _finishedAt, _report);
+                return new JobView(Id, Kind, RequestedBy, Arguments, State, _exitCode, _output.ToString(), _truncated, _startedAt, _finishedAt, _report);
             }
         }
 
@@ -253,7 +354,7 @@ internal sealed partial class JobStore(TimeProvider time, ILogger logger, int ke
         {
             lock (_output)
             {
-                var room = outputLimit - _output.Length;
+                var room = _outputLimit - _output.Length;
                 if (text.Length > room)
                 {
                     _truncated = true;

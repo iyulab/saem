@@ -29,14 +29,15 @@ internal static class ExecutorHost
     /// <param name="listen">The address to serve on.</param>
     /// <param name="secrets">The bearer secrets a caller may present; there are at most two, so one is replaced without refusing callers.</param>
     /// <param name="kinds">The kinds of job it does, by the name a request gives.</param>
-    public static WebApplication Build(Uri listen, IReadOnlyList<string> secrets, IReadOnlyDictionary<string, JobWork> kinds, TimeProvider? time = null)
+    /// <param name="jobsPath">A file the jobs are kept in besides memory, for the executor that starts after this one; none keeps them in memory only.</param>
+    public static WebApplication Build(Uri listen, IReadOnlyList<string> secrets, IReadOnlyDictionary<string, JobWork> kinds, TimeProvider? time = null, string? jobsPath = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls(listen.GetLeftPart(UriPartial.Authority));
         // Each request is not worth a line: what is worth one is a job that fails or the host that stops.
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
         var app = builder.Build();
-        var store = new JobStore(time ?? TimeProvider.System, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Saem.Executor"));
+        var store = new JobStore(time ?? TimeProvider.System, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Saem.Executor"), path: jobsPath);
         var stopped = app.Lifetime.ApplicationStopping;
         // A job still writing when the executor is told to stop is asked to stop, and given time to leave the store consistent.
         stopped.Register(() => store.DrainAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());

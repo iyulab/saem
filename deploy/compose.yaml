@@ -157,7 +157,7 @@ services:
   executor-g-plant: &executor
     build: {context: .., dockerfile: deploy/Dockerfile, target: executor}
     init: true  # a .NET process that is PID 1 keeps spinning after an unhandled exception (dotnet/runtime#112580); with an init it exits
-    entrypoint: ["sh", "-c", ". /secrets/g-plant.env && exec dotnet saem-materialize.dll serve --catalog /data/catalog.json --sources /data/groups/g-plant/sources.json --group g-plant --base-iri https://example.org/saem/ontology/ --store http://formbase-g-plant:8080 --listen http://0.0.0.0:8080"]
+    entrypoint: ["sh", "-c", ". /secrets/g-plant.env && exec dotnet saem-materialize.dll serve --catalog /data/catalog.json --sources /data/groups/g-plant/sources.json --group g-plant --base-iri https://example.org/saem/ontology/ --store http://formbase-g-plant:8080 --listen http://0.0.0.0:8080 --jobs /data/groups/g-plant/jobs.json"]
     environment:
       SAEM_STORE_TOKEN: ${SAEM_G_PLANT_ACCESS_KEY}
       SAEM_EXECUTOR_SECRET: ${SAEM_G_PLANT_EXECUTOR_SECRET}
@@ -171,7 +171,7 @@ services:
 
   executor-g-office:
     <<: *executor
-    entrypoint: ["sh", "-c", ". /secrets/g-office.env && exec dotnet saem-materialize.dll serve --catalog /data/catalog.json --sources /data/groups/g-office/sources.json --group g-office --base-iri https://example.org/saem/ontology/ --store http://formbase-g-office:8080 --listen http://0.0.0.0:8080"]
+    entrypoint: ["sh", "-c", ". /secrets/g-office.env && exec dotnet saem-materialize.dll serve --catalog /data/catalog.json --sources /data/groups/g-office/sources.json --group g-office --base-iri https://example.org/saem/ontology/ --store http://formbase-g-office:8080 --listen http://0.0.0.0:8080 --jobs /data/groups/g-office/jobs.json"]
     environment:
       SAEM_STORE_TOKEN: ${SAEM_G_OFFICE_ACCESS_KEY}
       SAEM_EXECUTOR_SECRET: ${SAEM_G_OFFICE_EXECUTOR_SECRET}

@@ -550,11 +550,14 @@ job at a time. A caller sends `POST /jobs` with `{"kind": …, "requestedBy": "<
 the job at `GET /jobs/{id}`: its state, its exit status and the lines the command prints; `POST
 /jobs/{id}/cancel` stops it. A job's `state` is `succeeded` with `exitCode` 0 when it did its work and has
 nothing to report, `succeeded` with `exitCode` 3 when a pass or a comparison did its work and found rows
-that share a key, and `failed` (`exitCode` 1, or 2 for a request it could not read) otherwise. Asking while a job runs is refused (`409`) and names the job in the way. The
+that share a key, `failed` (`exitCode` 1, or 2 for a request it could not read) when it did not, `cancelled` when it was stopped by request, and `interrupted` when its executor stopped under it. Asking while a job runs is refused (`409`) and names the job in the way. The
 executor reads the catalog and the sources file afresh for every job (a replaced file is taken up by the next
 job; the secrets are read from the environment when the executor starts, so rotating one takes a restart),
-holds the last twenty jobs in memory only, and does what the one-shot command does with them — the group's
-store and the report files are what remains. "One job at a time" is the executor's own rule: a one-shot
+holds the last twenty jobs, and does what the one-shot command does with them — the group's
+store and the report files are what remains. With `--jobs <file>` the jobs are kept in that file too, so an
+executor that starts again still answers for the jobs asked of the one before it; a job that was running when
+the executor stopped is shown as `interrupted` (no `exitCode`): what it had written stays written, and running it
+again finishes it. Without `--jobs` a restart forgets them. "One job at a time" is the executor's own rule: a one-shot
 command run against the same store beside it is not held back, so keep one writer per group store. A caller presents one of two bearer secrets (`SAEM_EXECUTOR_SECRET`, at least 24
 characters, and `SAEM_EXECUTOR_SECRET_NEXT`, accepted too so a secret is replaced without refusing the
 admin API), and the secret is sent in every request: serve over HTTPS, or over loopback behind a proxy

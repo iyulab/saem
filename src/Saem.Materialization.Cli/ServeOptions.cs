@@ -4,7 +4,7 @@ namespace Saem.Materialization.Cli;
 /// What <c>saem-materialize serve</c> is told: the same group a one-shot run is told, and the address to listen on. The
 /// secrets that let a caller ask for work come from the environment, like every secret here.
 /// </summary>
-internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnlyList<string> Secrets)
+internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnlyList<string> Secrets, string? JobsPath = null)
 {
     /// <summary>The secret a caller presents as a bearer token.</summary>
     public const string SecretVariable = "SAEM_EXECUTOR_SECRET";
@@ -19,12 +19,15 @@ internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnl
         saem-materialize serve — keep one group's executor running, to be asked for work by the admin API.
 
         Usage:
-          saem-materialize serve --catalog <file> --sources <file> --group <name> --base-iri <iri> --store <url> --listen <url> [options]
+          saem-materialize serve --catalog <file> --sources <file> --group <name> --base-iri <iri> --store <url> --listen <url> [--jobs <file>] [options]
 
         The arguments are those of a pass (saem-materialize --help), but --changed, which a request names instead; and
           --listen <url>                 The address to serve on, e.g. https://0.0.0.0:8443 — behind a proxy that ends TLS,
                                          http://127.0.0.1:8080. The secret is sent in every request: do not serve it over
                                          plain HTTP across a network.
+          --jobs <file>                  Keep the jobs in this file too, so an executor that starts again still answers
+                                         for the jobs asked of the one before it. One file for one executor, on storage
+                                         that outlives the process. Without it the jobs are in memory only.
 
         Environment, besides a pass's:
           SAEM_EXECUTOR_SECRET           What a caller presents as "Authorization: Bearer <secret>" (at least 24 characters).
@@ -49,7 +52,9 @@ internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnl
           GET    /jobs                   The most recent jobs.
           GET    /jobs/{id}              One job: its state, exit code and the lines the command prints.
           POST   /jobs/{id}/cancel       Stops a running job.
-        Jobs are kept in memory only; the group's store and the reports are what remains.
+        The most recent jobs are kept, in memory or in the --jobs file. A job that was running when the executor stopped
+        is shown as "interrupted" by the executor that starts next: what it had written stays written, and running it
+        again finishes it.
         """;
 
     /// <exception cref="MaterializeUsageException">The command line is incomplete or malformed, or no usable secret is set.</exception>
@@ -60,11 +65,25 @@ internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnl
 
         var rest = new List<string>();
         string? listen = null;
+        string? jobs = null;
         for (var i = 0; i < args.Count; i++)
         {
             if (args[i] == "--changed")
             {
                 throw new MaterializeUsageException("serve takes no --changed; a request names the kind of pass it wants.");
+            }
+
+            if (args[i] == "--jobs")
+            {
+                if (jobs is not null)
+                {
+                    throw new MaterializeUsageException("--jobs is given more than once.");
+                }
+
+                jobs = i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                    ? args[++i]
+                    : throw new MaterializeUsageException("--jobs needs a value.");
+                continue;
             }
 
             if (args[i] != "--listen")
@@ -120,6 +139,6 @@ internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnl
             secrets.Add(secret);
         }
 
-        return new ServeOptions(run, address, secrets);
+        return new ServeOptions(run, address, secrets, jobs);
     }
 }
