@@ -39,8 +39,20 @@ call() {
 job() {
   kind=$1 group=$2
   id=$(call POST "executors/$group/jobs" "{\"kind\":\"$kind\"}" | jq -r .id)
+  away=0
   while :; do
-    state=$(curl -fsS "$admin/api/executors/$group/jobs/$id" -H "Authorization: Bearer $(token)")
+    # An executor that is away for a moment (restarting) is asked again: the one that starts next still answers for the job.
+    if ! state=$(curl -fsS "$admin/api/executors/$group/jobs/$id" -H "Authorization: Bearer $(token)" 2>/dev/null); then
+      away=$((away + 1))
+      [ "$away" -eq 1 ] && say "the executor of $group is not answering; asking again for up to two minutes"
+      if [ "$away" -ge 60 ]; then
+        say "the executor of $group has not answered for two minutes. Job $id may still be running: ask for it at GET /api/executors/$group/jobs/$id once the executor is back."
+        return 1
+      fi
+      sleep 2
+      continue
+    fi
+    away=0
     case $(printf '%s' "$state" | jq -r .state) in queued | running) sleep 2 ;; *) break ;; esac
   done
   say "> GET /api/executors/$group/jobs/$id"
