@@ -57,7 +57,11 @@ internal sealed record MaterializeOptions(
 
         Only the relations' leaving types are read, and only their relation fields and record columns. The store
         is made to hold exactly this pass's edges: unchanged ones are not sent, changed ones are corrected, and
-        ones no longer found are retired. Then each identity declaring a field match reads its two types' matched
+        ones no longer found are retired — at once where a row found says so (it leads nowhere now, or two rows are one
+        entity) or the relation is declared otherwise; where the row is simply not found, the first whole pass that
+        misses it keeps the edge and says "N not found and kept until the next whole pass", and the next whole pass
+        retires it if it does not find the row either. A source read while it is being emptied and filled again
+        (a rebuild, a nightly reload) gives part of its table; one such read retires nothing. Then each identity declaring a field match reads its two types' matched
         fields, and each identity by a linkage rule reads its compared fields and scores every pair with the fit the
         store keeps (saem-materialize fit --help) — one with no fit, or a fit of a rule since changed, is left out and
         the pass says so. The store is made to hold what they find: canonical ids carried on from the last pass (a merge

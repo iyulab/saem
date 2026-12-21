@@ -492,6 +492,14 @@ sources file saying where each system is and which login the group's account use
 the base IRI. Each account's secret comes from the environment (`SAEM_SOURCE_SECRET_<SYSTEM>`), so a run
 holds one group's secrets only. A system the relations need but the sources file does not name is refused
 before the store is touched; the run reports how many edges it wrote, left unchanged and retired.
+A row a whole pass does not find is not taken, on that read alone, as a row the source no longer has: a
+source read while it is being emptied and filled again (a rebuild, a nightly reload) answers with part of
+its table. So the first whole pass that misses a row keeps its edge, marks it, and says `N not found and
+kept until the next whole pass`; the next whole pass retires the edge if it does not find the row either,
+and takes the mark away if it does. A row gone for good therefore leaves its edge one pass late. An edge
+goes at once where a row found says so (it leads nowhere now, or two rows are one entity) or the
+relation is no longer declared, or declared otherwise. `verify` counts an edge no longer given as such
+either way, and says how many of them a pass has missed already.
 The first pass marks an empty store as its group's. A store that holds something and names no group — one
 written by a version before stores were marked — is refused by a pass, since its edges could be another
 group's; say whose it is once with `saem-materialize claim --group <name> --store <url>`. Lookups read such a

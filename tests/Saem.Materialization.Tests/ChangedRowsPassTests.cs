@@ -59,9 +59,12 @@ public sealed class ChangedRowsPassTests
         Assert.Equal("t8", (await store.WatermarksAsync(TestContext.Current.CancellationToken))["orders_item"]);
     }
 
-    /// <summary>What a narrowed pass cannot see — a row deleted — stands until a whole pass, which retires it.</summary>
+    /// <summary>
+    /// What a narrowed pass cannot see — a row deleted — stands until whole passes find it gone: the first marks it, the next
+    /// retires it. A narrowed pass between them neither counts as a whole read nor takes the mark away.
+    /// </summary>
     [Fact]
-    public async Task A_row_deleted_is_seen_only_by_a_whole_pass()
+    public async Task A_row_deleted_is_seen_only_by_whole_passes_and_retired_by_the_second()
     {
         var table = new ChangingTable([Order("WO-1", "I-1", "t1"), Order("WO-2", "I-2", "t2")]);
         var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
@@ -69,11 +72,80 @@ public sealed class ChangedRowsPassTests
         table.Rows.RemoveAt(0);
 
         var narrowed = await PassAsync(Plant, table, store, changedOnly: true);
-        var whole = await PassAsync(Plant, table, store, changedOnly: false);
+        var first = await PassAsync(Plant, table, store, changedOnly: false);
+        var between = await PassAsync(Plant, table, store, changedOnly: true);
+        Assert.Equal(2, (await store.ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken)).Count);
+        var second = await PassAsync(Plant, table, store, changedOnly: false);
 
-        Assert.Equal(0, narrowed.Retired);
-        Assert.Equal(1, whole.Retired);
+        Assert.Equal((0, 0), (narrowed.Retired, narrowed.Unseen));
+        Assert.Equal((0, 1), (first.Retired, first.Unseen));
+        Assert.Equal((0, 0), (between.Retired, between.Unseen));
+        Assert.Equal((1, 0), (second.Retired, second.Unseen));
         Assert.Equal(["https://example.org/ontology/WorkOrder/WO-2"], (await store.ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken)).Select(e => e.From));
+    }
+
+    /// <summary>
+    /// A source read while it is being filled again gives part of its table: the whole pass that reads it then retires nothing, and the
+    /// next, over the table whole again, finds the rows and takes their marks away — so a later short read only marks again.
+    /// </summary>
+    [Fact]
+    public async Task A_whole_pass_over_a_table_read_short_retires_nothing_and_the_next_one_finds_the_rows_again()
+    {
+        var rows = new[] { Order("WO-1", "I-1", "t1"), Order("WO-2", "I-2", "t2"), Order("WO-3", "I-3", "t3") };
+        var table = new ChangingTable([.. rows]);
+        var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
+        await PassAsync(Plant, table, store, changedOnly: false);
+
+        table.Rows.RemoveRange(1, 2);
+        var shortRead = await PassAsync(Plant, table, store, changedOnly: false);
+        var held = await store.ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
+        var compared = await store.CompareAsync(held.Where(e => e.From.EndsWith("/WO-1", StringComparison.Ordinal)).ToAsyncEnumerable(), TestContext.Current.CancellationToken);
+        Assert.Equal((1, 2, 2, false), (compared.Matching, compared.Extra, compared.ExtraUnseen, compared.Agrees));
+        table.Rows.Clear();
+        table.Rows.AddRange(rows);
+        var whole = await PassAsync(Plant, table, store, changedOnly: false);
+        table.Rows.RemoveRange(1, 2);
+        var shortAgain = await PassAsync(Plant, table, store, changedOnly: false);
+
+        Assert.Equal((0, 2, 1), (shortRead.Retired, shortRead.Unseen, shortRead.Unchanged));
+        Assert.Equal((0, 0, 3), (whole.Retired, whole.Unseen, whole.Unchanged));
+        Assert.Equal((0, 2), (shortAgain.Retired, shortAgain.Unseen));
+        Assert.Equal(3, (await store.ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken)).Count);
+    }
+
+    /// <summary>A relation declared otherwise gives other edges for what the source holds: an edge it no longer gives goes on that pass.</summary>
+    [Fact]
+    public async Task An_edge_a_relation_declared_otherwise_no_longer_gives_is_retired_at_once()
+    {
+        var declaredOtherwise = Ontology.Ontology.Create(
+        [
+            .. Plant.EntityTypes.Values.Select(t => t.Name == "WorkOrder" ? t with { Fields = new Dictionary<string, string> { ["item"] = "item_code", ["alt"] = "alt_code" } } : t),
+            new RelationDeclaration("orders_item", "WorkOrder", "alt", "Item"),
+        ]);
+        static SourceRow Both(string key, string item, string alt, string at) => EdgeMaterializerTests.Row(key, ("item_code", item), ("alt_code", alt), ("updated_at", at));
+        var table = new ChangingTable([Both("WO-1", "I-1", "A-1", "t1"), Both("WO-2", "I-2", "A-2", "t2")]);
+        var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
+        await PassAsync(Plant, table, store, changedOnly: false);
+        table.Rows.RemoveAt(0);
+
+        var write = await PassAsync(declaredOtherwise, table, store, changedOnly: false);
+
+        Assert.Equal((1, 1, 0), (write.Written, write.Retired, write.Unseen));
+    }
+
+    /// <summary>A relation no longer declared gives nothing: its edges go on the pass that no longer declares it.</summary>
+    [Fact]
+    public async Task The_edges_of_a_relation_no_longer_declared_are_retired_at_once()
+    {
+        var withoutRelation = Ontology.Ontology.Create([.. Plant.EntityTypes.Values]);
+        var table = new ChangingTable([Order("WO-1", "I-1", "t1"), Order("WO-2", "I-2", "t2")]);
+        var store = new FormbaseEdgeStore("g-plant", new FakeFormbase().Client);
+        await PassAsync(Plant, table, store, changedOnly: false);
+
+        var write = await PassAsync(withoutRelation, table, store, changedOnly: false);
+
+        Assert.Equal((2, 0), (write.Retired, write.Unseen));
+        Assert.Empty(await store.ReadAsync(TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken));
     }
 
     /// <summary>

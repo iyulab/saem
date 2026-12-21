@@ -36,6 +36,14 @@ namespace Saem.Materialization;
 /// such pass reads on from (<see cref="WatermarksAsync"/>).
 /// </para>
 /// <para>
+/// A row a whole read did not find is not, by that alone, a row the source no longer has: a source being emptied and
+/// filled again (a rebuild, a nightly reload) answers a read with part of its table. So an edge a relation read whole
+/// under the declaration its edges were made under did not give is first marked unseen (a fourth form type,
+/// <see cref="UnseenFormType"/>) and stands; the next whole read of that relation retires it if it gives it no more, and
+/// takes the mark away if it does. An edge stops at once where the sources say so: a row found that leads nowhere, an
+/// entity more than one row is, a relation no longer declared or declared otherwise.
+/// </para>
+/// <para>
 /// The client reaches a Formbase started with the group's project and the secret confined to it, so no other group's
 /// secret leads there. That the client was given the right store is checked too: the store names its group
 /// (<see cref="GroupMark"/>), and one that names another is neither read nor written.
@@ -74,7 +82,18 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
     /// <summary>The table the declaration digests project into.</summary>
     public const string DeclarationTableName = "saem_edge_declarations";
 
+    /// <summary>
+    /// The form type an edge a whole read did not give is marked under, keyed as the edge is, until the next whole read
+    /// of its relation retires the edge or finds it again.
+    /// </summary>
+    public const string UnseenFormType = "edge_unseen";
+
+    /// <summary>The table the unseen marks project into.</summary>
+    public const string UnseenTableName = "saem_edge_unseen";
+
     private const string LatestPass = "latest";
+
+    private static readonly string[] UnseenFields = ["relation", "unseen_since"];
 
     private static readonly string[] DeclarationFields = ["relation", "declaration"];
 
@@ -116,9 +135,11 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
     /// Makes the store hold what a pass read (<see cref="EdgeMaterializer.RowsAsync"/>) and projects it. A row that gives an
     /// edge files it (unless held unchanged); a row that gives none retires the edge held for its entity; an entity more than
     /// one row is gets no edge, and one held for it is retired. Of a relation in
-    /// <paramref name="readInPart"/> — read only where its rows changed — no other edge is touched; of every other, a held
-    /// edge no row gave is retired, as a whole pass does. <paramref name="latestChanges"/> are filed as where the next pass
-    /// narrowed to changed rows reads each relation from; a relation not among them is read whole by it.
+    /// <paramref name="readInPart"/> — read only where its rows changed — no other edge is touched. Of a relation read whole
+    /// under the declaration its edges were made under (<paramref name="declarations"/> as the store holds them), a held edge no
+    /// row gave is marked unseen the first time and retired the next; of any other — declared otherwise since, or no longer —
+    /// it is retired at once. <paramref name="latestChanges"/> are filed as where the next pass narrowed to changed rows reads
+    /// each relation from; a relation not among them is read whole by it.
     /// </summary>
     public async Task<EdgeWrite> MergeAsync(
         IAsyncEnumerable<EdgeRow> rows,
@@ -135,6 +156,10 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
         await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(FormType, TableName, Fields, cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(FormType, "", Fields, cancellationToken).ConfigureAwait(false);
+        await _forms.DeclareAsync(DeclarationFormType, DeclarationTableName, DeclarationFields, cancellationToken).ConfigureAwait(false);
+        var heldDeclarations = await _forms.HeldAsync(DeclarationFormType, "", DeclarationFields, cancellationToken).ConfigureAwait(false);
+        await _forms.DeclareAsync(UnseenFormType, UnseenTableName, UnseenFields, cancellationToken).ConfigureAwait(false);
+        var heldUnseen = await _forms.HeldAsync(UnseenFormType, "", UnseenFields, cancellationToken).ConfigureAwait(false);
 
         // The edges are read from the sources as they are enumerated, from here on — all of them before any is written: whether an
         // entity is one row or several is known only once every row of its relation has been read.
@@ -142,6 +167,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
         var (given, contradictory, read) = await ReadAsync(Dated(rows, asOf => readFrom = asOf < readFrom ? asOf : readFrom, cancellationToken), cancellationToken).ConfigureAwait(false);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         int written = 0, unchanged = 0, retired = 0;
+        var unseen = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var (key, row) in given)
         {
             seen.Add(key);
@@ -178,14 +204,52 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
             }
         }
 
-        // A relation read whole gave every edge it holds; one read in part said nothing of the rows it did not read.
-        foreach (var (key, _) in held.Where(h => !seen.Contains(h.Key) && !readInPart.Contains(h.Value[1])).OrderBy(h => h.Key, StringComparer.Ordinal))
+        // A relation read in part said nothing of the rows it did not read: their edges, and their marks, stand.
+        foreach (var (key, _) in held.Where(h => !seen.Contains(h.Key) && readInPart.Contains(h.Value[1])))
         {
+            if (heldUnseen.TryGetValue(key, out var mark))
+            {
+                unseen[key] = mark;
+            }
+        }
+
+        // A relation read whole did not give these. Under the declaration they were made under, the first such read only marks
+        // them — the source may have been read while it was being filled again — and the second retires them; under another, or none,
+        // the declaration is what changed, and they go now.
+        var unseenSince = readFrom.ToString("O", CultureInfo.InvariantCulture);
+        foreach (var (key, edge) in held.Where(h => !seen.Contains(h.Key) && !readInPart.Contains(h.Value[1])).OrderBy(h => h.Key, StringComparer.Ordinal))
+        {
+            var relation = edge[1];
+            var sameDeclaration = declarations.TryGetValue(relation, out var declaration)
+                && heldDeclarations.TryGetValue(relation, out var heldDeclaration) && heldDeclaration[1] == declaration;
+            if (sameDeclaration && !heldUnseen.ContainsKey(key))
+            {
+                unseen[key] = [relation, unseenSince];
+                continue;
+            }
+
             await _forms.RetireAsync(FormType, key, "Retiring an edge", cancellationToken).ConfigureAwait(false);
             retired++;
         }
 
         await _forms.ProjectAsync(FormType, "Projecting the edges", cancellationToken).ConfigureAwait(false);
+
+        var marking = unseen.Where(u => !heldUnseen.ContainsKey(u.Key)).OrderBy(u => u.Key, StringComparer.Ordinal).ToList();
+        var unmarking = heldUnseen.Keys.Where(k => !unseen.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+        foreach (var (key, mark) in marking)
+        {
+            await _forms.FileAsync(UnseenFormType, key, UnseenFields, mark, "Marking an edge unseen", cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var key in unmarking)
+        {
+            await _forms.RetireAsync(UnseenFormType, key, "Taking an unseen mark away", cancellationToken).ConfigureAwait(false);
+        }
+
+        if (marking.Count + unmarking.Count > 0)
+        {
+            await _forms.ProjectAsync(UnseenFormType, "Projecting the unseen marks", cancellationToken).ConfigureAwait(false);
+        }
 
         await _forms.DeclareAsync(WatermarkFormType, WatermarkTableName, WatermarkFields, cancellationToken).ConfigureAwait(false);
         var heldMarks = await _forms.HeldAsync(WatermarkFormType, "", WatermarkFields, cancellationToken).ConfigureAwait(false);
@@ -206,8 +270,6 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
 
         // What the edges were made under, filed beside where each relation was read to: a pass that wrote edges from elsewhere (a
         // replacement, with no declarations) leaves none, so the next narrowed pass reads every relation whole.
-        await _forms.DeclareAsync(DeclarationFormType, DeclarationTableName, DeclarationFields, cancellationToken).ConfigureAwait(false);
-        var heldDeclarations = await _forms.HeldAsync(DeclarationFormType, "", DeclarationFields, cancellationToken).ConfigureAwait(false);
         foreach (var (relation, digest) in declarations.OrderBy(d => d.Key, StringComparer.Ordinal))
         {
             if (!(heldDeclarations.TryGetValue(relation, out var heldDigest) && heldDigest[1] == digest))
@@ -230,6 +292,7 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
 
         return new EdgeWrite(written, unchanged, retired)
         {
+            Unseen = marking.Count,
             ReadFrom = readFrom,
             RowsRead = read,
             ReadInPart = readInPart.Count,
@@ -309,8 +372,11 @@ public sealed class FormbaseEdgeStore(string group, HttpClient http, string? for
             }
         }
 
-        return new EdgeComparison(matching, missing, differing, held.Keys.Count(k => !given.Contains(k)), skipped)
+        var marked = await _forms.HeldAsync(UnseenFormType, "", UnseenFields, cancellationToken).ConfigureAwait(false);
+        var extra = held.Keys.Where(k => !given.Contains(k)).ToList();
+        return new EdgeComparison(matching, missing, differing, extra.Count, skipped)
         {
+            ExtraUnseen = extra.Count(marked.ContainsKey),
             Contradictory = contradictory.Count,
             Contradictions = Cited(contradictory),
         };
@@ -446,6 +512,12 @@ public sealed record EdgeWrite(int Written, int Unchanged, int Retired)
     /// <summary>When the pass began reading the sources — what the edges are as of.</summary>
     public DateTimeOffset? ReadFrom { get; init; }
 
+    /// <summary>
+    /// Held edges a relation read whole did not give for the first time, marked and left standing: the next whole read of
+    /// the relation retires each one it does not give either.
+    /// </summary>
+    public int Unseen { get; init; }
+
     /// <summary>How many rows of the sources the pass read.</summary>
     public int RowsRead { get; init; }
 
@@ -477,6 +549,12 @@ public sealed record EdgeComparison(int Matching, int Missing, int Differing, in
 {
     /// <summary>The store holds exactly what a pass would make it hold.</summary>
     public bool Agrees => Missing == 0 && Differing == 0 && Extra == 0 && SkippedDocuments == 0;
+
+    /// <summary>
+    /// Of <see cref="Extra"/>, the edges a whole read has already missed once and left standing: the next pass retires them if
+    /// it does not find them either.
+    /// </summary>
+    public int ExtraUnseen { get; init; }
 
     /// <summary>How many entities more than one row is; a pass keeps no edge for them, so they are in no other count unless the store holds one.</summary>
     public int Contradictory { get; init; }

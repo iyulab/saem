@@ -47,7 +47,8 @@ internal static class MaterializeRun
         var write = await store.MergeAsync(materializer.RowsAsync(new PersonSessions(openers), since, cancellationToken), since.Keys.ToHashSet(StringComparer.Ordinal), latest, declarations, cancellationToken).ConfigureAwait(false);
         var part = changedOnly ? $" ({write.ReadInPart} relation(s) read where changed, {write.RowsRead} row(s) read)" : "";
         var contradictory = write.Contradictory > 0 ? $"; {write.Contradictory} contradictory, skipped" : "";
-        await output.WriteLineAsync($"group {group}: {write.Written} edge(s) written, {write.Unchanged} unchanged, {write.Retired} retired{part}{contradictory}; as of {write.ReadFrom:O}.").ConfigureAwait(false);
+        var unseen = write.Unseen > 0 ? $", {write.Unseen} not found and kept until the next whole pass" : "";
+        await output.WriteLineAsync($"group {group}: {write.Written} edge(s) written, {write.Unchanged} unchanged, {write.Retired} retired{unseen}{part}{contradictory}; as of {write.ReadFrom:O}.").ConfigureAwait(false);
         await TellContradictionsAsync(group, write.Contradictory, write.Contradictions, output).ConfigureAwait(false);
 
         if (changedOnly)
@@ -95,8 +96,11 @@ internal static class MaterializeRun
         var contradictory = comparison.Contradictory > 0 ? $", {comparison.Contradictory} contradictory" : "";
         await output.WriteLineAsync(
             $"group {group}: {comparison.Matching} edge(s) as the sources give them, {comparison.Missing} missing, {comparison.Differing} different, " +
-            $"{comparison.Extra} no longer given, {comparison.SkippedDocuments} document(s) skipped by the projection{contradictory} — " +
-            (comparison.Agrees ? "the store agrees with the sources." : "run the pass to rebuild it."), cancellationToken).ConfigureAwait(false);
+            $"{comparison.Extra} no longer given{(comparison.ExtraUnseen > 0 ? $" ({comparison.ExtraUnseen} missed by a pass already)" : "")}, " +
+            $"{comparison.SkippedDocuments} document(s) skipped by the projection{contradictory} — " +
+            (comparison.Agrees ? "the store agrees with the sources."
+                : comparison.Extra > comparison.ExtraUnseen ? "run the pass to rebuild it; an edge no longer given goes on the second pass that does not find it."
+                : "run the pass to rebuild it."), cancellationToken).ConfigureAwait(false);
         await TellContradictionsAsync(group, comparison.Contradictory, comparison.Contradictions, output).ConfigureAwait(false);
         if (identities is null)
         {
