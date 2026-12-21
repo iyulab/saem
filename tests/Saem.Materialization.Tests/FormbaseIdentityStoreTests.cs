@@ -45,6 +45,89 @@ public sealed class FormbaseIdentityStoreTests
         await Task.CompletedTask;
     }
 
+    private static readonly EntityIris Iris = new(new Uri("https://example.org/ontology/"));
+
+    private static string M(string key) => Iris.For("Material", key);
+
+    private static string I(string key) => Iris.For("Item", key);
+
+    private static IdentityReading Read(params string[] entities) => new(entities.ToHashSet(StringComparer.Ordinal), new HashSet<string>(), Iris);
+
+    /// <summary>
+    /// A thing none of whose members a pass read — its sources read while they were short — keeps its id once, marked; when its
+    /// members come back it is the same thing under the same id, and the mark goes.
+    /// </summary>
+    [Fact]
+    public async Task A_thing_none_of_whose_members_were_read_keeps_its_id_through_one_pass_and_is_found_again_under_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var formbase = new FakeFormbase();
+        await Store(formbase, First).ReplaceAsync(Plant(), Of(Cluster(I("I-1"), M("M-1")), Cluster(I("I-2"), M("M-2"))), Read(I("I-1"), M("M-1"), I("I-2"), M("M-2")), ct);
+
+        var shortRead = await Store(formbase, Second).ReplaceAsync(Plant(), Of(Cluster(I("I-1"), M("M-1"))), Read(I("I-1"), M("M-1")), ct);
+        var compared = await Store(formbase, Second).CompareAsync(Plant(), Of(Cluster(I("I-1"), M("M-1"))), ct);
+        var back = await Store(formbase, Second).ReplaceAsync(Plant(), Of(Cluster(I("I-1"), M("M-1")), Cluster(I("I-2"), M("M-2"))), Read(I("I-1"), M("M-1"), I("I-2"), M("M-2")), ct);
+
+        Assert.Equal((0, 1, 0), (shortRead.Canonical.Retired, shortRead.Unseen, shortRead.Issued));
+        Assert.Equal((1, 1), (compared.Extra, compared.ExtraUnseen));
+        Assert.Equal((0, 0, 0), (back.Canonical.Retired, back.Unseen, back.Issued));
+        Assert.Equal(["id-1001-1", "id-1001-2"], (await Store(formbase, Second).ReadAsync(ct)).Select(c => c.Id).Order(StringComparer.Ordinal));
+        Assert.Empty(formbase.Type(FormbaseIdentityStore.UnseenFormType).Rows);
+    }
+
+    /// <summary>The next pass that reads none of its members either retires it, mark and all.</summary>
+    [Fact]
+    public async Task A_thing_missed_by_two_passes_in_a_row_is_retired()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var formbase = new FakeFormbase();
+        await Store(formbase, First).ReplaceAsync(Plant(), Of(Cluster(I("I-1"), M("M-1"))), Read(I("I-1"), M("M-1")), ct);
+
+        var first = await Store(formbase, Second).ReplaceAsync(Plant(), Of(), Read(), ct);
+        var second = await Store(formbase, Second).ReplaceAsync(Plant(), Of(), Read(), ct);
+
+        Assert.Equal((0, 1), (first.Canonical.Retired, first.Unseen));
+        Assert.Equal((1, 0, 2, 1), (second.Canonical.Retired, second.Unseen, second.Members.Retired, second.Grounds.Retired));
+        Assert.Empty(await Store(formbase, Second).ReadAsync(ct));
+        Assert.Empty(formbase.Type(FormbaseIdentityStore.UnseenFormType).Rows);
+    }
+
+    /// <summary>
+    /// A thing whose members were read and found apart is gone — the sources say so; so is one of an identity the pass left out,
+    /// and one a pass not told what it read retires as before.
+    /// </summary>
+    [Fact]
+    public async Task A_thing_whose_members_were_read_apart_or_whose_identity_was_left_out_goes_at_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        async Task<IdentityWrite> AfterAsync(IdentityReading? reading)
+        {
+            var formbase = new FakeFormbase();
+            await Store(formbase, First).ReplaceAsync(Plant(), Of(Cluster(I("I-1"), M("M-1"))), Read(I("I-1"), M("M-1")), ct);
+            return await Store(formbase, Second).ReplaceAsync(Plant(), Of(), reading, ct);
+        }
+
+        var apart = await AfterAsync(Read(M("M-1")));
+        var leftOut = await AfterAsync(new IdentityReading(new HashSet<string>(), new HashSet<string> { "same_item" }, Iris));
+        var untold = await AfterAsync(null);
+
+        Assert.Equal((1, 0), (apart.Canonical.Retired, apart.Unseen));
+        Assert.Equal((1, 0), (leftOut.Canonical.Retired, leftOut.Unseen));
+        Assert.Equal((1, 0), (untold.Canonical.Retired, untold.Unseen));
+    }
+
+    /// <summary>A member of a type the identity no longer reads was not missed: the declaration changed.</summary>
+    [Fact]
+    public void A_member_of_a_type_the_identity_does_not_read_is_not_taken_as_missed()
+    {
+        var identity = Plant().Identities["same_item"];
+        var reading = Read();
+
+        Assert.True(reading.MayBeShort(identity, [I("I-1"), M("M-1")]));
+        Assert.False(reading.MayBeShort(identity, [I("I-1"), Iris.For("Supplier", "S-1")]));
+        Assert.False(Read(I("I-1")).MayBeShort(identity, [I("I-1"), M("M-1")]));
+    }
+
     [Fact]
     public async Task A_first_pass_declares_three_text_shapes_and_files_an_id_its_members_and_their_grounds()
     {

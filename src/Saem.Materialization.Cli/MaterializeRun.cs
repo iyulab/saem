@@ -60,12 +60,16 @@ internal static class MaterializeRun
         {
             // Run even with no identity declared: one declared before leaves its records behind otherwise.
             var skipped = new List<LinkageSkip>();
-            var clusters = await FoundAsync(ontology, openers, iris, identities, skipped, cancellationToken).ConfigureAwait(false);
-            var found = await identities.ReplaceAsync(ontology, clusters, cancellationToken).ConfigureAwait(false);
+            // Both filled as the clusters are enumerated, which the store does before it weighs what was read.
+            var read = new HashSet<string>(StringComparer.Ordinal);
+            var leftOut = new HashSet<string>(StringComparer.Ordinal);
+            var clusters = await FoundAsync(ontology, openers, iris, identities, skipped, cancellationToken, read, leftOut).ConfigureAwait(false);
+            var found = await identities.ReplaceAsync(ontology, clusters, new IdentityReading(read, leftOut, iris), cancellationToken).ConfigureAwait(false);
             await TellSkippedAsync(group, skipped, output).ConfigureAwait(false);
+            var kept = found.Unseen > 0 ? $", {found.Unseen} not found and kept until the next pass" : "";
             await output.WriteLineAsync(
                 $"group {group}: {found.Canonical.Written + found.Canonical.Unchanged} identified thing(s) — {found.Issued} new, {found.Merged} merged, " +
-                $"{found.Canonical.Retired - found.Merged} gone; {found.Members.Written} cross-reference(s) and {found.Grounds.Written} ground(s) written.").ConfigureAwait(false);
+                $"{found.Canonical.Retired - found.Merged} gone{kept}; {found.Members.Written} cross-reference(s) and {found.Grounds.Written} ground(s) written.").ConfigureAwait(false);
         }
 
         return write;
@@ -113,7 +117,7 @@ internal static class MaterializeRun
         await TellSkippedAsync(group, skipped, output).ConfigureAwait(false);
         await output.WriteLineAsync(
             $"group {group}: {found.Matching} identified thing(s) as the sources give them, {found.Missing} missing, {found.Differing} different, " +
-            $"{found.Extra} no longer found; {found.GroundsMissing} ground(s) missing, {found.GroundsExtra} no longer found, " +
+            $"{found.Extra} no longer found{(found.ExtraUnseen > 0 ? $" ({found.ExtraUnseen} missed by a pass already)" : "")}; {found.GroundsMissing} ground(s) missing, {found.GroundsExtra} no longer found, " +
             $"{found.SkippedDocuments} document(s) skipped by the projections — " +
             (found.Agrees ? "the identities agree with the sources." : "run the pass to rebuild them."), cancellationToken).ConfigureAwait(false);
         return new Verification(comparison.Agrees && found.Agrees, comparison.Contradictory);
@@ -146,13 +150,20 @@ internal static class MaterializeRun
         EntityIris iris,
         FormbaseIdentityStore identities,
         List<LinkageSkip> skipped,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HashSet<string>? read = null,
+        HashSet<string>? leftOut = null)
     {
         var fits = ontology.Identities.Values.Any(i => i.Linkage is not null)
             ? await identities.FitsAsync(cancellationToken).ConfigureAwait(false)
             : new Dictionary<string, LinkageFit>();
-        return new IdentityMatcher(ontology, iris).MatchAsync(new PersonSessions(openers), cancellationToken)
-            .Concat(new IdentityLinker(ontology, iris).ScoreAsync(new PersonSessions(openers), fits, skipped.Add, cancellationToken));
+        Action<string>? tell = read is null ? null : iri => read.Add(iri);
+        return new IdentityMatcher(ontology, iris).MatchAsync(new PersonSessions(openers), tell, cancellationToken)
+            .Concat(new IdentityLinker(ontology, iris).ScoreAsync(new PersonSessions(openers), fits, skip =>
+            {
+                skipped.Add(skip);
+                leftOut?.Add(skip.Identity);
+            }, tell, cancellationToken));
     }
 
     private static async Task TellSkippedAsync(string group, List<LinkageSkip> skipped, TextWriter output)

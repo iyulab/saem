@@ -56,8 +56,16 @@ public sealed record IdentityGround(string First, string Second, string Rule, do
 public sealed class IdentityMatcher(Ontology.Ontology ontology, EntityIris iris)
 {
     /// <summary>The clusters of every field-matched identity, identity by identity in name order, each's in order of its first member.</summary>
+    public IAsyncEnumerable<IdentityCluster> MatchAsync(ISourceSessions sessions, CancellationToken cancellationToken = default) =>
+        MatchAsync(sessions, null, cancellationToken);
+
+    /// <summary>
+    /// The clusters of every field-matched identity, as <see cref="MatchAsync(ISourceSessions, CancellationToken)"/> finds them;
+    /// <paramref name="read"/> is told the IRI of every entity whose row was read, matched or not.
+    /// </summary>
     public async IAsyncEnumerable<IdentityCluster> MatchAsync(
         ISourceSessions sessions,
+        Action<string>? read,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sessions);
@@ -86,6 +94,7 @@ public sealed class IdentityMatcher(Ontology.Ontology ontology, EntityIris iris)
                     var columns = fields.Select(f => type.Fields[f]).Distinct(StringComparer.Ordinal).ToList();
                     await foreach (var row in session.ScanAsync(type.Table, type.Key, columns, cancellationToken).ConfigureAwait(false))
                     {
+                        read?.Invoke(iris.For(type.Name, type.Normalize(row.Key)));
                         if (ValuesOf(type, fields, row) is not { } values)
                         {
                             continue;

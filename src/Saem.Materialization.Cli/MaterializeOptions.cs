@@ -65,7 +65,8 @@ internal sealed record MaterializeOptions(
         fields, and each identity by a linkage rule reads its compared fields and scores every pair with the fit the
         store keeps (saem-materialize fit --help) — one with no fit, or a fit of a rule since changed, is left out and
         the pass says so. The store is made to hold what they find: canonical ids carried on from the last pass (a merge
-        keeps the older, the part split off gets a new one), each entity's cross-reference and the grounds of each pair
+        keeps the older, the part split off gets a new one; a thing none of whose members the pass read keeps its id
+        once, marked — "N not found and kept until the next pass" — and the next such pass retires it), each entity's cross-reference and the grounds of each pair
         — the rule and its score. An identity a person settles (decision "confirmed") files its pairs as grounds only:
         for a linkage rule, every pair scored one thing or undecided, each a candidate for that person.
 

@@ -246,7 +246,11 @@ identity declaring a `match` says is one thing — the entities whose matched fi
 read as the group — and files it in the group's store beside the edges: a canonical id per thing, issued
 once and carried from pass to pass (a merge keeps the older id, the part split off gets a new one), a
 cross-reference per member, and the grounds each pair was judged on (the rule, its score, the two entity
-IRIs, who judged, the pass) — no value of any record. A person's judgment of a pair wins over the rule run
+IRIs, who judged, the pass) — no value of any record. A thing the pass does not find again, none of whose
+members it read at all (its sources read while they were short), keeps its id through that pass, marked, and
+the pass says `N not found and kept until the next pass`; the next pass retires it if it still reads none of
+its members, and finds it under the same id if they are back. A thing whose members were read and no longer
+match goes at once. A person's judgment of a pair wins over the rule run
 again: `saem-materialize judge --group <name> --base-iri <iri> --identity <name> --first <iri> --second <iri>
 --same|--different --by <id>` files it in the group's store as a ground of its own (an opaque person id, never a name; the two IRIs
 must be entities of the identity's types under the group's base IRI, or the judgment is refused), and the

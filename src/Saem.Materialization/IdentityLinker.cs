@@ -58,7 +58,7 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         var (declared, rule) = Linked(identity);
-        var records = await ReadAsync(sessions, declared, rule, cancellationToken).ConfigureAwait(false);
+        var records = await ReadAsync(sessions, declared, rule, null, cancellationToken).ConfigureAwait(false);
         var analysis = LinkagePipeline.Analyze(records.All, [], Options(rule), cannotLink: records.CannotLink);
         return analysis.Parameters is { } fitted
             ? new LinkageFit(declared.Name, RuleOf(declared, rule), fitted, records.All.Count, now)
@@ -70,10 +70,22 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
     /// identity by identity in name order, scored with <paramref name="fits"/>. An identity whose fit is missing or was
     /// made for another rule gives nothing and is told to <paramref name="skipped"/>.
     /// </summary>
-    public async IAsyncEnumerable<IdentityCluster> ScoreAsync(
+    public IAsyncEnumerable<IdentityCluster> ScoreAsync(
         ISourceSessions sessions,
         IReadOnlyDictionary<string, LinkageFit> fits,
         Action<LinkageSkip>? skipped = null,
+        CancellationToken cancellationToken = default) =>
+        ScoreAsync(sessions, fits, skipped, null, cancellationToken);
+
+    /// <summary>
+    /// The clusters of every identity by a linkage rule, as <see cref="ScoreAsync(ISourceSessions, IReadOnlyDictionary{string, LinkageFit}, Action{LinkageSkip}?, CancellationToken)"/>
+    /// scores them; <paramref name="read"/> is told the IRI of every entity whose row was read for an identity that was scored.
+    /// </summary>
+    public async IAsyncEnumerable<IdentityCluster> ScoreAsync(
+        ISourceSessions sessions,
+        IReadOnlyDictionary<string, LinkageFit> fits,
+        Action<LinkageSkip>? skipped,
+        Action<string>? read,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sessions);
@@ -94,7 +106,7 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
                 continue;
             }
 
-            var records = await ReadAsync(sessions, identity, rule, cancellationToken).ConfigureAwait(false);
+            var records = await ReadAsync(sessions, identity, rule, read, cancellationToken).ConfigureAwait(false);
             var analysis = LinkagePipeline.Analyze(records.All, [], fit.Parameters, Options(rule), cannotLink: records.CannotLink);
             foreach (var cluster in Clusters(identity, rule, analysis.PairLinkages))
             {
@@ -177,7 +189,7 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
     /// are compared. Within one type, a pair compares a field with itself (the ontology refuses otherwise).
     /// </summary>
     private async Task<(List<RawRecord> All, Func<RawRecord, RawRecord, bool> CannotLink)> ReadAsync(
-        ISourceSessions sessions, IdentityDeclaration identity, LinkageDeclaration rule, CancellationToken cancellationToken)
+        ISourceSessions sessions, IdentityDeclaration identity, LinkageDeclaration rule, Action<string>? read, CancellationToken cancellationToken)
     {
         var first = ontology.EntityTypes[identity.First];
         var second = ontology.EntityTypes[identity.Second];
@@ -206,6 +218,7 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
                 await foreach (var row in session.ScanAsync(type.Table, type.Key, columns, cancellationToken).ConfigureAwait(false))
                 {
                     var iri = iris.For(type.Name, type.Normalize(row.Key));
+                    read?.Invoke(iri);
                     if (!sideOf.TryAdd(iri, side))
                     {
                         continue;

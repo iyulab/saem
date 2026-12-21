@@ -29,6 +29,15 @@ namespace Saem.Materialization;
 /// candidates only — its grounds are filed, and a canonical id is issued once a person has said a pair is one.
 /// </para>
 /// <para>
+/// A thing the pass did not find again, none of whose members the pass read at all, is not taken as gone on that read
+/// alone (as an edge is not — <see cref="FormbaseEdgeStore.UnseenFormType"/>): a source read while it is being filled again
+/// gives part of its table, and an id retired then is issued anew when the members come back. Given what the pass read
+/// (<see cref="IdentityReading"/>), such a thing is marked unseen (<see cref="UnseenFormType"/>) and kept, with its
+/// cross-references and grounds; the next pass retires it if it still reads none of its members, and takes the mark away if
+/// the thing is found again. A thing some of whose members were read and found apart, of an identity left out or no longer
+/// declared, or with a member of a type the identity no longer reads, goes at once.
+/// </para>
+/// <para>
 /// The store names the group it is, as the edges beside it do (<see cref="GroupMark"/>): one that names another is neither
 /// read nor written.
 /// </para>
@@ -52,6 +61,9 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     /// <summary>The form type the grounds are filed under.</summary>
     public const string GroundFormType = "identity_grounds";
 
+    /// <summary>The form type a thing kept unseen is marked under, keyed by its canonical id.</summary>
+    public const string UnseenFormType = "identity_unseen";
+
     /// <summary>The form type the linkage fits are filed under.</summary>
     public const string FitFormType = "identity_fits";
 
@@ -70,6 +82,8 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
 
     private static readonly string[] GroundFields = ["identity", "first_iri", "second_iri", "rule", "score", "judged_by", "generation"];
 
+    private static readonly string[] UnseenFields = ["identity", "unseen_since"];
+
     private static readonly string[] FitFields = ["identity", "rule", "parameters", "records", "fitted_at"];
 
     private static readonly JsonSerializerOptions ParameterJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -85,9 +99,19 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     /// <summary>
     /// Makes the store hold what <paramref name="clusters"/> say of the identities of <paramref name="ontology"/>,
     /// with the canonical ids carried on from what it held; an identity no longer declared leaves nothing behind.
+    /// Every thing not found again is retired.
+    /// </summary>
+    public Task<IdentityWrite> ReplaceAsync(
+        Ontology.Ontology ontology, IAsyncEnumerable<IdentityCluster> clusters, CancellationToken cancellationToken = default) =>
+        ReplaceAsync(ontology, clusters, null, cancellationToken);
+
+    /// <summary>
+    /// Makes the store hold what <paramref name="clusters"/> say, as <see cref="ReplaceAsync(Ontology.Ontology, IAsyncEnumerable{IdentityCluster}, CancellationToken)"/>
+    /// does — except that, given <paramref name="reading"/> (what the pass read to find the clusters), a thing none of whose
+    /// members were read is kept unseen once before it is retired.
     /// </summary>
     public async Task<IdentityWrite> ReplaceAsync(
-        Ontology.Ontology ontology, IAsyncEnumerable<IdentityCluster> clusters, CancellationToken cancellationToken = default)
+        Ontology.Ontology ontology, IAsyncEnumerable<IdentityCluster> clusters, IdentityReading? reading, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ontology);
         ArgumentNullException.ThrowIfNull(clusters);
@@ -98,6 +122,8 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         await _forms.DeclareAsync(GroundFormType, "saem_identity_grounds", GroundFields, cancellationToken).ConfigureAwait(false);
         var heldCanonical = await _forms.HeldAsync(CanonicalFormType, "", CanonicalFields, cancellationToken).ConfigureAwait(false);
         var heldMembers = await _forms.HeldAsync(MemberFormType, "", MemberFields, cancellationToken).ConfigureAwait(false);
+        await _forms.DeclareAsync(UnseenFormType, "saem_identity_unseen", UnseenFields, cancellationToken).ConfigureAwait(false);
+        var heldUnseen = await _forms.HeldAsync(UnseenFormType, "", UnseenFields, cancellationToken).ConfigureAwait(false);
         var heldGrounds = await _forms.HeldAsync(GroundFormType, "", GroundFields, cancellationToken).ConfigureAwait(false);
 
         var found = new Dictionary<string, List<IdentityCluster>>(StringComparer.Ordinal);
@@ -122,6 +148,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         var members = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var grounds = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var judgments = Judgments(ontology, heldGrounds);
+        var unseen = new Dictionary<string, string[]>(StringComparer.Ordinal);
         int issued = 0, merged = 0;
         foreach (var identity in ontology.Identities.Values.OrderBy(i => i.Name, StringComparer.Ordinal))
         {
@@ -152,12 +179,29 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
             var standingMembers = succession.Standing.SelectMany(t => t.Members).ToHashSet(StringComparer.Ordinal);
             issued += succession.Standing.Count(t => !heldIds.ContainsKey(t.Id));
             merged += succession.Retired.Count(id => heldIds[id].Members.Any(standingMembers.Contains));
-            foreach (var thing in succession.Standing)
+            // A thing gone with none of its members read may have been read while its source was short: it stands once, marked.
+            var kept = reading is null
+                ? []
+                : succession.Retired.Select(id => heldIds[id])
+                    .Where(h => h.Members.Count > 0 && !h.Members.Any(standingMembers.Contains) && !heldUnseen.ContainsKey(h.Id))
+                    .Where(h => reading.MayBeShort(identity, h.Members))
+                    .ToList();
+            foreach (var thing in succession.Standing.Concat(kept))
             {
                 canonical[thing.Id] = [identity.Name, thing.Id, thing.Issued.ToString("O", CultureInfo.InvariantCulture)];
                 foreach (var member in thing.Members)
                 {
                     members[$"{identity.Name} {member}"] = [identity.Name, member, thing.Id];
+                }
+            }
+
+            foreach (var thing in kept)
+            {
+                unseen[thing.Id] = [identity.Name, generation];
+                var of = thing.Members.ToHashSet(StringComparer.Ordinal);
+                foreach (var (key, ground) in heldGrounds.Where(g => g.Value[0] == identity.Name && of.Contains(g.Value[1]) && of.Contains(g.Value[2])))
+                {
+                    grounds.TryAdd(key, ground);
                 }
             }
         }
@@ -176,14 +220,34 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
             await _forms.ProjectAsync(FitFormType, "Projecting the linkage fits", cancellationToken).ConfigureAwait(false);
         }
 
-        return new IdentityWrite(
+        var marking = unseen.Where(u => !heldUnseen.ContainsKey(u.Key)).OrderBy(u => u.Key, StringComparer.Ordinal).ToList();
+        var unmarking = heldUnseen.Keys.Where(k => !unseen.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+        var write = new IdentityWrite(
             await MakeHoldAsync(CanonicalFormType, CanonicalFields, heldCanonical, canonical, "canonical id", cancellationToken).ConfigureAwait(false),
             await MakeHoldAsync(MemberFormType, MemberFields, heldMembers, members, "cross-reference", cancellationToken).ConfigureAwait(false),
             await MakeHoldAsync(GroundFormType, GroundFields, heldGrounds, grounds, "ground", cancellationToken).ConfigureAwait(false))
         {
             Issued = issued,
             Merged = merged,
+            Unseen = marking.Count,
         };
+
+        foreach (var (id, mark) in marking)
+        {
+            await _forms.FileAsync(UnseenFormType, id, UnseenFields, mark, "Marking an identified thing unseen", cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var id in unmarking)
+        {
+            await _forms.RetireAsync(UnseenFormType, id, "Taking an unseen mark away", cancellationToken).ConfigureAwait(false);
+        }
+
+        if (marking.Count + unmarking.Count > 0)
+        {
+            await _forms.ProjectAsync(UnseenFormType, "Projecting the unseen marks", cancellationToken).ConfigureAwait(false);
+        }
+
+        return write;
     }
 
     /// <summary>
@@ -220,7 +284,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         var givenThings = things.Select(c => Thing(c.Identity, c.Members)).ToHashSet(StringComparer.Ordinal);
         var heldThings = heldCanonical.Values.Select(c => c[0]).Distinct(StringComparer.Ordinal)
             .SelectMany(identity => HeldOf(identity, heldCanonical, heldMembers))
-            .Select(h => (Key: Thing(h.Identity, h.Members), h.Identity, h.Members))
+            .Select(h => (Key: Thing(h.Identity, h.Members), h.Identity, h.Members, h.Id))
             .ToList();
         var heldKeys = heldThings.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
         var heldMember = heldThings.SelectMany(h => h.Members.Select(m => h.Identity + " " + m)).ToHashSet(StringComparer.Ordinal);
@@ -229,7 +293,8 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         var matching = givenThings.Count(heldKeys.Contains);
         var unmatched = things.Where(c => !heldKeys.Contains(Thing(c.Identity, c.Members))).ToList();
         var differing = unmatched.Count(c => c.Members.Any(m => heldMember.Contains(c.Identity + " " + m)));
-        var extra = heldThings.Count(h => !givenThings.Contains(h.Key) && !h.Members.Any(m => givenMember.Contains(h.Identity + " " + m)));
+        var extraThings = heldThings.Where(h => !givenThings.Contains(h.Key) && !h.Members.Any(m => givenMember.Contains(h.Identity + " " + m))).ToList();
+        var marked = await _forms.HeldAsync(UnseenFormType, "", UnseenFields, cancellationToken).ConfigureAwait(false);
 
         var givenGrounds = found.Where(c => ontology.Identities.ContainsKey(c.Identity))
             .SelectMany(c => c.GroundsOrEqual().Select(pair => $"{c.Identity} {pair.First} {pair.Second}"))
@@ -238,7 +303,10 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         var groundsMissing = givenGrounds.Count(k => !heldGrounds.ContainsKey(k));
         var groundsExtra = heldGrounds.Keys.Count(k => !givenGrounds.Contains(k));
 
-        return new IdentityComparison(matching, unmatched.Count - differing, differing, extra, groundsMissing, groundsExtra, skipped);
+        return new IdentityComparison(matching, unmatched.Count - differing, differing, extraThings.Count, groundsMissing, groundsExtra, skipped)
+        {
+            ExtraUnseen = extraThings.Count(h => marked.ContainsKey(h.Id)),
+        };
     }
 
     /// <summary>
@@ -496,6 +564,35 @@ public sealed record IdentityWrite(RecordWrite Canonical, RecordWrite Members, R
 
     /// <summary>Canonical ids retired because their thing merged into an older one.</summary>
     public int Merged { get; init; }
+
+    /// <summary>
+    /// Things not found again, none of whose members the pass read, kept and marked for the first time: the next pass retires
+    /// each one it still reads no member of.
+    /// </summary>
+    public int Unseen { get; init; }
+}
+
+/// <summary>
+/// What a pass read to find an identity's clusters, so the store can tell a thing whose members were read and found apart
+/// (gone) from one none of whose members were read (perhaps read while its source was short).
+/// </summary>
+/// <param name="Entities">The IRIs of every entity whose row the pass read for an identity.</param>
+/// <param name="LeftOut">The identities the pass did not read at all — a linkage rule with no fit, or a fit of another rule.</param>
+/// <param name="Iris">How entities were named, to tell a member of a type the identity still reads.</param>
+public sealed record IdentityReading(IReadOnlySet<string> Entities, IReadOnlySet<string> LeftOut, EntityIris Iris)
+{
+    /// <summary>
+    /// Whether <paramref name="members"/>, of a thing of <paramref name="identity"/> the pass did not find again, may only have
+    /// been missed: the identity was read, every member is of a type it reads, and none of them was read.
+    /// </summary>
+    public bool MayBeShort(Ontology.IdentityDeclaration identity, IReadOnlyList<string> members)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(members);
+        return !LeftOut.Contains(identity.Name)
+            && members.All(m => Iris.KeyOf(identity.First, m) is not null || Iris.KeyOf(identity.Second, m) is not null)
+            && !members.Any(Entities.Contains);
+    }
 }
 
 /// <summary>How the identity store compares with what a pass would find now.</summary>
@@ -510,6 +607,9 @@ public sealed record IdentityComparison(int Matching, int Missing, int Differing
 {
     /// <summary>The store holds what a pass would make it hold, up to the canonical ids, which a pass carries on.</summary>
     public bool Agrees => Missing == 0 && Differing == 0 && Extra == 0 && GroundsMissing == 0 && GroundsExtra == 0 && SkippedDocuments == 0;
+
+    /// <summary>Of <see cref="Extra"/>, the things a pass has already kept unseen once: the next pass retires them if it reads none of their members.</summary>
+    public int ExtraUnseen { get; init; }
 }
 
 /// <summary>The group's identity store refused a pass, or holds what saem did not write.</summary>
