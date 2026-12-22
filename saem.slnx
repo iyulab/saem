@@ -6,6 +6,7 @@
     <Project Path="src/Saem.Connectors.Formbase/Saem.Connectors.Formbase.csproj" />
     <Project Path="src/Saem.Admin/Saem.Admin.csproj" />
     <Project Path="src/Saem.Connectors.MorphDb/Saem.Connectors.MorphDb.csproj" />
+    <Project Path="src/Saem.Connectors.OData/Saem.Connectors.OData.csproj" />
     <Project Path="src/Saem.Connectors.MySql/Saem.Connectors.MySql.csproj" />
     <Project Path="src/Saem.Connectors.Postgres/Saem.Connectors.Postgres.csproj" />
     <Project Path="src/Saem.Connectors.Sqlite/Saem.Connectors.Sqlite.csproj" />
@@ -22,6 +23,7 @@
     <Project Path="tests/Saem.Connectors.Formbase.Tests/Saem.Connectors.Formbase.Tests.csproj" />
     <Project Path="tests/Saem.Admin.Tests/Saem.Admin.Tests.csproj" />
     <Project Path="tests/Saem.Connectors.MorphDb.Tests/Saem.Connectors.MorphDb.Tests.csproj" />
+    <Project Path="tests/Saem.Connectors.OData.Tests/Saem.Connectors.OData.Tests.csproj" />
     <Project Path="tests/Saem.Connectors.MySql.Tests/Saem.Connectors.MySql.Tests.csproj" />
     <Project Path="tests/Saem.Connectors.Postgres.Tests/Saem.Connectors.Postgres.Tests.csproj" />
     <Project Path="tests/Saem.Connectors.Sqlite.Tests/Saem.Connectors.Sqlite.Tests.csproj" />

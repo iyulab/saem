@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using Saem.Connectors.CollectedCopy;
 using Saem.Connectors.MorphDb;
 using Saem.Connectors.MySql;
+using Saem.Connectors.OData;
 using Saem.Connectors.Postgres;
 using Saem.Connectors.Sqlite;
 using Saem.Query;
@@ -66,6 +67,13 @@ public sealed class SourceOptions
     public Dictionary<string, CollectedCopyOptions> CollectedCopies { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Applications read through their own OData (v4) interface, by the system name the ontology declares. Each is read with one
+    /// account whoever asks, so each must also be declared under <see cref="Declared"/> — the group that may see whole what the
+    /// account reads. An application that shows people different rows is not attached with an account that sees them all.
+    /// </summary>
+    public Dictionary<string, ODataSourceOptions> OData { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Sources that cannot tell one person from another, by system name — one login reads everything, so there are no
     /// person's rules for saem to read through. Each is attached only by declaring the group that may see it whole
     /// (<see cref="DeclaredSourceOptions"/>): its members read it through the declared login, and anyone else is shown
@@ -109,6 +117,22 @@ public sealed class CollectedCopyOptions
     public string Key { get; set; } = "";
 }
 
+/// <summary>One application's OData interface, and the account it gave saem to read it with.</summary>
+public sealed class ODataSourceOptions
+{
+    /// <summary>The service root: the address its entity sets and <c>$metadata</c> are under.</summary>
+    public string Url { get; set; } = "";
+
+    /// <summary>Where the account is exchanged for a token (client credentials): an address, or a path on the service's own host.</summary>
+    public string TokenEndpoint { get; set; } = "";
+
+    /// <summary>The account's id.</summary>
+    public string ClientId { get; set; } = "";
+
+    /// <summary>The account's secret.</summary>
+    public string ClientSecret { get; set; } = "";
+}
+
 /// <summary>
 /// One MySQL source that logs a person in with a token exchanged for it (the server's OpenID Connect login):
 /// where it is, and the audience its tokens must carry. The account a session logs in as is named by the
@@ -132,7 +156,7 @@ public sealed class DeclaredSourceOptions
     /// <summary>The one group whose members may read the source; no default — a source declared for no group is not attached.</summary>
     public string Group { get; set; } = "";
 
-    /// <summary>The login the source is read with, for a source that takes one (PostgreSQL, MySQL); none for a SQLite file or a collected copy.</summary>
+    /// <summary>The login the source is read with, for a source that takes one (PostgreSQL, MySQL); none for a SQLite file, a collected copy or an OData service, whose own settings say how it is read.</summary>
     public PasswordLogin? Login { get; set; }
 }
 
@@ -222,8 +246,33 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             _declaredSources[system] = (DeclaredGroup(system), _ => open);
         }
 
+        foreach (var (system, service) in _options.OData)
+        {
+            if (new[] { service.Url, service.TokenEndpoint, service.ClientId, service.ClientSecret }.Any(string.IsNullOrWhiteSpace))
+            {
+                throw new InvalidOperationException($"The OData source '{system}' is read with an account: name the service root, the token endpoint, and the account's id and secret.");
+            }
+
+            Add(system, () => true);
+            var http = httpClients.CreateClient("OData:" + system);
+            http.BaseAddress = new Uri(service.Url.EndsWith('/') ? service.Url : service.Url + "/");
+            var secret = service.ClientSecret;
+            var open = new ODataSource(http, service.TokenEndpoint).As(service.ClientId, _ => ValueTask.FromResult(secret));
+            _declaredSources[system] = (DeclaredGroup(system), _ => open);
+        }
+
         foreach (var (system, declared) in _options.Declared)
         {
+            if (_options.OData.ContainsKey(system))
+            {
+                if (declared.Login is not null)
+                {
+                    throw new InvalidOperationException($"The OData source '{system}' is declared with a login, and it is read with its own account: leave the login out.");
+                }
+
+                continue;
+            }
+
             if (_options.CollectedCopies.ContainsKey(system))
             {
                 if (declared.Login is not null)
@@ -248,7 +297,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             {
                 // A token source tells people apart by their tokens; declaring it visible whole would throw that away.
                 throw new InvalidOperationException(
-                    $"The source '{system}' is declared visible to a group, and it is not a PostgreSQL, MySQL or SQLite source or a collected copy configured here: only a source that cannot tell people apart is declared.");
+                    $"The source '{system}' is declared visible to a group, and it is not a PostgreSQL, MySQL, SQLite or OData source or a collected copy configured here: only a source that cannot tell people apart is declared.");
             }
 
             if (_options.PasswordLogins.ContainsKey(system))

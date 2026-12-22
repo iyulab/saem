@@ -158,6 +158,21 @@ public sealed class MaterializeCliTests
         Assert.Contains("visibleTo", Assert.Throws<MaterializeUsageException>(() => GroupSources.Load("""{ "ops": { "copy": "http://copy.test" } }""", _ => "key", null)).Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void An_OData_service_names_its_group_and_its_account_and_takes_the_secret_from_the_environment()
+    {
+        const string json = """{ "plan": { "odata": "http://plan.test/$data", "tokenEndpoint": "/token", "clientId": "saem", "visibleTo": "plant" } }""";
+        using (var forPlant = GroupSources.Load(json, name => name == "SAEM_SOURCE_SECRET_PLAN" ? "s" : null, "plant"))
+        {
+            Assert.Equal(["plan"], forPlant.Openers.Keys);
+        }
+
+        Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => null, "plant"));
+        Assert.Contains("'office'", Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json, _ => "s", "office")).Message, StringComparison.Ordinal);
+        Assert.Contains("visibleTo", Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json.Replace(", \"visibleTo\": \"plant\"", "", StringComparison.Ordinal), _ => "s", null)).Message, StringComparison.Ordinal);
+        Assert.Contains("clientId", Assert.Throws<MaterializeUsageException>(() => GroupSources.Load(json.Replace("clientId", "client", StringComparison.Ordinal), _ => "s", "plant")).Message, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// A system's secret variable is its name with everything but letters and digits made «_» and the letters upper-cased, so two names
     /// can name the same variable. They would then log in with one secret, each as if it were its own: refused, naming both.

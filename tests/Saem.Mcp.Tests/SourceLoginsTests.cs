@@ -259,6 +259,22 @@ public class SourceLoginsTests
         copyWithLogin.Declared["ops"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "u", Password = "p" } };
         Refused(copyWithLogin);
 
+        static SourceOptions OData(string secret, DeclaredSourceOptions? declared)
+        {
+            var options = new SourceOptions();
+            options.OData["plan"] = new ODataSourceOptions { Url = "http://plan.test/$data", TokenEndpoint = "/token", ClientId = "saem", ClientSecret = secret };
+            if (declared is not null)
+            {
+                options.Declared["plan"] = declared;
+            }
+
+            return options;
+        }
+
+        Refused(OData("s", null));
+        Refused(OData("", new DeclaredSourceOptions { Group = "plant" }));
+        Refused(OData("s", new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "u", Password = "p" } }));
+
         var withLogin = new SourceOptions();
         withLogin.Sqlite["log"] = "/data/log.db";
         withLogin.Declared["log"] = new DeclaredSourceOptions { Group = "plant", Login = new PasswordLogin { User = "u", Password = "p" } };
@@ -309,6 +325,47 @@ public class SourceLoginsTests
         }
 
         Assert.Equal(["app-key"], asked);
+    }
+
+    [Fact]
+    public async Task An_OData_service_is_read_with_its_account_for_its_groups_members_only()
+    {
+        var asked = new List<string>();
+        var service = new Recorder((request, _) =>
+        {
+            asked.Add(request.RequestUri!.AbsolutePath);
+            return request.RequestUri.AbsolutePath switch
+            {
+                "/token" => Json(new { access_token = "issued", expires_in = 600 }),
+                "/$data/$metadata" => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        <edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx"><edmx:DataServices><Schema Namespace="S" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+                        <EntityType Name="Order"><Key><PropertyRef Name="Id"/></Key><Property Name="Id" Type="Edm.Int32"/><Property Name="Due" Type="Edm.Date"/></EntityType>
+                        <EntityContainer Name="C"><EntitySet Name="Orders" EntityType="S.Order"/></EntityContainer></Schema></edmx:DataServices></edmx:Edmx>
+                        """),
+                },
+                _ => Json(new { value = new[] { new { Id = 7, Due = "2026-12-30" } } }),
+            };
+        });
+        var options = new SourceOptions();
+        options.OData["plan"] = new ODataSourceOptions { Url = "http://plan.test/$data", TokenEndpoint = "/token", ClientId = "saem", ClientSecret = "s" };
+        options.Declared["plan"] = new DeclaredSourceOptions { Group = "plant" };
+        var logins = new ConfiguredSourceLogins(Options.Create(options), new Clients(service));
+
+        await using (var session = await logins.SessionsFor(new Person("bob", null) { Groups = ["office"] }, new PresentedToken("t"), "l1").OpenAsync("plan", TestContext.Current.CancellationToken))
+        {
+            Assert.Empty(await session.ReadAsync("Orders", "Id", "7", ["Due"], TestContext.Current.CancellationToken));
+        }
+
+        Assert.Empty(asked);
+
+        await using (var session = await logins.SessionsFor(new Person("alice", null) { Groups = ["plant"] }, new PresentedToken("t"), "l2").OpenAsync("plan", TestContext.Current.CancellationToken))
+        {
+            Assert.Equal("2026-12-30", Assert.Single(await session.ReadAsync("Orders", "Id", "7", ["Due"], TestContext.Current.CancellationToken)).Values["Due"].GetString());
+        }
+
+        Assert.Equal(["/token", "/$data/$metadata", "/$data/Orders"], asked);
     }
 
     [Fact]

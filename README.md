@@ -586,7 +586,8 @@ they cannot read is absent from the comparison, not filled in.
 `Saem.Connectors.Postgres` and `Saem.Connectors.MySql` are the first such sources; `Saem.Connectors.Sqlite`
 reads a SQLite file, which has no logins and is attached only as a declared source (opened read-only, keys
 compared as SQLite casts them to text). `Saem.Connectors.CollectedCopy` reads a copy another service collected from its
-source systems and serves over HTTP, also only as a declared source (see «MCP server»). Where a database is
+source systems and serves over HTTP, and `Saem.Connectors.OData` reads an application through the OData interface it offers of itself, with
+one account it gave saem — both also only as declared sources (see «MCP server»). Where a database is
 the system's interface, reading it over its own protocol, as the person, *is* talking to it over its
 own interface: the session logs in with the person's credential (`PostgresSource.As(user, secret)`,
 `MySqlSource.As(user, secret)` — the secret asked for when the session opens and not kept), runs in a
@@ -657,15 +658,15 @@ sources not configured for tokens, take a password login configured per person (
 driver can present a token). The token the request presented is kept only for the exchange and never logged.
 
 A source that cannot tell one person from another — one login reads everything, or no login at all, as with a
-SQLite file, or an application key, as with a collected copy — has no rules of the person's for saem to read through. Such a source is attached only by a
+SQLite file, or an application key, as with a collected copy, or one account, as with an application read over OData — has no rules of the person's for saem to read through. Such a source is attached only by a
 declaration from whoever answers for its data: the one group that may see it whole (`Sources:Declared:<system>`,
 its `Group` and, for a PostgreSQL or MySQL source, the one `Login` it is read with; a SQLite file under `Sqlite`
-and a copy under `CollectedCopies` take none). A member of that group (the token's `groups` claim) reads it through that login; anyone else is shown
+a copy under `CollectedCopies` and an application under `OData` take none). A member of that group (the token's `groups` claim) reads it through that login; anyone else is shown
 nothing of it, and a lookup that reaches it is refused as `noVisibleResult`, as when a source shows a person no row
 of theirs. There is no default group, and a source that does tell people apart — a token source, or one with
 logins per person — cannot be declared: the server refuses to start rather than blur what the source would
 have decided. For the materialization pass, a SQLite system in the sources file names the group it is visible to
-(`"visibleTo"`), and a pass for any other group is refused before anything is read; a collected copy does the same. A declared PostgreSQL or MySQL
+(`"visibleTo"`), and a pass for any other group is refused before anything is read; a collected copy and an OData application do the same. A declared PostgreSQL or MySQL
 source names its group the same way in the sources file, since its one login is shared: the server's declaration
 and the sources file are separate settings, so the group is written in both. A sources file with one
 system of each kind:
@@ -676,12 +677,13 @@ system of each kind:
   "mes":  { "mysql": "Server=mes;Database=mes", "user": "shared_reader", "visibleTo": "plant" },
   "docs": { "morphdb": "https://morphdb.example/", "projectId": "3f2a8c1e-5b7d-4e19-9a60-2c4d8e7f1b05" },
   "log":  { "sqlite": "/data/line-log.db", "visibleTo": "plant" },
-  "ops":  { "copy": "https://copies.example/", "visibleTo": "plant" }
+  "ops":  { "copy": "https://copies.example/", "visibleTo": "plant" },
+  "plan": { "odata": "https://plan.example/odata/", "tokenEndpoint": "/oauth/token", "clientId": "saem", "visibleTo": "plant" }
 }
 ```
 
 Connection strings name no login and no password; each secret comes from `SAEM_SOURCE_SECRET_<SYSTEM>`
-(`SAEM_SOURCE_SECRET_ERP` for `erp`; for a copy, its application key), and a SQLite system takes none.
+(`SAEM_SOURCE_SECRET_ERP` for `erp`; for a copy, its application key; for an OData application, the account's secret), and a SQLite system takes none.
 
 A **collected copy** is a service that keeps its own copy of tables it collects from other systems and answers reads from it, so
 that the systems are not asked each time. saem asks it `GET datasets/{table}/items` with the application key as a bearer token, a
@@ -700,6 +702,21 @@ field a start names by value — have to be copied and be ones the service takes
   number, say) is the caller's to mend, and the lookup says so as it does for the other sources. Any other `fault`, or none from a service that does not give
   one, fails the lookup: the type's declaration or the service's configuration has to change, and another value would not help.
 - `saem-materialize --changed` reads a copy whole.
+
+An application that offers **OData** (version 4, JSON) is read there directly, as of the moment of the question. The type's `table` is the
+entity set's name and its columns are the set's properties; `Url` is the service root, under which `$metadata` has to be readable with the
+same account. The account is exchanged for a token by the OAuth 2.0 client credentials grant at `TokenEndpoint`, an address or a path on
+the service's own host. What to know before attaching one:
+
+- One account reads for everyone, so the declared group sees whatever that account may read. Give it an account that may only read, and only
+  what the group may see. An application whose rules differ from person to person would have them blurred, and is not attached this way.
+- saem sends `GET` and nothing else, apart from asking for the token, and asks only for the sets and columns the catalog names (`$select`).
+- The service has to answer `$filter` (`eq`, `ne`, `gt`, `ge`, `and`, `or`), `$orderby` and `$top` up to 500 on the key, on the columns
+  that key the set itself, and on any field a start names by value.
+- A key or value that its column's type cannot hold (text for a number, a name an enumeration has not) is the caller's to mend, and is not sent. A
+  name the metadata does not hold fails the lookup, and is looked for again after a minute.
+- An account the token endpoint refuses is not presented again for thirty seconds, so that lookups do not lock it.
+- `saem-materialize --changed` works where a type declares `changedAt`.
 
 Each lookup gets an id of its own — made by the server, never taken from the request (a trace id is the caller's to choose, so
 calls sharing one would otherwise be one interaction); the interaction carries the request's W3C trace id beside it when there is one —
@@ -736,7 +753,8 @@ refuses to start, and a lookup that arrives after the level is raised at run tim
       "MorphDb": { "forms": { "Url": "https://forms.example/", "ProjectId": "…", "Audience": "morphdb" } },
       "Sqlite": { "log": "/data/log.db" },
       "CollectedCopies": { "ops": { "Url": "https://copies.example/", "Key": "…" } },
-      "Declared": { "log": { "Group": "plant" }, "ops": { "Group": "plant" } },
+      "OData": { "plan": { "Url": "https://plan.example/odata/", "TokenEndpoint": "/oauth/token", "ClientId": "saem", "ClientSecret": "…" } },
+      "Declared": { "log": { "Group": "plant" }, "ops": { "Group": "plant" }, "plan": { "Group": "plant" } },
       "TokenExchange": { "TokenEndpoint": "https://issuer.example/realm/token", "ClientId": "saem", "ClientSecret": "…" },
       "PasswordLogins": {
         "mes": { "alice": { "User": "alice_login", "Password": "…" } },

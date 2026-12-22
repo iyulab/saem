@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    An application's own OData (v4) read interface, read at query time with an account the application gave saem. The account is
+    one for everybody, so a deployment attaches a service only by declaring the group that may see whole what the account reads.
+    Only GET is sent, save the one request that exchanges the account's credentials for a token.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Saem.Query\Saem.Query.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Saem.Connectors.OData.Tests" />
+  </ItemGroup>
+
+</Project>

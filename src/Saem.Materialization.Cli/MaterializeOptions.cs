@@ -33,10 +33,13 @@ internal sealed record MaterializeOptions(
                                          { "postgres": "<connection>", "user": "<login>" },
                                          { "mysql": "<connection>", "user": "<login>" },
                                          { "morphdb": "<url>", "projectId": "<id>" },
-                                         { "copy": "<url>", "visibleTo": "<group>" } or
+                                         { "copy": "<url>", "visibleTo": "<group>" },
+                                         { "odata": "<service root>", "tokenEndpoint": "<url or path>",
+                                           "clientId": "<id>", "visibleTo": "<group>" } or
                                          { "sqlite": "<file>", "visibleTo": "<group>" }. Connection strings name no login.
                                          A SQLite file has no logins, and a collected copy is read with an
-                                         application's key: each names the one group that may see it whole,
+                                         application's key, an OData service with one account: each names the one
+                                         group that may see it whole,
                                          and a pass for another group is refused before anything is read.
                                          Any other system may add "visibleTo": "<group>" when its account is shared
                                          by more than one group — a pass for another group is then refused the same way.
