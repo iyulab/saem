@@ -60,12 +60,13 @@ internal static class MaterializeRun
         {
             // Run even with no identity declared: one declared before leaves its records behind otherwise.
             var skipped = new List<LinkageSkip>();
+            var undecided = new List<UndecidedPairs>();
             // Both filled as the clusters are enumerated, which the store does before it weighs what was read.
             var read = new HashSet<string>(StringComparer.Ordinal);
             var leftOut = new HashSet<string>(StringComparer.Ordinal);
-            var clusters = await FoundAsync(ontology, openers, iris, identities, skipped, cancellationToken, read, leftOut).ConfigureAwait(false);
+            var clusters = await FoundAsync(ontology, openers, iris, identities, skipped, undecided, cancellationToken, read, leftOut).ConfigureAwait(false);
             var found = await identities.ReplaceAsync(ontology, clusters, new IdentityReading(read, leftOut, iris), cancellationToken).ConfigureAwait(false);
-            await TellSkippedAsync(group, skipped, output).ConfigureAwait(false);
+            await TellLeftAsync(group, skipped, undecided, output).ConfigureAwait(false);
             var kept = found.Unseen > 0 ? $", {found.Unseen} not found and kept until the next pass" : "";
             await output.WriteLineAsync(
                 $"group {group}: {found.Canonical.Written + found.Canonical.Unchanged} identified thing(s) — {found.Issued} new, {found.Merged} merged, " +
@@ -112,9 +113,10 @@ internal static class MaterializeRun
         }
 
         var skipped = new List<LinkageSkip>();
-        var clusters = await FoundAsync(ontology, openers, iris, identities, skipped, cancellationToken).ConfigureAwait(false);
+        var undecided = new List<UndecidedPairs>();
+        var clusters = await FoundAsync(ontology, openers, iris, identities, skipped, undecided, cancellationToken).ConfigureAwait(false);
         var found = await identities.CompareAsync(ontology, clusters, cancellationToken).ConfigureAwait(false);
-        await TellSkippedAsync(group, skipped, output).ConfigureAwait(false);
+        await TellLeftAsync(group, skipped, undecided, output).ConfigureAwait(false);
         await output.WriteLineAsync(
             $"group {group}: {found.Matching} identified thing(s) as the sources give them, {found.Missing} missing, {found.Differing} different, " +
             $"{found.Extra} no longer found{(found.ExtraUnseen > 0 ? $" ({found.ExtraUnseen} missed by a pass already)" : "")}; {found.GroundsMissing} ground(s) missing, {found.GroundsExtra} no longer found, " +
@@ -150,6 +152,7 @@ internal static class MaterializeRun
         EntityIris iris,
         FormbaseIdentityStore identities,
         List<LinkageSkip> skipped,
+        List<UndecidedPairs> undecided,
         CancellationToken cancellationToken,
         HashSet<string>? read = null,
         HashSet<string>? leftOut = null)
@@ -163,14 +166,19 @@ internal static class MaterializeRun
             {
                 skipped.Add(skip);
                 leftOut?.Add(skip.Identity);
-            }, tell, cancellationToken));
+            }, tell, undecided.Add, cancellationToken));
     }
 
-    private static async Task TellSkippedAsync(string group, List<LinkageSkip> skipped, TextWriter output)
+    private static async Task TellLeftAsync(string group, List<LinkageSkip> skipped, List<UndecidedPairs> undecided, TextWriter output)
     {
         foreach (var skip in skipped)
         {
             await output.WriteLineAsync($"group {group}: identity '{skip.Identity}' left out — {skip.Reason}.").ConfigureAwait(false);
+        }
+
+        foreach (var left in undecided)
+        {
+            await output.WriteLineAsync($"group {group}: identity '{left.Identity}' leaves {left.Pairs} pair(s) undecided — scored between its rule's thresholds, joined to nothing.").ConfigureAwait(false);
         }
     }
 

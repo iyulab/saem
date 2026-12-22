@@ -258,6 +258,11 @@ next pass takes it — a pair judged the same is one thing whatever the rule say
 leaves the rule's thing, both of them. An identity a person settles (`confirmed`) has the rule's pairs as
 candidates only: a thing is issued an id once a person has judged a pair the same.
 
+A judgment settles a pair; an answer does not. Asked whether two entities are one thing, a person may say they are
+the same, that they differ, or that they cannot tell, and what each person said is kept in the group's store, one answer
+to a person and pair, beside the pair until someone judges it (the executor's `answer` job, below). No answer, however many agree, changes
+what the store holds to be one thing.
+
 An identity by a `linkage` rule scores pairs instead of requiring equal values. The rule is a declaration
 of its own — the pairs of fields compared, each by a method (`exact`, `jaroWinkler`, `tokenJaccard`,
 `mongeElkan`) and the similarities at which its values agree, and optional match and non-match
@@ -266,7 +271,7 @@ rule's agreement rates (Fellegi–Sunter) to everything the group's account read
 group's store — rates only, no record value; every pass scores with that fit, so a pair scores the same
 from pass to pass, and leaves the identity out, saying so, while no fit is kept or the rule has changed
 since. Between two types, two rows of one type are never paired. A rule-settled identity's things are what
-its match pairs join; for one a person settles, every pair scored a match or undecided is a candidate for
+its match pairs join, and a pass says how many pairs it left undecided between the thresholds; for one a person settles, every pair scored a match or undecided is a candidate for
 that person. Every pair of the two types is compared, so a type of many thousands of rows is slow to
 score. The groups a lookup can start from are not built yet.
 
@@ -556,9 +561,9 @@ admin API reads.
 
 `saem-materialize serve` keeps a group's executor running, to be asked for work instead of scheduled: the
 arguments of a pass plus `--listen <url>`, and the executor does what the admin API asks of
-it for that group — `verify`, `check`, `pass`, `changed-pass`, `fit` and `judge`, the commands above, `candidates`, which lists the pairs of a person-settled identity that no one has judged yet (IRIs and scores), and `status`, the store's counts and times — one
+it for that group — `verify`, `check`, `pass`, `changed-pass`, `fit` and `judge`, the commands above, `answer`, which keeps what a person said of a pair (`same`, `different` or `cannotTell`) and settles nothing, `candidates`, which lists the pairs of a person-settled identity that no one has judged yet (IRIs, scores, whether the rule was undecided, and how many people said what — the ones the rule is least sure of first), and `status`, the store's counts and times — one
 job at a time. A caller sends `POST /jobs` with `{"kind": …, "requestedBy": "<who asked>", "arguments": {…}}`
-(`arguments` carries a fit's `identity`, and a judgment's `identity`, `first`, `second` and `same`) and reads
+(`arguments` carries a fit's `identity`, and a judgment's `identity`, `first`, `second` and `same`, and an answer's pair and `answer`) and reads
 the job at `GET /jobs/{id}`: its state, its exit status and the lines the command prints; `POST
 /jobs/{id}/cancel` stops it. A job's `state` is `succeeded` with `exitCode` 0 when it did its work and has
 nothing to report, `succeeded` with `exitCode` 3 when a pass or a comparison did its work and found rows
@@ -578,7 +583,7 @@ there and the executor records it, so a judgment is filed as theirs, but the exe
 people; whoever holds a secret may ask in anyone's name. The admin API is told where each executor
 listens by `Saem:Admin:Executors:<group>:Address` and `…:Secret`, and gives a builder what the executor
 printed — except for a `check`, whose lines and report it gives without the records they cite.
-A builder reads the pairs a person is yet to judge with a `candidates` job — IRIs and scores, no
+A builder reads the pairs a person is yet to judge with a `candidates` job — IRIs, scores and the counts of what people answered, no
 record — and files each as the same thing or two with a `judge` job; the group's things change on its next pass. To
 compare the two entities, the application asks `POST /api/graph/local` for each, as the person judging, so a value
 they cannot read is absent from the comparison, not filled in.
@@ -877,7 +882,7 @@ A report file that is named and cannot be read is not "no report": the overview 
 `GET /api/executors` (builders) lists the groups the admin API has an executor for, and
 `/api/executors/<group>/jobs` starts (`POST`), lists (`GET`), reads (`…/jobs/{id}`) and cancels
 (`POST …/jobs/{id}/cancel`) that group's jobs — `pass` (refresh the group's copy from the source), `changed-pass`
-(only what changed), `verify`, `check`, `status`, `candidates`, `fit` and `judge`. The admin API checks the request, names the caller as
+(only what changed), `verify`, `check`, `status`, `candidates`, `fit`, `judge` and `answer`. The admin API checks the request, names the caller as
 who asked whatever the request says, and gives the executor's answer back: the only credential it holds for
 this is the executor's secret, which lets it ask that executor for work and reaches neither the group's
 store nor its sources. An executor that cannot be reached, or that refuses the secret, is a `502` that says

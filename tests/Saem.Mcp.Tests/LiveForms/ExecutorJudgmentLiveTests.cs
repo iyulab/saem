@@ -72,6 +72,14 @@ public sealed class ExecutorJudgmentLiveTests : IAsyncLifetime
         Assert.Equal(2, before.Count);
 
         var first = before[0];
+        await RunAsync("answer", new JobArguments("same_order", first.First, first.Second, Answer: "cannotTell"));
+        var (answered, _) = await RunAsync("candidates");
+        Assert.Equal(before, Pairs(answered));
+        using (var told = JsonDocument.Parse(answered.Report!))
+        {
+            Assert.Equal(1, told.RootElement.GetProperty("candidates")[0].GetProperty("answers").GetProperty("cannotTell").GetInt32());
+        }
+
         var (judged, line) = await RunAsync("judge", new JobArguments("same_order", first.First, first.Second, Same: false));
         var (relisted, _) = await RunAsync("candidates");
         var (status, _) = await RunAsync("status");

@@ -30,7 +30,8 @@ internal sealed record JobOutcome(bool Succeeded, string? Report = null, int Exi
 /// <param name="First">One entity of the pair judged, by the IRI the store names it by.</param>
 /// <param name="Second">The other.</param>
 /// <param name="Same">Whether the pair is judged one thing (<see langword="true"/>) or two.</param>
-internal sealed record JobArguments(string? Identity = null, string? First = null, string? Second = null, bool? Same = null);
+/// <param name="Answer">What a person asked of the pair said: <c>same</c>, <c>different</c> or <c>cannotTell</c>.</param>
+internal sealed record JobArguments(string? Identity = null, string? First = null, string? Second = null, bool? Same = null, string? Answer = null);
 
 /// <summary>A request for work: who asked, and what they added to the kind.</summary>
 internal sealed record JobCall(string RequestedBy, JobArguments Arguments);

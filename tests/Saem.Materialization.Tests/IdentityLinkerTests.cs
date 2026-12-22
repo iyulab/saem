@@ -71,12 +71,19 @@ public sealed class IdentityLinkerTests
         var ontology = With(IdentityDecision.Automatic);
         var fit = await FitAsync(ontology);
         var skipped = new List<LinkageSkip>();
+        var undecided = new List<UndecidedPairs>();
 
         var clusters = await new IdentityLinker(ontology, Iris)
-            .ScoreAsync(Sources(), new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, skipped.Add, TestContext.Current.CancellationToken)
+            .ScoreAsync(Sources(), new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, skipped.Add, null, undecided.Add, TestContext.Current.CancellationToken)
             .ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(skipped);
+        // The pairs it leaves apart without being able to say are told, as many as a person would be given to judge.
+        var given = await new IdentityLinker(With(IdentityDecision.Confirmed), Iris)
+            .ScoreAsync(Sources(), new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, cancellationToken: TestContext.Current.CancellationToken)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal([new UndecidedPairs("same_supplier", given.Count(c => c.Grounds![0].Score < 4))], undecided);
+        Assert.True(undecided[0].Pairs >= 1);
         Assert.Equal(24, fit.Records);
         // S-6 and S-9's vendors are spelt past the name's threshold: the number alone leaves them undecided, so a rule
         // that settles alone joins neither.

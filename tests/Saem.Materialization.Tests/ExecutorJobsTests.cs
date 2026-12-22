@@ -169,6 +169,31 @@ public sealed class ExecutorJobsTests : IDisposable
         Assert.Equal("same_order: https://example.org/ontology/WorkOrder/2 and https://example.org/ontology/WorkOrder/1 judged two things by p-3; the next pass takes it in.", output.ToString().Trim());
     }
 
+    [Fact]
+    public async Task An_answer_is_kept_as_the_requesters_and_the_pair_still_awaits_a_judgment()
+    {
+        var people = Ontology.Ontology.Create(
+        [
+            .. Plant.EntityTypes.Values,
+            new IdentityDeclaration("same_order", "WorkOrder", "WorkOrder", IdentityDecision.Confirmed) { Match = [new FieldPair("item", "item")] },
+        ]);
+        var kinds = ExecutorJobs.For(Run, _ => Task.FromResult(new GroupContext(
+            people, new Dictionary<string, SourceOpener>(), new HttpClient(_formbase, disposeHandler: false) { BaseAddress = _formbase.Client.BaseAddress })));
+        const string One = "https://example.org/ontology/WorkOrder/1", Two = "https://example.org/ontology/WorkOrder/2";
+        var output = new StringWriter();
+
+        var outcome = await kinds["answer"](new JobCall("p-3", new JobArguments("same_order", Two, One, Answer: "cannotTell")), output, TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.Succeeded);
+        var filed = Assert.Single(_formbase.Type("identity_answers").Rows);
+        Assert.Equal((One, "CannotTell", "p-3"), ((string?)filed.Body!["first_iri"], (string?)filed.Body["answer"], (string?)filed.Body["answered_by"]));
+        Assert.Contains("still awaits a judgment", output.ToString());
+        // Neither an answer that is none of the three nor one of things that are no entities is kept.
+        await Assert.ThrowsAsync<MaterializeUsageException>(() => kinds["answer"](new JobCall("p-3", new JobArguments("same_order", Two, One, Answer: "maybe")), output, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<IdentityStoreException>(() => kinds["answer"](new JobCall("p-3", new JobArguments("same_order", "wo/2", One, Answer: "same")), output, TestContext.Current.CancellationToken));
+        Assert.Single(_formbase.Type("identity_answers").Rows);
+    }
+
     /// <summary>A judgment names entities of the identity's types under the group's base IRI — a typo is refused, not filed as a thing of its own.</summary>
     [Fact]
     public async Task A_judgment_of_iris_that_are_no_entities_of_the_identity_is_refused_and_files_nothing()

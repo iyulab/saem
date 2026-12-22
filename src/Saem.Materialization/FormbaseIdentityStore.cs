@@ -64,6 +64,9 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     /// <summary>The form type a thing kept unseen is marked under, keyed by its canonical id.</summary>
     public const string UnseenFormType = "identity_unseen";
 
+    /// <summary>The form type people's answers are filed under, one for each person and pair.</summary>
+    public const string AnswerFormType = "identity_answers";
+
     /// <summary>The form type the linkage fits are filed under.</summary>
     public const string FitFormType = "identity_fits";
 
@@ -83,6 +86,8 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     private static readonly string[] GroundFields = ["identity", "first_iri", "second_iri", "rule", "score", "judged_by", "generation"];
 
     private static readonly string[] UnseenFields = ["identity", "unseen_since"];
+
+    private static readonly string[] AnswerFields = ["identity", "first_iri", "second_iri", "answer", "answered_by", "answered_at"];
 
     private static readonly string[] FitFields = ["identity", "rule", "parameters", "records", "fitted_at"];
 
@@ -220,6 +225,20 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
             await _forms.ProjectAsync(FitFormType, "Projecting the linkage fits", cancellationToken).ConfigureAwait(false);
         }
 
+        // What people said of an identity no longer declared leaves with it.
+        await _forms.DeclareAsync(AnswerFormType, "saem_identity_answers", AnswerFields, cancellationToken).ConfigureAwait(false);
+        var staleAnswers = (await _forms.HeldAsync(AnswerFormType, "", AnswerFields, cancellationToken).ConfigureAwait(false))
+            .Where(a => !ontology.Identities.ContainsKey(a.Value[0])).Select(a => a.Key).Order(StringComparer.Ordinal).ToList();
+        foreach (var stale in staleAnswers)
+        {
+            await _forms.RetireAsync(AnswerFormType, stale, "Retiring an answer", cancellationToken).ConfigureAwait(false);
+        }
+
+        if (staleAnswers.Count > 0)
+        {
+            await _forms.ProjectAsync(AnswerFormType, "Projecting the answers", cancellationToken).ConfigureAwait(false);
+        }
+
         var marking = unseen.Where(u => !heldUnseen.ContainsKey(u.Key)).OrderBy(u => u.Key, StringComparer.Ordinal).ToList();
         var unmarking = heldUnseen.Keys.Where(k => !unseen.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
         var write = new IdentityWrite(
@@ -319,22 +338,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     {
         ArgumentNullException.ThrowIfNull(ontology);
         ArgumentNullException.ThrowIfNull(judgment);
-        if (!ontology.Identities.ContainsKey(judgment.Identity))
-        {
-            throw new IdentityStoreException($"'{judgment.Identity}' is not a declared identity.");
-        }
-
-        if (string.IsNullOrWhiteSpace(judgment.First) || string.IsNullOrWhiteSpace(judgment.Second) || judgment.First == judgment.Second)
-        {
-            throw new IdentityStoreException("A judgment is of two entities, each named by its IRI.");
-        }
-
-        if (string.IsNullOrWhiteSpace(judgment.JudgedBy))
-        {
-            throw new IdentityStoreException("A judgment names who judged it, by an opaque id.");
-        }
-
-        var (first, second) = IdentityJudgments.Pair(judgment.First, judgment.Second);
+        var (first, second) = PairOf(ontology, "A judgment", judgment.Identity, judgment.First, judgment.Second, judgment.JudgedBy);
         await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
         await _forms.DeclareAsync(GroundFormType, "saem_identity_grounds", GroundFields, cancellationToken).ConfigureAwait(false);
         await _forms.FileAsync(
@@ -348,8 +352,50 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     }
 
     /// <summary>
+    /// Files what a person said of a pair, under the person's opaque id. It settles nothing — neither the things the store
+    /// holds nor what a pass makes of them change by it, and the pair still awaits a judgment; it is counted beside the pair
+    /// (<see cref="CandidatesAsync"/>) for whoever judges it. The same person's later answer to the same pair corrects it.
+    /// </summary>
+    /// <exception cref="IdentityStoreException">The identity is not declared, the pair is one entity, or the person is not named.</exception>
+    public async Task AnswerAsync(Ontology.Ontology ontology, PersonAnswer answer, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ontology);
+        ArgumentNullException.ThrowIfNull(answer);
+        var (first, second) = PairOf(ontology, "An answer", answer.Identity, answer.First, answer.Second, answer.AnsweredBy);
+        await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
+        await _forms.DeclareAsync(AnswerFormType, "saem_identity_answers", AnswerFields, cancellationToken).ConfigureAwait(false);
+        await _forms.FileAsync(
+            AnswerFormType,
+            $"{answer.Identity} {first} {second} {answer.AnsweredBy}",
+            AnswerFields,
+            [answer.Identity, first, second, answer.Said.ToString(), answer.AnsweredBy, answer.At.ToString("O", CultureInfo.InvariantCulture)],
+            "Filing an answer",
+            cancellationToken).ConfigureAwait(false);
+        await _forms.ProjectAsync(AnswerFormType, "Projecting the answers", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static (string First, string Second) PairOf(Ontology.Ontology ontology, string what, string identity, string first, string second, string by)
+    {
+        if (!ontology.Identities.ContainsKey(identity))
+        {
+            throw new IdentityStoreException($"'{identity}' is not a declared identity.");
+        }
+
+        if (string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(second) || first == second)
+        {
+            throw new IdentityStoreException($"{what} is of two entities, each named by its IRI.");
+        }
+
+        return string.IsNullOrWhiteSpace(by)
+            ? throw new IdentityStoreException($"{what} names whose it is, by an opaque id.")
+            : IdentityJudgments.Pair(first, second);
+    }
+
+    /// <summary>
     /// The pairs a person is yet to judge: for each identity a person settles ("confirmed"), the pairs its rule found that
-    /// no one has judged, the best scored first. Only IRIs and scores — a ground holds no value any record holds.
+    /// no one has judged — the ones the rule is least sure of first: those whose score lies nearest the middle of the rule's
+    /// two thresholds, so the undecided come before the matches. Each comes with how many people said what of it.
+    /// Only IRIs, scores and counts — a ground holds no value any record holds.
     /// </summary>
     public async Task<IReadOnlyList<PairCandidate>> CandidatesAsync(Ontology.Ontology ontology, CancellationToken cancellationToken = default)
     {
@@ -359,13 +405,26 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         await _forms.DeclareAsync(GroundFormType, "saem_identity_grounds", GroundFields, cancellationToken).ConfigureAwait(false);
         var held = await _forms.HeldAsync(GroundFormType, "", GroundFields, cancellationToken).ConfigureAwait(false);
         var judged = held.Values.Where(g => g[3] == PersonRule).Select(g => (g[0], IdentityJudgments.Pair(g[1], g[2]))).ToHashSet();
+        await _forms.DeclareAsync(AnswerFormType, "saem_identity_answers", AnswerFields, cancellationToken).ConfigureAwait(false);
+        var answers = (await _forms.HeldAsync(AnswerFormType, "", AnswerFields, cancellationToken).ConfigureAwait(false)).Values
+            .GroupBy(a => (a[0], (a[1], a[2])))
+            .ToDictionary(g => g.Key, g => new AnswerTally(
+                g.Count(a => a[3] == nameof(PairAnswer.Same)), g.Count(a => a[3] == nameof(PairAnswer.Different)), g.Count(a => a[3] == nameof(PairAnswer.CannotTell))));
+
+        // Equal values carry no score to be unsure by: they stand at one distance and fall to the order below.
+        double Unsureness(PairCandidate c) => IdentityLinker.ThresholdsOf(ontology, c.Identity) is var (nonMatch, match) ? Math.Abs(c.Score - ((match + nonMatch) / 2)) : 0;
         return [.. held.Values
             .Where(g => g[3] != PersonRule
                 && ontology.Identities.TryGetValue(g[0], out var identity) && identity.Decision == IdentityDecision.Confirmed
                 && !judged.Contains((g[0], IdentityJudgments.Pair(g[1], g[2]))))
-            .Select(g => new PairCandidate(g[0], g[1], g[2], g[3], double.Parse(g[4], CultureInfo.InvariantCulture)))
+            .Select(g => new PairCandidate(g[0], g[1], g[2], g[3], double.Parse(g[4], CultureInfo.InvariantCulture))
+            {
+                Undecided = IdentityLinker.ThresholdsOf(ontology, g[0]) is var (_, match) && double.Parse(g[4], CultureInfo.InvariantCulture) < match,
+                Answers = answers.GetValueOrDefault((g[0], IdentityJudgments.Pair(g[1], g[2])), AnswerTally.None),
+            })
             .OrderBy(c => c.Identity, StringComparer.Ordinal)
-            .ThenByDescending(c => c.Score)
+            .ThenBy(Unsureness)
+            .ThenBy(c => c.Score)
             .ThenBy(c => c.First, StringComparer.Ordinal)
             .ThenBy(c => c.Second, StringComparer.Ordinal)];
     }
@@ -551,7 +610,14 @@ public sealed record SameAs(IReadOnlyList<string> Members, int SkippedDocuments)
 /// <param name="Second">The other's.</param>
 /// <param name="Rule">How the pair was found.</param>
 /// <param name="Score">How well the rule scored it (1 for equal values).</param>
-public sealed record PairCandidate(string Identity, string First, string Second, string Rule, double Score);
+public sealed record PairCandidate(string Identity, string First, string Second, string Rule, double Score)
+{
+    /// <summary>Whether the rule could not say: its score lies between the rule's thresholds. False for a pair scored a match, or found by equal values.</summary>
+    public bool Undecided { get; init; }
+
+    /// <summary>How many people said what of the pair.</summary>
+    public AnswerTally Answers { get; init; } = AnswerTally.None;
+}
 
 /// <summary>What a pass did to the identity store.</summary>
 /// <param name="Canonical">The canonical ids.</param>

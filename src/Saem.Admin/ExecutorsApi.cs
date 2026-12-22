@@ -112,7 +112,10 @@ internal sealed class HttpAdminExecutors(IHttpClientFactory clients, IOptions<Ad
 internal static partial class ExecutorsApi
 {
     /// <summary>The kinds of job an executor does, as a request names them.</summary>
-    internal static readonly string[] Kinds = ["verify", "check", "candidates", "status", "pass", "changed-pass", "fit", "judge"];
+    internal static readonly string[] Kinds = ["verify", "check", "candidates", "status", "pass", "changed-pass", "fit", "judge", "answer"];
+
+    /// <summary>What an answer may say of a pair.</summary>
+    private static readonly string[] Answers = ["same", "different", "cannotTell"];
 
     /// <summary>The members a job request is read by: who asked is the caller, never a member of it.</summary>
     private static readonly string[] RequestMembers = ["kind", "arguments"];
@@ -170,10 +173,15 @@ internal static partial class ExecutorsApi
         var taken = kind switch
         {
             "fit" => [("identity", true)],
-            "judge" => [("identity", true), ("first", true), ("second", true)],
+            "judge" or "answer" => [("identity", true), ("first", true), ("second", true)],
             _ => Array.Empty<(string, bool)>(),
         };
-        var argumentMembers = kind == "judge" ? [.. taken.Select(t => t.Item1), "same"] : taken.Select(t => t.Item1).ToArray();
+        string[] argumentMembers = kind switch
+        {
+            "judge" => [.. taken.Select(t => t.Item1), "same"],
+            "answer" => [.. taken.Select(t => t.Item1), "answer"],
+            _ => [.. taken.Select(t => t.Item1)],
+        };
         if (AdminBody.Unknown(given, argumentMembers) is { } unreadArgument)
         {
             return (null, AdminBody.Refusal(unreadArgument, argumentMembers));
@@ -199,6 +207,16 @@ internal static partial class ExecutorsApi
             }
 
             kept["same"] = same.GetBoolean();
+        }
+
+        if (kind == "answer")
+        {
+            if (given.ValueKind != JsonValueKind.Object || !given.TryGetProperty("answer", out var said) || said.ValueKind != JsonValueKind.String || !Answers.Contains(said.GetString(), StringComparer.Ordinal))
+            {
+                return (null, $"answer needs answer, one of: {string.Join(", ", Answers)}.");
+            }
+
+            kept["answer"] = said.GetString();
         }
 
         return (new JsonObject { ["kind"] = kind, ["requestedBy"] = subject, ["arguments"] = kept }, null);

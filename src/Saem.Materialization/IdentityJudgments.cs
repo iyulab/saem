@@ -99,20 +99,33 @@ public static class IdentityJudgments
     /// <exception cref="IdentityStoreException">The pair is not of the identity's types under the base IRI.</exception>
     public static void Check(Ontology.Ontology ontology, EntityIris iris, PersonJudgment judgment)
     {
+        ArgumentNullException.ThrowIfNull(judgment);
+        Check(ontology, iris, "A judgment", judgment.Identity, judgment.First, judgment.Second);
+    }
+
+    /// <summary>Refuses an answer that is not of two entities of the identity, as a judgment is refused.</summary>
+    /// <exception cref="IdentityStoreException">The pair is not of the identity's types under the base IRI.</exception>
+    public static void Check(Ontology.Ontology ontology, EntityIris iris, PersonAnswer answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        Check(ontology, iris, "An answer", answer.Identity, answer.First, answer.Second);
+    }
+
+    private static void Check(Ontology.Ontology ontology, EntityIris iris, string what, string named, string first, string second)
+    {
         ArgumentNullException.ThrowIfNull(ontology);
         ArgumentNullException.ThrowIfNull(iris);
-        ArgumentNullException.ThrowIfNull(judgment);
-        if (!ontology.Identities.TryGetValue(judgment.Identity, out var identity))
+        if (!ontology.Identities.TryGetValue(named, out var identity))
         {
             return;   // an undeclared identity is the store's to refuse, with its own words
         }
 
         bool Names(string type, string iri) => iris.KeyOf(type, iri) is not null;
-        if (!(Names(identity.First, judgment.First) && Names(identity.Second, judgment.Second)
-            || Names(identity.First, judgment.Second) && Names(identity.Second, judgment.First)))
+        if (!(Names(identity.First, first) && Names(identity.Second, second)
+            || Names(identity.First, second) && Names(identity.Second, first)))
         {
             var types = identity.First == identity.Second ? $"two '{identity.First}' entities" : $"one '{identity.First}' and one '{identity.Second}' entity";
-            throw new IdentityStoreException($"A judgment of '{identity.Name}' is of {types}, each named by its IRI under the group's base IRI; '{judgment.First}' and '{judgment.Second}' are not.");
+            throw new IdentityStoreException($"{what} of '{identity.Name}' is of {types}, each named by its IRI under the group's base IRI; '{first}' and '{second}' are not.");
         }
     }
 

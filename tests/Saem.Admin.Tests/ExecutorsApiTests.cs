@@ -67,6 +67,10 @@ public sealed class ExecutorsApiTests
 
         Assert.Equal("""{"identity":"same_order"}""", executors.Requests[0].Body!["arguments"]!.ToJsonString());
         Assert.Equal("""{"identity":"same_order","first":"wo/1","second":"wo/2","same":false}""", executors.Requests[1].Body!["arguments"]!.ToJsonString());
+
+        await builder.PostAsJsonAsync(
+            "api/executors/plant/jobs", new { kind = "answer", arguments = new { identity = "same_order", first = "wo/1", second = "wo/2", answer = "cannotTell" } }, TestContext.Current.CancellationToken);
+        Assert.Equal("""{"identity":"same_order","first":"wo/1","second":"wo/2","answer":"cannotTell"}""", executors.Requests[2].Body!["arguments"]!.ToJsonString());
     }
 
     [Theory]
@@ -77,6 +81,9 @@ public sealed class ExecutorsApiTests
     [InlineData("""{"kind":"judge","arguments":{"identity":"i","first":"a","second":"b"}}""")]
     [InlineData("""{"kind":"judge","arguments":{"identity":"i","first":"a","same":true}}""")]
     [InlineData("""{"kind":"judge","arguments":{"identity":"i","first":"a","second":"b","same":"yes"}}""")]
+    [InlineData("""{"kind":"answer","arguments":{"identity":"i","first":"a","second":"b"}}""")]
+    [InlineData("""{"kind":"answer","arguments":{"identity":"i","first":"a","second":"b","answer":"maybe"}}""")]
+    [InlineData("""{"kind":"answer","arguments":{"identity":"i","first":"a","second":"b","same":true}}""")]
     // A member nobody reads is a typo or an attempt to be someone else, and either way not a thing to take for «nothing said».
     [InlineData("""{"kind":"pass","requestedBy":"mallory"}""")]
     [InlineData("""{"kind":"pass","argumnets":{}}""")]

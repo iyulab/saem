@@ -201,7 +201,7 @@ public sealed class FormbaseIdentityStoreTests
     }
 
     [Fact]
-    public async Task The_candidates_are_the_rules_pairs_of_a_person_settled_identity_that_no_one_has_judged_best_scored_first()
+    public async Task The_candidates_are_the_rules_pairs_of_a_person_settled_identity_that_no_one_has_judged()
     {
         var formbase = new FakeFormbase();
         var confirmed = Plant(IdentityDecision.Confirmed);
@@ -215,10 +215,53 @@ public sealed class FormbaseIdentityStoreTests
         var candidates = await Store(formbase, Second).CandidatesAsync(confirmed, TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            [new PairCandidate("same_item", "i/1", "m/1", "names", 9.125), new PairCandidate("same_item", "m/1", "m/2", "names", 4.5)],
+            [new PairCandidate("same_item", "m/1", "m/2", "names", 4.5), new PairCandidate("same_item", "i/1", "m/1", "names", 9.125)],
             candidates);
         // An identity the rule settles has nothing waiting on a person.
         Assert.Empty(await Store(formbase, Second).CandidatesAsync(Plant(), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>What the rule could not say comes before what it is sure of, and says that it could not.</summary>
+    [Fact]
+    public async Task The_candidates_of_a_linkage_rule_come_least_sure_first()
+    {
+        var formbase = new FakeFormbase();
+        var ontology = Ontology.Ontology.Create(
+        [
+            IdentityLinkerTests.Supplier, IdentityLinkerTests.Vendor, IdentityLinkerTests.Names with { NonMatchThreshold = 0, MatchThreshold = 4 }, IdentityLinkerTests.Same(IdentityDecision.Confirmed),
+        ]);
+        IdentityCluster[] scored = [.. new[] { ("a", 9.0), ("b", 0.5), ("c", 4.0), ("d", 2.25) }
+            .Select(p => new IdentityCluster("same_supplier", [p.Item1, "v"]) { Grounds = [new IdentityGround(p.Item1, "v", "supplier-names", p.Item2)] })];
+        await Store(formbase, First).ReplaceAsync(ontology, Of(scored), TestContext.Current.CancellationToken);
+
+        var candidates = await Store(formbase, Second).CandidatesAsync(ontology, TestContext.Current.CancellationToken);
+
+        Assert.Equal([("d", true), ("b", true), ("c", false), ("a", false)], candidates.Select(c => (c.First, c.Undecided)));
+    }
+
+    [Fact]
+    public async Task Answers_are_counted_beside_the_pair_one_to_a_person_and_settle_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var formbase = new FakeFormbase();
+        var confirmed = Plant(IdentityDecision.Confirmed);
+        await Store(formbase, First).ReplaceAsync(confirmed, Of(Cluster("i/1", "m/1")), ct);
+
+        await Store(formbase, First).AnswerAsync(confirmed, new PersonAnswer("same_item", "i/1", "m/1", PairAnswer.Different, "p-1", First), ct);
+        // The same person thinks again, naming the pair the other way round: one answer, the later one.
+        await Store(formbase, First).AnswerAsync(confirmed, new PersonAnswer("same_item", "m/1", "i/1", PairAnswer.Same, "p-1", Second), ct);
+        await Store(formbase, First).AnswerAsync(confirmed, new PersonAnswer("same_item", "i/1", "m/1", PairAnswer.CannotTell, "p-2", First), ct);
+        await Store(formbase, Second).ReplaceAsync(confirmed, Of(Cluster("i/1", "m/1")), ct);
+
+        Assert.Equal(new AnswerTally(1, 0, 1), Assert.Single(await Store(formbase, Second).CandidatesAsync(confirmed, ct)).Answers);
+        Assert.Empty(await Store(formbase, Second).ReadAsync(ct));
+        Assert.True((await Store(formbase, Second).CompareAsync(confirmed, Of(Cluster("i/1", "m/1")), ct)).Agrees);
+        await Assert.ThrowsAsync<IdentityStoreException>(() => Store(formbase, First).AnswerAsync(confirmed, new PersonAnswer("other", "i/1", "m/1", PairAnswer.Same, "p-1", First), ct));
+        await Assert.ThrowsAsync<IdentityStoreException>(() => Store(formbase, First).AnswerAsync(confirmed, new PersonAnswer("same_item", "i/1", "m/1", PairAnswer.Same, " ", First), ct));
+
+        // An identity no longer declared takes what people said of it along.
+        await Store(formbase, Second).ReplaceAsync(Ontology.Ontology.Create([.. confirmed.EntityTypes.Values]), Of(), ct);
+        Assert.Empty(formbase.Type("identity_answers").Rows);
     }
 
     [Fact]

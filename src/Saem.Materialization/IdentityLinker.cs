@@ -32,6 +32,11 @@ public sealed record LinkageFit(string Identity, string Rule, FieldLinkageParame
 /// <param name="Reason">Why, in a sentence that names no entity.</param>
 public sealed record LinkageSkip(string Identity, string Reason);
 
+/// <summary>How many pairs a rule-settled identity's rule could not decide in one pass: scored between its thresholds, so joined to nothing.</summary>
+/// <param name="Identity">The identity, as the ontology names it.</param>
+/// <param name="Pairs">How many.</param>
+public sealed record UndecidedPairs(string Identity, int Pairs);
+
 /// <summary>
 /// Scores the identities that name a linkage rule: reads both types whole with the group's account, the
 /// compared columns only, and asks Eyu's Fellegi–Sunter linkage which pairs are one thing — never two rows of one type
@@ -75,17 +80,19 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
         IReadOnlyDictionary<string, LinkageFit> fits,
         Action<LinkageSkip>? skipped = null,
         CancellationToken cancellationToken = default) =>
-        ScoreAsync(sessions, fits, skipped, null, cancellationToken);
+        ScoreAsync(sessions, fits, skipped, null, null, cancellationToken);
 
     /// <summary>
     /// The clusters of every identity by a linkage rule, as <see cref="ScoreAsync(ISourceSessions, IReadOnlyDictionary{string, LinkageFit}, Action{LinkageSkip}?, CancellationToken)"/>
-    /// scores them; <paramref name="read"/> is told the IRI of every entity whose row was read for an identity that was scored.
+    /// scores them; <paramref name="read"/> is told the IRI of every entity whose row was read for an identity that was scored, and
+    /// <paramref name="undecided"/>, for an identity the rule settles, how many pairs it left between its thresholds — they join nothing, and nothing else says so.
     /// </summary>
     public async IAsyncEnumerable<IdentityCluster> ScoreAsync(
         ISourceSessions sessions,
         IReadOnlyDictionary<string, LinkageFit> fits,
         Action<LinkageSkip>? skipped,
         Action<string>? read,
+        Action<UndecidedPairs>? undecided = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sessions);
@@ -108,6 +115,12 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
 
             var records = await ReadAsync(sessions, identity, rule, read, cancellationToken).ConfigureAwait(false);
             var analysis = LinkagePipeline.Analyze(records.All, [], fit.Parameters, Options(rule), cannotLink: records.CannotLink);
+            var between = analysis.PairLinkages.Count(p => p.Classification == LinkageClassification.GrayZone);
+            if (identity.Decision == IdentityDecision.Automatic && between > 0)
+            {
+                undecided?.Invoke(new UndecidedPairs(identity.Name, between));
+            }
+
             foreach (var cluster in Clusters(identity, rule, analysis.PairLinkages))
             {
                 yield return cluster;
@@ -241,9 +254,16 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
         return (records, CannotLink);
     }
 
+    /// <summary>The scores <paramref name="identity"/>'s rule decides at — or <see langword="null"/> when it is matched by equal values and has none.</summary>
+    internal static (double NonMatch, double Match)? ThresholdsOf(Ontology.Ontology ontology, string identity) =>
+        ontology.Identities[identity].Linkage is { } linkage ? ThresholdsOf(ontology.Linkages[linkage]) : null;
+
+    private static (double NonMatch, double Match) ThresholdsOf(LinkageDeclaration rule) =>
+        (rule.NonMatchThreshold ?? LinkageClassifier.DefaultNonMatchThreshold, rule.MatchThreshold ?? LinkageClassifier.DefaultMatchThreshold);
+
     private static LinkageOptions Options(LinkageDeclaration rule) => new(
-        MatchThreshold: rule.MatchThreshold ?? LinkageClassifier.DefaultMatchThreshold,
-        NonMatchThreshold: rule.NonMatchThreshold ?? LinkageClassifier.DefaultNonMatchThreshold,
+        MatchThreshold: ThresholdsOf(rule).Match,
+        NonMatchThreshold: ThresholdsOf(rule).NonMatch,
         FieldComparisons: rule.Compare.ToDictionary(Label, Comparison, StringComparer.Ordinal));
 
     private static string Label(LinkageComparison compared) => compared.First + "=" + compared.Second;

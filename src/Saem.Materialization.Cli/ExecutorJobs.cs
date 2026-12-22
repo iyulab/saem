@@ -106,7 +106,28 @@ internal static class ExecutorJobs
                 return new JobOutcome(true);
             },
 
-            // The pairs people have yet to judge, read from the store: IRIs and scores, no value any record holds.
+            // What a person said of a pair, kept beside it for whoever judges it: it settles nothing. The requester is the person.
+            ["answer"] = async (call, output, cancellationToken) =>
+            {
+                var arguments = call.Arguments;
+                var answer = new PersonAnswer(
+                    Required(arguments.Identity, "identity"), Required(arguments.First, "first"), Required(arguments.Second, "second"),
+                    arguments.Answer switch
+                    {
+                        "same" => PairAnswer.Same,
+                        "different" => PairAnswer.Different,
+                        "cannotTell" => PairAnswer.CannotTell,
+                        _ => throw new MaterializeUsageException("answer is one of: same, different, cannotTell."),
+                    },
+                    call.RequestedBy, DateTimeOffset.UtcNow);
+                using var group = await open(cancellationToken).ConfigureAwait(false);
+                IdentityJudgments.Check(group.Ontology, iris, answer);
+                await new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace).AnswerAsync(group.Ontology, answer, cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync($"{answer.Identity}: an answer is kept for {answer.First} and {answer.Second}; the pair still awaits a judgment.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                return new JobOutcome(true);
+            },
+
+            // The pairs people have yet to judge, read from the store: IRIs, scores and what people said in counts, no value any record holds.
             ["candidates"] = async (_, output, cancellationToken) =>
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
@@ -142,7 +163,7 @@ internal static class ExecutorJobs
         object? Entity(string iri) => new[] { identity.First, identity.Second }.Distinct(StringComparer.Ordinal)
             .Select(type => iris.KeyOf(type, iri) is { } key ? new { type, key } : null)
             .FirstOrDefault(found => found is not null);
-        return new { pair.Identity, pair.First, pair.Second, pair.Rule, pair.Score, FirstEntity = Entity(pair.First), SecondEntity = Entity(pair.Second) };
+        return new { pair.Identity, pair.First, pair.Second, pair.Rule, pair.Score, pair.Undecided, pair.Answers, FirstEntity = Entity(pair.First), SecondEntity = Entity(pair.Second) };
     }
 
     private static readonly JsonSerializerOptions CandidateJson = new(JsonSerializerDefaults.Web);

@@ -41,16 +41,20 @@ internal sealed record ServeOptions(MaterializeOptions Run, Uri Listen, IReadOnl
                                          another job runs. The kinds are the commands of a run:
                                            verify        what a pass would give now against the store, writing nothing
                                            check         the declarations against the sources (the report comes back too)
-                                           candidates    the pairs of a person-settled identity no one has judged yet (IRIs and
-                                                         scores; the list comes back as the report)
+                                           candidates    the pairs of a person-settled identity no one has judged yet (IRIs,
+                                                         scores and how many people said what; the least sure first;
+                                                         the list comes back as the report)
                                            status        what the store holds in counts and times: the last pass, each
                                                          relation's edges and watermark, each identity's things (report)
                                            pass          the edges, then what the identities find, written to the store
                                            changed-pass  the same, reading only the rows changed since the last pass
                                            fit           an identity's linkage rule fitted, the fit kept
                                            judge         a person's judgment of a pair, filed as theirs (requestedBy is who judged)
+                                           answer        what a person said of a pair, kept for whoever judges it: it settles
+                                                         nothing (requestedBy is who answered)
                                          "arguments" carries what a kind takes: {"identity": "<name>"} for fit, and for judge
-                                         {"identity": "<name>", "first": "<iri>", "second": "<iri>", "same": true | false}.
+                                         {"identity": "<name>", "first": "<iri>", "second": "<iri>", "same": true | false};
+                                         for answer the same pair and "answer": "same" | "different" | "cannotTell".
           GET    /jobs                   The most recent jobs.
           GET    /jobs/{id}              One job: its state, exit code and the lines the command prints.
           POST   /jobs/{id}/cancel       Stops a running job.

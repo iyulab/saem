@@ -137,7 +137,7 @@ internal static class ExecutorHost
 
     private static readonly string[] RequestMembers = ["kind", "requestedBy", "arguments"];
 
-    private static readonly string[] ArgumentMembers = ["identity", "first", "second", "same"];
+    private static readonly string[] ArgumentMembers = ["identity", "first", "second", "same", "answer"];
 
     /// <summary>The first member of a request (or of its arguments) that nobody reads, shortened to be shown.</summary>
     private static string? Unread(JsonElement body)
