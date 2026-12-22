@@ -42,6 +42,12 @@ public sealed class AdminRoleOptions
 
     /// <summary>The groups whose members may read who read what. Apart from the builders, since that record is personal data.</summary>
     public List<string> Auditors { get; set; } = [];
+
+    /// <summary>
+    /// The groups whose members read the declarations in force and nothing else — an application that shows or counts the
+    /// organization's things by the ontology's definitions, under its own identity. No record is read with this role.
+    /// </summary>
+    public List<string> Readers { get; set; } = [];
 }
 
 /// <summary>The admin roles, as the API names them.</summary>
@@ -53,8 +59,14 @@ public static class AdminRoles
     /// <summary>Reads who read what.</summary>
     public const string Auditor = "auditor";
 
-    /// <summary>The policy every admin API endpoint requires: one role or the other.</summary>
+    /// <summary>Reads the declarations in force, and nothing else.</summary>
+    public const string Reader = "reader";
+
+    /// <summary>The policy an admin API endpoint requires unless it says otherwise: builder or auditor. A reader does not meet it.</summary>
     public const string AnyRole = "admin";
+
+    /// <summary>The policy of the few endpoints a reader may ask too: the declarations in force, and who the caller is.</summary>
+    public const string Definitions = "definitions";
 }
 
 /// <summary>
@@ -133,6 +145,7 @@ public static class SaemAdmin
         services.AddTransient<IClaimsTransformation, GroupRoles>();
         services.AddAuthorizationBuilder()
             .AddPolicy(AdminRoles.AnyRole, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder, AdminRoles.Auditor))
+            .AddPolicy(AdminRoles.Definitions, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder, AdminRoles.Auditor, AdminRoles.Reader))
             .AddPolicy(AdminRoles.Builder, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder));
         return services;
     }
@@ -164,7 +177,9 @@ public static class SaemAdmin
         app.MapGet(HealthPath, () => Results.Ok()).AllowAnonymous();
 
         var api = app.MapGroup("/api").RequireAuthorization(AdminRoles.AnyRole).AddEndpointFilter(AdminBody.RefuseUnreadableText);
-        CatalogApi.Map(api);
+        // Mapped apart, so an endpoint added to the group above is closed to a reader until someone puts it here.
+        var definitions = app.MapGroup("/api").RequireAuthorization(AdminRoles.Definitions).AddEndpointFilter(AdminBody.RefuseUnreadableText);
+        CatalogApi.Map(definitions);
         CatalogConfirmApi.Map(api);
         CatalogDraftApi.Map(api);
         AuthoringReviewApi.Map(api);
@@ -185,7 +200,7 @@ public static class SaemAdmin
                 return TypedResults.Problem(title: "The lookup could not be asked.", detail: e.Message, statusCode: StatusCodes.Status502BadGateway);
             }
         }).RequireAuthorization(AdminRoles.Builder);
-        api.MapGet("/me", (ClaimsPrincipal user) => TypedResults.Ok(new Caller(
+        definitions.MapGet("/me", (ClaimsPrincipal user) => TypedResults.Ok(new Caller(
             user.FindFirstValue("sub") ?? "",
             [.. user.FindAll(ClaimTypes.Role).Select(c => c.Value).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])));
         return app;
@@ -219,7 +234,7 @@ internal sealed class GroupRoles(IOptions<AdminRoleOptions> roles) : IClaimsTran
         var mapped = new ClaimsPrincipal([identity, .. principal.Identities.Skip(1)]);
 
         var groups = identity.FindAll("groups").Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-        foreach (var (role, holders) in new[] { (AdminRoles.Builder, roles.Value.Builders), (AdminRoles.Auditor, roles.Value.Auditors) })
+        foreach (var (role, holders) in new[] { (AdminRoles.Builder, roles.Value.Builders), (AdminRoles.Auditor, roles.Value.Auditors), (AdminRoles.Reader, roles.Value.Readers) })
         {
             if (holders.Any(groups.Contains))
             {

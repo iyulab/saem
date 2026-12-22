@@ -54,6 +54,7 @@ internal sealed class AdminServer : IAsyncDisposable
             ["Saem:Admin:Identity:ClientId"] = "saem-admin",
             ["Saem:Admin:Identity:ClientSecret"] = "rig-local-only",
             ["Saem:Admin:Roles:Auditors:0"] = "privacy-office",
+            ["Saem:Admin:Roles:Readers:0"] = "ontology-readers",
             ["Saem:Admin:Ontology"] = ontologyFile,
         });
         if (settings is not null)

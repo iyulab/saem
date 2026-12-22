@@ -61,6 +61,42 @@ public sealed class AdminAccessTests : IAsyncLifetime
         using var anonymous = _server.Client();
         var answered = new List<string>();
         var probed = 0;
+        foreach (var (route, status) in await WalkAsync(anonymous))
+        {
+            probed++;
+            if (status != HttpStatusCode.Unauthorized)
+            {
+                answered.Add($"{route} -> {(int)status}");
+            }
+        }
+
+        Assert.True(probed >= 10, $"the admin API maps more than a handful of route and method pairs; a walk that found {probed} is not walking the host");
+        Assert.Empty(answered);
+    }
+
+    /// <summary>
+    /// A reader — an application under its own identity — reads the definitions and nothing else, held to every route the
+    /// host maps: a route added later is closed to a reader until it is put among these.
+    /// </summary>
+    [Fact]
+    public async Task A_reader_reads_the_declarations_in_force_and_no_other_route()
+    {
+        using var reader = _server.Client(AdminServer.Token("the-application", ["ontology-readers"]));
+
+        var walked = await WalkAsync(reader);
+
+        Assert.Equal(
+            ["GET /api/catalog", "GET /api/catalog/graph", "GET /api/me"],
+            walked.Where(w => w.Status == HttpStatusCode.OK).Select(w => w.Route).Order(StringComparer.Ordinal));
+        Assert.All(walked.Where(w => w.Status != HttpStatusCode.OK), w => Assert.Equal((w.Route, HttpStatusCode.Forbidden), w));
+        var me = await reader.GetFromJsonAsync<Caller>("api/me", TestContext.Current.CancellationToken);
+        Assert.Equal([AdminRoles.Reader], me!.Roles);
+    }
+
+    /// <summary>Every mapped route and method but the health probe, asked once with the least body it takes.</summary>
+    private async Task<IReadOnlyList<(string Route, HttpStatusCode Status)>> WalkAsync(HttpClient client)
+    {
+        var walked = new List<(string, HttpStatusCode)>();
         foreach (var endpoint in _server.Endpoints)
         {
             var path = string.Concat(endpoint.RoutePattern.PathSegments.Select(segment =>
@@ -83,17 +119,12 @@ public sealed class AdminAccessTests : IAsyncLifetime
                     request.Content = JsonContent.Create(new { });
                 }
 
-                var response = await anonymous.SendAsync(request, TestContext.Current.CancellationToken);
-                probed++;
-                if (response.StatusCode != HttpStatusCode.Unauthorized)
-                {
-                    answered.Add($"{method} {endpoint.RoutePattern.RawText} -> {(int)response.StatusCode}");
-                }
+                using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+                walked.Add(($"{method} {path}", response.StatusCode));
             }
         }
 
-        Assert.True(probed >= 10, $"the admin API maps more than a handful of route and method pairs; a walk that found {probed} is not walking the host");
-        Assert.Empty(answered);
+        return walked;
     }
 
     [Fact]

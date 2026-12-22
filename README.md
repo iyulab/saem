@@ -807,8 +807,12 @@ application those people use — a catalog editor, a review queue, an operations
 with each person's token. Every request presents a bearer token for the admin API's own audience (a token
 meant for the MCP server is refused); there is no sign-in, session or cookie here, and every answer is
 JSON with a `default-src 'none'` content security policy. The caller gets the roles their token's groups
-hold: `Saem:Admin:Roles` maps groups to `builder` and `auditor`; a role claim the token carries itself
-counts for nothing. `GET /api/me` says who the caller is; `GET /api/catalog` is the catalog in force in
+hold: `Saem:Admin:Roles` maps groups to `builder`, `auditor` and `reader` (`Builders`, `Auditors`, `Readers`); a role claim the token carries itself
+counts for nothing. A `reader` reads the declarations in force and who it is — `GET /api/catalog`, `GET /api/catalog/graph`,
+`GET /api/me` — and every other route refuses it: the role for an application that counts or lists the organization's
+things by these definitions instead of keeping its own copy of them. It signs in as itself (a client-credentials token
+for the admin API's audience whose `groups` name a reader group — the issuer must put that claim in a token no person
+stands behind), reads no record with it, and still asks the MCP server as the person for anything about a record. `GET /api/me` says who the caller is; `GET /api/catalog` is the catalog in force in
 its own file shape, and `GET /api/catalog/graph` its declaration graph — entity types and groupings as
 nodes (with the system each stands on, and how many edges touch it), relations, identities and
 memberships as edges. `POST /api/graph/local` takes the lookup tool's arguments and asks the MCP server

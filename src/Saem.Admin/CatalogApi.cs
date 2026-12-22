@@ -32,7 +32,7 @@ public sealed class AdminCatalogOptions
 }
 
 /// <summary>
-/// The declarations in force, as builders read them: the catalog itself, and the declaration graph —
+/// The declarations in force, as builders — and the applications given the reader role — read them: the catalog itself, and the declaration graph —
 /// types and groupings as nodes, relations, identities and memberships as edges. Declarations are the organization's
 /// own vocabulary, so every person with an admin role sees the same; no source is read for either.
 /// </summary>
