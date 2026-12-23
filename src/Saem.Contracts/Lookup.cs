@@ -635,11 +635,20 @@ public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, 
     public DateTimeOffset? AsOf { get; init; }
 
     /// <summary>
+    /// The fields the start's words were looked for in, where the start was named by what it is called and nothing this
+    /// person may see carried them. Null otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? SoughtIn { get; init; }
+
+    /// <summary>
     /// What a refusal means, worded so it cannot be read as absence. Carried in every refusal so a
     /// consumer that renders it has the words in hand.
     /// </summary>
     public string Statement => Reason switch
     {
+        RefusalReason.NoVisibleResult when SoughtIn is not null =>
+            $"The source returned no rows to this person whose {string.Join(" or ", SoughtIn)} holds the words of 'called' as they were given: standing together in that order and spacing, letter case aside. The same name spaced differently or with its words in another order does not match — asking again with other spacing, or with one word of it, may. Whether no such rows exist or they are not visible to this person, saem cannot tell.",
         RefusalReason.NoVisibleResult =>
             AtHop == 0
                 ? "The source returned no rows to this person for the start as it was named. A key or a field's value names only what is spelled exactly so. Whether no such rows exist or they are not visible to this person, saem cannot tell."

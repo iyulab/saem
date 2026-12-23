@@ -148,6 +148,20 @@ public class LookupAnswerTests
         Assert.DoesNotContain("not found", refusal.Statement, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Whoever asked by a name can ask again with other spacing only if the refusal says that spacing was compared.</summary>
+    [Fact]
+    public void A_refusal_of_a_start_named_by_what_it_is_called_says_how_the_words_were_looked_for()
+    {
+        var byName = new Refusal(RefusalReason.NoVisibleResult, 0, null, "erp") { SoughtIn = ["name", "number"] };
+        var byKey = new Refusal(RefusalReason.NoVisibleResult, 0, null, "erp");
+
+        Assert.Contains("name or number", byName.Statement, StringComparison.Ordinal);
+        Assert.Contains("spaced differently", byName.Statement, StringComparison.Ordinal);
+        Assert.Contains("cannot tell", byName.Statement, StringComparison.Ordinal);
+        Assert.DoesNotContain("spelled exactly so", byName.Statement, StringComparison.Ordinal);
+        Assert.Contains("spelled exactly so", byKey.Statement, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Every_refusal_reason_has_a_statement()
     {

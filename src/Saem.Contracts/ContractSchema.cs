@@ -178,6 +178,12 @@ public static class ContractSchema
                   "type": "string",
                   "format": "date-time",
                   "description": "Present when a copy collected from the source was asked: what came to the source after this time was not looked at."
+                },
+                "soughtIn": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" },
+                  "description": "Present when the start was named by what it is called: the fields its words were looked for in, as they were given."
                 }
               }
             },

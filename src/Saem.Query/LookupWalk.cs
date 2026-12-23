@@ -44,7 +44,7 @@ internal sealed class LookupWalk(
             : await SearchAsync(at, call.Start.Called!, fetched).ConfigureAwait(false);
         if (found.Count == 0)
         {
-            return Refuse(0, null, at.System, await StateAsync(at).ConfigureAwait(false), AsOf(at));
+            return Refuse(0, null, at.System, await StateAsync(at).ConfigureAwait(false), AsOf(at), call.Start.Called is null ? null : at.Called);
         }
 
         if (found.Count > maxCandidatesPerStep)
@@ -735,6 +735,6 @@ internal sealed class LookupWalk(
         _ => value.GetRawText(),
     };
 
-    private static Refused Refuse(int atHop, string? relation, string system, SourceProjection? projection = null, DateTimeOffset? asOf = null) =>
-        new(new Refusal(RefusalReason.NoVisibleResult, atHop, relation, system) { Projection = projection, AsOf = asOf });
+    private static Refused Refuse(int atHop, string? relation, string system, SourceProjection? projection = null, DateTimeOffset? asOf = null, IReadOnlyList<string>? soughtIn = null) =>
+        new(new Refusal(RefusalReason.NoVisibleResult, atHop, relation, system) { Projection = projection, AsOf = asOf, SoughtIn = soughtIn });
 }

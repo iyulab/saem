@@ -252,6 +252,8 @@ and, when the path is empty, the fields the lookup asked to read — from the sa
 can pick without asking again for each. The source does the looking and reads nothing in the words as a pattern
 (PostgreSQL, MySQL, SQLite, MorphDB and OData sources can; a collected copy only compares whole values, which
 `saem-materialize check` notes as `unsearched` and a lookup says). SQLite sets letter case aside for ASCII letters only.
+Where nothing the person may see carries the words, the refusal names the fields they were looked for in (`soughtIn`) and
+says how: a name spaced or ordered differently does not match.
 
 A record the person did read may name no next entity: the field a relation is followed by is empty. That is a
 fact of the record, not a source's silence, so it is said apart. Where no way of the walk leads on, the refusal is

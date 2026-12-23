@@ -947,6 +947,7 @@ public class LookupWalkerTests
         Assert.Equal("S-2", Assert.Single(walked.Claims).Entity.Key);
         Assert.Equal("Gasket", Assert.Single(walked.StartedAt!.Fields!).Value.GetString());
         Assert.Equal((RefusalReason.NoVisibleResult, 0), (none.Refusal.Reason, none.Refusal.AtHop));
+        Assert.NotEmpty(none.Refusal.SoughtIn!);
     }
 
     /// <summary>A type that says nothing of what it is called, and a source that only compares whole values, are both said before anything is read.</summary>
