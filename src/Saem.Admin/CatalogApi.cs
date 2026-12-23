@@ -65,7 +65,7 @@ internal static class CatalogApi
     {
         var edges = new List<GraphEdge>();
         edges.AddRange(ontology.Relations.Values.OrderBy(r => r.Name, StringComparer.Ordinal)
-            .Select(r => new GraphEdge(r.From, r.To, GraphEdgeKinds.Relation, r.Name) { Via = r.Via, Inverse = r.Inverse }));
+            .Select(r => new GraphEdge(r.From, r.To, GraphEdgeKinds.Relation, r.Name) { Via = string.Join(", ", r.Via), Inverse = r.Inverse }));
         edges.AddRange(ontology.Identities.Values.OrderBy(i => i.Name, StringComparer.Ordinal)
             .Select(i => new GraphEdge(i.First, i.Second, GraphEdgeKinds.Identity, i.Name) { Linkage = i.Linkage }));
         edges.AddRange(ontology.Groupings.Values.OrderBy(g => g.Name, StringComparer.Ordinal)

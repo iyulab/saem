@@ -417,7 +417,7 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
                 var columns = rule.Compare.Select(c => type.Fields[field(c)]).Distinct(StringComparer.Ordinal).ToList();
                 await foreach (var row in session.ScanAsync(type.Table, type.Key, columns, cancellationToken).ConfigureAwait(false))
                 {
-                    var iri = iris.For(type.Name, type.Normalize(row.Key));
+                    var iri = iris.For(type.Name, type.Normalize(row.Key).Text);
                     read?.Invoke(iri);
                     if (!sideOf.TryAdd(iri, side))
                     {

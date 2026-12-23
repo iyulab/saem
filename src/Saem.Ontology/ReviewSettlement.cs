@@ -114,8 +114,8 @@ public static class ReviewSettlement
 
     private static IEnumerable<(string Name, string Value)> Described(Declaration declaration) => declaration switch
     {
-        EntityTypeDeclaration t => [("system", t.System), ("table", t.Table), ("key", t.Key)],
-        RelationDeclaration r => [("from", r.From), ("via", r.Via), ("to", r.To)],
+        EntityTypeDeclaration t => [("system", t.System), ("table", t.Table), ("key", t.Key.Text)],
+        RelationDeclaration r => [("from", r.From), ("via", r.Via.Text), ("to", r.To)],
         _ => [],
     };
 

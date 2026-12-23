@@ -94,7 +94,7 @@ public sealed class IdentityMatcher(Ontology.Ontology ontology, EntityIris iris)
                     var columns = fields.Select(f => type.Fields[f]).Distinct(StringComparer.Ordinal).ToList();
                     await foreach (var row in session.ScanAsync(type.Table, type.Key, columns, cancellationToken).ConfigureAwait(false))
                     {
-                        read?.Invoke(iris.For(type.Name, type.Normalize(row.Key)));
+                        read?.Invoke(iris.For(type.Name, type.Normalize(row.Key).Text));
                         if (ValuesOf(type, fields, row) is not { } values)
                         {
                             continue;
@@ -106,7 +106,7 @@ public sealed class IdentityMatcher(Ontology.Ontology ontology, EntityIris iris)
                             byValues.Add(values, entities);
                         }
 
-                        (side == 0 ? entities.First : entities.Second).Add(iris.For(type.Name, type.Normalize(row.Key)));
+                        (side == 0 ? entities.First : entities.Second).Add(iris.For(type.Name, type.Normalize(row.Key).Text));
                     }
                 }
 

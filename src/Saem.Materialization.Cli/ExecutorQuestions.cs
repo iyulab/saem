@@ -79,7 +79,7 @@ internal sealed class ExecutorQuestions(MaterializeOptions run, OpenGroup open, 
         string[] secondFields = [.. compared.Select(c => c.Second).Distinct(StringComparer.Ordinal)];
 
         object[]? Of(string first, string second) =>
-            _iris.KeyOf(identity.First, first) is { } a && _iris.KeyOf(identity.Second, second) is { } b
+            _iris.KeyOf(ontology.EntityTypes[identity.First], first) is { } a && _iris.KeyOf(ontology.EntityTypes[identity.Second], second) is { } b
                 ? [new { type = identity.First, key = a, compared = firstFields }, new { type = identity.Second, key = b, compared = secondFields }]
                 : null;
         return Of(question.First, question.Second) ?? Of(question.Second, question.First);

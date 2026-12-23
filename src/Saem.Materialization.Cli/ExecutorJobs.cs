@@ -164,7 +164,7 @@ internal static class ExecutorJobs
     {
         var identity = ontology.Identities[pair.Identity];
         object? Entity(string iri) => new[] { identity.First, identity.Second }.Distinct(StringComparer.Ordinal)
-            .Select(type => iris.KeyOf(type, iri) is { } key ? new { type, key } : null)
+            .Select(type => iris.KeyOf(ontology.EntityTypes[type], iri) is { } key ? new { type, key } : null)
             .FirstOrDefault(found => found is not null);
         return new { pair.Identity, pair.First, pair.Second, pair.Rule, pair.Score, pair.Undecided, pair.Answers, FirstEntity = Entity(pair.First), SecondEntity = Entity(pair.Second) };
     }

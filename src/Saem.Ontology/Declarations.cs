@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Saem.Contracts;
 
@@ -27,17 +28,20 @@ public abstract record Declaration
 }
 
 /// <summary>
-/// An entity type and the source table it stands on: which system, which table, which column keys an
+/// An entity type and the source table it stands on: which system, which table, which column — or columns together — keys an
 /// entity, and which columns are its fields.
 /// </summary>
 /// <param name="Name">The type's name — what a lookup starts from and a claim is about.</param>
 /// <param name="System">The source system, as the deployment names it.</param>
 /// <param name="Table">The table (or equivalent) in that system.</param>
-/// <param name="Key">The column whose value is an entity's key.</param>
+/// <param name="Key">
+/// The column whose value is an entity's key; where only several columns together name an entity, each of them, in the order a key
+/// gives their values.
+/// </param>
 /// <param name="Fields">The type's fields, each mapped to the column that holds it.</param>
 /// <param name="Record">
 /// The columns whose values name the source record a row is — what an answer's source cites — joined
-/// with <c>/</c> when there are several. Omitted, the key names it. Declared where the two differ: a
+/// with <c>/</c> when there are several. Omitted, the key names it, joined the same way. Declared where the two differ: a
 /// table whose rows are copies of records kept elsewhere (a form's projected rows name the document
 /// they were projected from) is keyed by what an entity is, and cited by what was read.
 /// </param>
@@ -45,7 +49,7 @@ public sealed record EntityTypeDeclaration(
     string Name,
     string System,
     string Table,
-    string Key,
+    KeyParts Key,
     IReadOnlyDictionary<string, string> Fields,
     IReadOnlyList<string>? Record = null) : Declaration
 {
@@ -75,10 +79,11 @@ public sealed record EntityTypeDeclaration(
 
     /// <summary>
     /// What kind of value the key is, which decides when two spellings name the same entity. Omitted, text:
-    /// two keys are the same only when they are the same text.
+    /// two keys are the same only when they are the same text. A key of several columns may give each column's kind, in their order;
+    /// one kind is that of them all.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public KeyKind? KeyKind { get; init; }
+    public KeyKinds? KeyKind { get; init; }
 
     /// <summary>
     /// What kind of value each field holds, by field name — for the fields that declare one. Omitted, a field's
@@ -121,15 +126,30 @@ public sealed record EntityTypeDeclaration(
     /// <summary>
     /// The one spelling of <paramref name="key"/> every comparison of this type's keys uses: a number key is
     /// compared as the integer it spells, so <c>0001</c>, <c>+1</c> and <c>1</c> name one entity; a text key is
-    /// itself. A number key that spells no integer is left as written — it names no entity a source holds.
+    /// itself. A number key that spells no integer is left as written — it names no entity a source holds. Each part of a key
+    /// of several is spelled by its own kind.
     /// </summary>
-    public string Normalize(string key)
+    public KeyParts Normalize(KeyParts key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return KeyKind == global::Saem.Ontology.KeyKind.Number && BigInteger.TryParse(key.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
-            ? number.ToString(CultureInfo.InvariantCulture)
-            : key;
+        return KeyKind is null ? key : new KeyParts(key.Select((part, i) => Spelled(part, KindOfKey(i))));
     }
+
+    /// <summary>What kind of value the key's <paramref name="part"/>-th column holds, from 0.</summary>
+    public KeyKind KindOfKey(int part) =>
+        KeyKind is not { } kinds ? global::Saem.Ontology.KeyKind.Text : kinds.Count == 1 ? kinds[0] : part < kinds.Count ? kinds[part] : global::Saem.Ontology.KeyKind.Text;
+
+    /// <summary>The columns <paramref name="fields"/> stand on, in their order.</summary>
+    public KeyParts ColumnsOf(KeyParts fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        return new KeyParts(fields.Select(field => Fields[field]));
+    }
+
+    private static string Spelled(string part, KeyKind kind) =>
+        kind == global::Saem.Ontology.KeyKind.Number && BigInteger.TryParse(part.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
+            ? number.ToString(CultureInfo.InvariantCulture)
+            : part;
 }
 
 /// <summary>
@@ -166,13 +186,113 @@ public enum KeyKind
 }
 
 /// <summary>
+/// What kind of value each column of a key holds: one kind for all of them, or one for each in the key's order. On the wire one is
+/// a name and several are an array of names.
+/// </summary>
+[JsonConverter(typeof(Converter))]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1710", Justification = "The kinds of a key, not a collection of its own.")]
+public sealed class KeyKinds : IReadOnlyList<KeyKind>, IEquatable<KeyKinds>
+{
+    private readonly KeyKind[] _kinds;
+
+    /// <summary>The kinds, in the order of the key's columns.</summary>
+    public KeyKinds(params IEnumerable<KeyKind> kinds)
+    {
+        _kinds = [.. kinds];
+        if (_kinds.Length == 0)
+        {
+            throw new ArgumentException("A key's kinds are one or several.", nameof(kinds));
+        }
+    }
+
+    /// <inheritdoc />
+    public int Count => _kinds.Length;
+
+    /// <inheritdoc />
+    public KeyKind this[int index] => _kinds[index];
+
+    /// <summary>One kind, that of every column.</summary>
+    public static implicit operator KeyKinds(KeyKind kind) => new(kind);
+
+    /// <inheritdoc />
+    public bool Equals(KeyKinds? other) => other is not null && _kinds.AsSpan().SequenceEqual(other._kinds);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => Equals(obj as KeyKinds);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => _kinds.Aggregate(_kinds.Length, HashCode.Combine);
+
+    /// <inheritdoc />
+    public IEnumerator<KeyKind> GetEnumerator() => ((IEnumerable<KeyKind>)_kinds).GetEnumerator();
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+    /// <summary>The kinds' names, in order.</summary>
+    public override string ToString() => string.Join(',', _kinds);
+
+    /// <summary>Reads and writes one kind as its name and several as an array of names.</summary>
+    public sealed class Converter : JsonConverter<KeyKinds>
+    {
+        /// <inheritdoc />
+        public override KeyKinds Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                return new KeyKinds(One(ref reader));
+            }
+
+            var kinds = new List<KeyKind>();
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                kinds.Add(One(ref reader));
+            }
+
+            return kinds.Count == 0 ? throw new JsonException("A key's kinds are one or several.") : new KeyKinds(kinds);
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, KeyKinds value, JsonSerializerOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Count == 1)
+            {
+                writer.WriteStringValue(NameOf(value[0]));
+                return;
+            }
+
+            writer.WriteStartArray();
+            foreach (var kind in value)
+            {
+                writer.WriteStringValue(NameOf(kind));
+            }
+
+            writer.WriteEndArray();
+        }
+
+        private static KeyKind One(ref Utf8JsonReader reader) => (reader.TokenType == JsonTokenType.String ? reader.GetString()?.ToLowerInvariant() : null) switch
+        {
+            "text" => KeyKind.Text,
+            "number" => KeyKind.Number,
+            _ => throw new JsonException("A key's kind is text or number."),
+        };
+
+        private static string NameOf(KeyKind kind) => kind == KeyKind.Number ? "number" : "text";
+    }
+}
+
+/// <summary>
 /// A relation: from an entity of one type, through one of its fields, to the entity of another type
 /// whose key that field holds. The two types may stand on different systems — the relation is the
 /// ontology's statement that the value in one system names an entity in the other.
 /// </summary>
 /// <param name="Name">The relation's name — what a lookup's path follows.</param>
 /// <param name="From">The entity type the relation is followed from.</param>
-/// <param name="Via">The field of <paramref name="From"/> whose value is the key of the entity it leads to.</param>
+/// <param name="Via">
+/// The field of <paramref name="From"/> whose value is the key of the entity it leads to; where <paramref name="To"/> is keyed by several
+/// columns, a field for each, in that key's order. A row that leaves any of them empty names no entity.
+/// </param>
 /// <param name="To">The entity type the relation leads to.</param>
 /// <param name="Inverse">
 /// The name of the relation walked backwards — from an entity of <paramref name="To"/> to every entity of
@@ -180,7 +300,7 @@ public enum KeyKind
 /// only. Walking it backwards needs every row of <paramref name="From"/> that names the entity, which no
 /// single read answers, so it is answered from the edges materialized for the person's groups.
 /// </param>
-public sealed record RelationDeclaration(string Name, string From, string Via, string To, string? Inverse = null) : Declaration
+public sealed record RelationDeclaration(string Name, string From, KeyParts Via, string To, string? Inverse = null) : Declaration
 {
     /// <inheritdoc />
     [JsonPropertyOrder(-1)]

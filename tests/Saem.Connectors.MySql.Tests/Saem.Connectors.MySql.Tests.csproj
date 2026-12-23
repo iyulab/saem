@@ -18,6 +18,7 @@
 
   <!-- The measurement procedure every source shares (Q9), so only the source differs between them. -->
   <ItemGroup Condition="'$(IncludeRigLiveTests)' == 'true'">
+    <Compile Include="..\Shared\Keys\*.cs" Link="Shared\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Live\*.cs" Link="Live\Shared\%(Filename)%(Extension)" />
   </ItemGroup>
 

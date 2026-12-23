@@ -77,7 +77,7 @@ public class SqliteSourceTests
         using var connection = new SqliteConnection($"Data Source={file.Path};Mode=ReadOnly;Pooling=False");
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "EXPLAIN QUERY PLAN " + SqliteSourceSession.SelectWhere("t", "id", "id", ["v"], limit: null, indexable: true);
+        command.CommandText = "EXPLAIN QUERY PLAN " + SqliteSourceSession.SelectWhere("t", "id", "id", ["v"], limit: null, indexable: [true]);
         command.Parameters.AddWithValue("@value", "7");
         using var reader = command.ExecuteReader();
 
@@ -129,7 +129,7 @@ public class SqliteSourceTests
         var keys = new List<string>();
         await foreach (var row in session.ScanAsync("orders", "id", ["code"], Ct))
         {
-            keys.Add(row.Key);
+            keys.Add(row.Key.Text);
         }
 
         // Text order, the same order every pass meets them in.
@@ -138,7 +138,7 @@ public class SqliteSourceTests
         var lines = new List<string>();
         await foreach (var row in session.ScanAsync("lines", "id", ["item"], Ct))
         {
-            lines.Add(row.Key);
+            lines.Add(row.Key.Text);
         }
 
         Assert.Equal(["007"], lines);
@@ -157,7 +157,7 @@ public class SqliteSourceTests
         var keys = new List<string>();
         await foreach (var row in changed.ScanChangedAsync("orders", "id", [], "changed_at", "2026-01-02T00:00:00Z", Ct))
         {
-            keys.Add(row.Key);
+            keys.Add(row.Key.Text);
         }
 
         Assert.Equal(["7", "8"], keys);
@@ -174,7 +174,7 @@ public class SqliteSourceTests
         var keys = new List<string>();
         await foreach (var row in changed.ScanChangedAsync("t", "id", [], "version", "9", Ct))
         {
-            keys.Add(row.Key);
+            keys.Add(row.Key.Text);
         }
 
         Assert.Equal(["1", "2"], keys);

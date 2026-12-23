@@ -1,3 +1,4 @@
+using Saem.Contracts;
 using Xunit;
 
 namespace Saem.Connectors.Postgres.Tests;
@@ -28,9 +29,9 @@ public class PostgresSourceTests
     [Fact]
     public void A_read_selects_the_key_as_text_and_the_asked_columns_by_key()
     {
-        var sql = PostgresSourceSession.SelectByKey("work_orders", "wo_no", ["item_code", "qty"]);
+        var sql = PostgresSourceSession.SelectWhere("work_orders", "wo_no", "wo_no", ["item_code", "qty"], limit: null);
 
-        Assert.Equal("""SELECT "wo_no"::text, "item_code", "qty" FROM "work_orders" WHERE "wo_no"::text = @key""", sql);
+        Assert.Equal("""SELECT "wo_no"::text, "item_code", "qty" FROM "work_orders" WHERE "wo_no"::text = @value""", sql);
     }
 
     [Fact]
@@ -66,15 +67,15 @@ public class PostgresSourceTests
     [Fact]
     public void Every_name_is_quoted_as_an_identifier_even_a_hostile_one()
     {
-        var sql = PostgresSourceSession.SelectByKey("erp.items", "id", ["name\"; DROP TABLE x; --"]);
+        var sql = PostgresSourceSession.SelectWhere("erp.items", "id", "id", ["name\"; DROP TABLE x; --"], limit: null);
 
-        Assert.Equal("""SELECT "id"::text, "name""; DROP TABLE x; --" FROM "erp"."items" WHERE "id"::text = @key""", sql);
+        Assert.Equal("""SELECT "id"::text, "name""; DROP TABLE x; --" FROM "erp"."items" WHERE "id"::text = @value""", sql);
     }
 
     [Fact]
     public void A_read_of_no_columns_reads_the_key_alone()
     {
-        Assert.Equal("""SELECT "k"::text FROM "t" WHERE "k"::text = @key""", PostgresSourceSession.SelectByKey("t", "k", []));
+        Assert.Equal("""SELECT "k"::text FROM "t" WHERE "k"::text = @value""", PostgresSourceSession.SelectWhere("t", "k", "k", [], limit: null));
     }
 
     /// <summary>
@@ -103,12 +104,27 @@ public class PostgresSourceTests
     [Fact]
     public void An_integer_column_is_read_and_found_by_the_number_and_still_returned_as_text()
     {
-        Assert.Equal("""SELECT "id"::text, "name" FROM "t" WHERE "id" = @key""", PostgresSourceSession.SelectByIntegerKey("t", "id", ["name"]));
+        Assert.Equal("""SELECT "id"::text, "name" FROM "t" WHERE "id" = @value""", PostgresSourceSession.SelectWhere("t", "id", "id", ["name"], limit: null, [true]));
         Assert.Equal(
             """SELECT "id"::text, "n" FROM "t" WHERE "qty" = @value ORDER BY 1 LIMIT 51""",
-            PostgresSourceSession.SelectWhereInteger("t", "id", "qty", ["n"], 51));
+            PostgresSourceSession.SelectWhere("t", "id", "qty", ["n"], 51, [true]));
         Assert.Equal(
             "SELECT \"id\"::text, \"n\" FROM \"t\" WHERE strpos(lower(\"name\"::text), lower(@words)) > 0 ORDER BY 1 LIMIT 51",
             PostgresSourceSession.SelectSearched("t", "id", "name", ["n"], 51));
+    }
+
+    /// <summary>Each column of a key is compared with its own part, an integer one as the number, and rows come in the order of both.</summary>
+    [Fact]
+    public void A_key_of_two_columns_compares_each_with_its_own_part()
+    {
+        KeyParts key = new(["line_id", "op_no"]);
+
+        Assert.Equal(
+            """SELECT "line_id"::text, "op_no"::text, "name" FROM "steps" WHERE "line_id" = @value1 AND "op_no"::text = @value2""",
+            PostgresSourceSession.SelectWhere("steps", key, key, ["name"], limit: null, [true, false]));
+        Assert.Equal(
+            """SELECT "id"::text FROM "results" WHERE "line_id"::text = @value1 AND "op_no"::text = @value2 ORDER BY 1 LIMIT 5""",
+            PostgresSourceSession.SelectWhere("results", "id", key, [], 5));
+        Assert.Equal("""SELECT "line_id"::text, "op_no"::text FROM "steps" ORDER BY 1, 2""", PostgresSourceSession.SelectAll("steps", key, []));
     }
 }

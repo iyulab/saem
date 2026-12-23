@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Saem.Contracts;
 using Saem.Query;
 
 namespace Saem.Connectors.MorphDb;
@@ -30,18 +31,18 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<SourceRow>> ReadAsync(
         string table,
-        string keyColumn,
-        string key,
+        KeyParts keyColumns,
+        KeyParts key,
         IReadOnlyList<string> columns,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(keyColumn);
+        ArgumentNullException.ThrowIfNull(keyColumns);
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(columns);
 
         var rows = new List<SourceRow>();
-        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadByKey(table, keyColumn, key, columns, page), cancellationToken, compared: keyColumn).ConfigureAwait(false))
+        await foreach (var row in PagesAsync(table, keyColumns, columns, page => ReadByKey(table, keyColumns, key, columns, page), cancellationToken, compared: keyColumns).ConfigureAwait(false))
         {
             rows.Add(row);
         }
@@ -51,20 +52,20 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<SourceRow>> FindAsync(
-        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
-        WhereAsync(table, keyColumn, column, "eq", value, columns, limit, cancellationToken);
+        string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        WhereAsync(table, keyColumns, compared, "eq", value, columns, limit, cancellationToken);
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
-        string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
-        WhereAsync(table, keyColumn, column, "contains", words, columns, limit, cancellationToken);
+        string table, KeyParts keyColumns, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        WhereAsync(table, keyColumns, column, "contains", words, columns, limit, cancellationToken);
 
     private async ValueTask<IReadOnlyList<SourceRow>> WhereAsync(
-        string table, string keyColumn, string column, string comparison, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken)
+        string table, KeyParts keyColumns, KeyParts compared, string comparison, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(keyColumn);
-        ArgumentException.ThrowIfNullOrWhiteSpace(column);
+        ArgumentNullException.ThrowIfNull(keyColumns);
+        ArgumentNullException.ThrowIfNull(compared);
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
@@ -76,7 +77,7 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
         }
 
         var pageSize = Math.Min(limit, PageSize);
-        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadWhere(table, keyColumn, column, value, columns, page, pageSize, comparison), cancellationToken, compared: column).ConfigureAwait(false))
+        await foreach (var row in PagesAsync(table, keyColumns, columns, page => ReadWhere(table, keyColumns, compared, value, columns, page, pageSize, comparison), cancellationToken, compared: compared).ConfigureAwait(false))
         {
             rows.Add(row);
             if (rows.Count == limit)
@@ -91,15 +92,15 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// <inheritdoc />
     public IAsyncEnumerable<SourceRow> ScanAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         IReadOnlyList<string> columns,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(keyColumn);
+        ArgumentNullException.ThrowIfNull(keyColumns);
         ArgumentNullException.ThrowIfNull(columns);
 
-        return PagesAsync(table, keyColumn, columns, page => ReadAll(table, keyColumn, columns, page), cancellationToken);
+        return PagesAsync(table, keyColumns, columns, page => ReadAll(table, keyColumns, columns, page), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -111,7 +112,7 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
         // The first row of the latest-first order is the latest; the pages after it are never asked.
         await foreach (var row in PagesAsync(table, column, [column], page => ReadLatest(table, column, page), cancellationToken).ConfigureAwait(false))
         {
-            return row.Key;
+            return row.Key.Text;
         }
 
         return null;
@@ -120,28 +121,28 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// <inheritdoc />
     public IAsyncEnumerable<SourceRow> ScanChangedAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         IReadOnlyList<string> columns,
         string column,
         string since,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(keyColumn);
+        ArgumentNullException.ThrowIfNull(keyColumns);
         ArgumentException.ThrowIfNullOrWhiteSpace(column);
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentNullException.ThrowIfNull(since);
 
-        return PagesAsync(table, keyColumn, columns, page => ReadChanged(table, keyColumn, columns, column, since, page), cancellationToken);
+        return PagesAsync(table, keyColumns, columns, page => ReadChanged(table, keyColumns, columns, column, since, page), cancellationToken);
     }
 
     private async IAsyncEnumerable<SourceRow> PagesAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         IReadOnlyList<string> columns,
         Func<int, string> pageUri,
         [EnumeratorCancellation] CancellationToken cancellationToken,
-        string? compared = null)
+        KeyParts? compared = null)
     {
         for (var page = 1; ; page++)
         {
@@ -152,9 +153,9 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                if (compared is not null && await RefusesValueOfAsync(response, compared, cancellationToken).ConfigureAwait(false))
+                if (compared is not null && await RefusedValueOfAsync(response, compared, cancellationToken).ConfigureAwait(false) is { } refused)
                 {
-                    throw new UncomparableValueException(compared);
+                    throw new UncomparableValueException(refused);
                 }
 
                 throw new MorphDbSourceException(
@@ -176,7 +177,7 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
                         : JsonSerializer.SerializeToElement<object?>(null);
                 }
 
-                yield return new SourceRow(AsText(data.GetProperty(keyColumn)), values);
+                yield return new SourceRow(new KeyParts(keyColumns.Select(k => AsText(data.GetProperty(k)))), values);
             }
 
             // The end of a table is something the page says. A page that does not say it (a proxy's page, a service of another version)
@@ -200,11 +201,11 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// they quote the value — and any other refusal (another status, another code, another column, a body that is not the
     /// service's error) is not this one.
     /// </summary>
-    private static async ValueTask<bool> RefusesValueOfAsync(HttpResponseMessage response, string column, CancellationToken cancellationToken)
+    private static async ValueTask<string?> RefusedValueOfAsync(HttpResponseMessage response, KeyParts columns, CancellationToken cancellationToken)
     {
         if (response.StatusCode != System.Net.HttpStatusCode.BadRequest || response.Content.Headers.ContentLength is > MaxErrorBytes)
         {
-            return false;
+            return null;
         }
 
         try
@@ -214,11 +215,12 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
             return error.RootElement.ValueKind == JsonValueKind.Object
                 && error.RootElement.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.GetString() == "VALIDATION_ERROR"
                 && error.RootElement.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object
-                && details.TryGetProperty(column, out _);
+                    ? columns.FirstOrDefault(column => details.TryGetProperty(column, out _))
+                    : null;
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -232,16 +234,22 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// </summary>
     private static string Quoted(string value) => "\"" + value + "\"";
 
+    /// <summary>One condition for each compared column, each a <c>filter</c> of its own: the service takes them all together.</summary>
+    private static string Filters(KeyParts compared, string comparison, KeyParts value) =>
+        string.Join('&', compared.Select((column, i) => "filter=" + Uri.EscapeDataString($"{column}:{comparison}:{Quoted(value[i])}")));
+
+    private static string InKeyOrder(KeyParts keyColumns) => Uri.EscapeDataString(string.Join(',', keyColumns.Select(k => k + ":asc")));
+
     /// <summary>
     /// <c>api/data/{table}?filter={key}:eq:{value}&amp;select={key},{columns…}&amp;page=…&amp;pageSize=…</c> —
     /// relative to the source's base address. Every part is escaped; the filter separates on its first
     /// two colons only, so a key that contains one is compared whole.
     /// </summary>
-    internal static string ReadByKey(string table, string keyColumn, string key, IReadOnlyList<string> columns, int page)
+    internal static string ReadByKey(string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, int page)
     {
-        var select = string.Join(',', new[] { keyColumn }.Concat(columns.Where(c => c != keyColumn)));
+        var select = string.Join(',', keyColumns.Concat(columns).Distinct(StringComparer.Ordinal));
         return string.Create(CultureInfo.InvariantCulture,
-            $"api/data/{Uri.EscapeDataString(table)}?filter={Uri.EscapeDataString($"{keyColumn}:eq:{Quoted(key)}")}" +
+            $"api/data/{Uri.EscapeDataString(table)}?{Filters(keyColumns, "eq", key)}" +
             $"&select={Uri.EscapeDataString(select)}&page={page}&pageSize={PageSize}");
     }
 
@@ -250,12 +258,12 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// — the rows a field's value names, in key order, a page at a time; or, with <c>contains</c> for <c>eq</c>, the rows whose field has
     /// the words in it (the service looks letter case aside, and reads nothing in them as a pattern).
     /// </summary>
-    internal static string ReadWhere(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int page, int pageSize, string comparison = "eq")
+    internal static string ReadWhere(string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int page, int pageSize, string comparison = "eq")
     {
-        var select = string.Join(',', new[] { keyColumn }.Concat(columns.Where(c => c != keyColumn)));
+        var select = string.Join(',', keyColumns.Concat(columns).Distinct(StringComparer.Ordinal));
         return string.Create(CultureInfo.InvariantCulture,
-            $"api/data/{Uri.EscapeDataString(table)}?filter={Uri.EscapeDataString($"{column}:{comparison}:{Quoted(value)}")}" +
-            $"&select={Uri.EscapeDataString(select)}&orderBy={Uri.EscapeDataString($"{keyColumn}:asc")}&page={page}&pageSize={pageSize}");
+            $"api/data/{Uri.EscapeDataString(table)}?{Filters(compared, comparison, value)}" +
+            $"&select={Uri.EscapeDataString(select)}&orderBy={InKeyOrder(keyColumns)}&page={page}&pageSize={pageSize}");
     }
 
     /// <summary>
@@ -263,12 +271,12 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// in key order; the service ends every page's order with <c>_id</c>, so consecutive pages neither
     /// repeat nor skip a row.
     /// </summary>
-    internal static string ReadAll(string table, string keyColumn, IReadOnlyList<string> columns, int page)
+    internal static string ReadAll(string table, KeyParts keyColumns, IReadOnlyList<string> columns, int page)
     {
-        var select = string.Join(',', new[] { keyColumn }.Concat(columns.Where(c => c != keyColumn)));
+        var select = string.Join(',', keyColumns.Concat(columns).Distinct(StringComparer.Ordinal));
         return string.Create(CultureInfo.InvariantCulture,
             $"api/data/{Uri.EscapeDataString(table)}?select={Uri.EscapeDataString(select)}" +
-            $"&orderBy={Uri.EscapeDataString($"{keyColumn}:asc")}&page={page}&pageSize={PageSize}");
+            $"&orderBy={InKeyOrder(keyColumns)}&page={page}&pageSize={PageSize}");
     }
 
     /// <summary>
@@ -284,12 +292,12 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISear
     /// <c>api/data/{table}?filter={column}:gte:{since}&amp;select={key},{columns…}&amp;orderBy={key}:asc&amp;page=…&amp;pageSize=…</c> —
     /// the rows changed at or after a latest change, in key order.
     /// </summary>
-    internal static string ReadChanged(string table, string keyColumn, IReadOnlyList<string> columns, string column, string since, int page)
+    internal static string ReadChanged(string table, KeyParts keyColumns, IReadOnlyList<string> columns, string column, string since, int page)
     {
-        var select = string.Join(',', new[] { keyColumn }.Concat(columns.Where(c => c != keyColumn)));
+        var select = string.Join(',', keyColumns.Concat(columns).Distinct(StringComparer.Ordinal));
         return string.Create(CultureInfo.InvariantCulture,
             $"api/data/{Uri.EscapeDataString(table)}?filter={Uri.EscapeDataString($"{column}:gte:{since}")}" +
-            $"&select={Uri.EscapeDataString(select)}&orderBy={Uri.EscapeDataString($"{keyColumn}:asc")}&page={page}&pageSize={PageSize}");
+            $"&select={Uri.EscapeDataString(select)}&orderBy={InKeyOrder(keyColumns)}&page={page}&pageSize={PageSize}");
     }
 
     private static string AsText(JsonElement value) => value.ValueKind switch

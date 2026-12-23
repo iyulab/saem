@@ -212,8 +212,19 @@ foreign key — neither source holds it — so it exists only as a declaration. 
 of value its key is (`keyKind`: `text`, the default, or `number`) and what kind each field holds
 (`kinds`: `text`, `freeText`, `number`, `date`, `key`). A number key is compared as the integer it
 spells wherever keys meet — a lookup's start, a field followed to the next entity, a relation walked
-backwards, the edges built for groups — so a reference written `0007` reaches the entity keyed `7`. A
-type may also say which of its fields people call its entities by (`called`: a product's name, an order's
+backwards, the edges built for groups — so a reference written `0007` reaches the entity keyed `7`.
+
+Where no one column names a row and several together do — an order's number and the line on it — the type's
+`key` is the list of them (`"key": ["order_no", "line_no"]`), and a relation that leads to it says which of its
+own fields hold them, in the same order (`"via": ["order_no", "line_no"]`). `keyKind` is then one kind for every
+column or a list with one for each. The order the declaration gives is the order everywhere: a lookup's start
+gives the key as an array of strings in it (`["SO-1", "10"]`), and an answer's `entity.key` is that array — a type
+one column keys still answers with a string. A row with one of those columns empty names no such entity, and a
+reference with one of its fields empty leads nowhere: the lookup stops there and says which field. A relation that
+gives another number of fields than the key has columns is refused when the declarations are read. Adding, dropping
+or reordering the columns of a key is a breaking change, since every key written down before it reads otherwise.
+
+A type may also say which of its fields people call its entities by (`called`: a product's name, an order's
 number — text, in the order they are to be shown): a lookup then starts from part of a name (below), and
 candidates are shown by it. A type and a relation may each say what people call it (`label`) and what it is in one
 line (`description`), and a type the same of its fields (`fieldLabels`, `fieldDescriptions`, by field name): the
@@ -375,7 +386,8 @@ The first step of that path is `Saem.Authoring`: Eyu speaks of entities — this
 that work order names this item — and the ontology speaks of types, so `DeclarationDrafter` reads
 the declarations off the records a proposal cites. A type stands on the table of the subject whose
 records denote its entities, keyed by that subject's key field; a relation leaves its type through
-the field that, in every proposed instance, holds the key of the entity it leads to. Declarations
+the field that, in every proposed instance, holds the key of the entity it leads to. A type keyed by several columns
+is declared by a person, and so is a relation to one: the draft says so in a note. Declarations
 already in force are never changed, and anything the proposal said that cannot be declared — a type
 only mentioned, a relation two fields could carry — comes back as a note naming its records. The
 draft is written in the catalog file's own form, existing declarations first, so the review is a
@@ -476,8 +488,8 @@ row of the entity crossed to. It is what the source showed this person a moment 
 never cited, because it may have changed since and the person may no longer be allowed to open what it names.
 
 An answer cites the record it read: by default the row's key, and where a table's rows are copies of
-records kept elsewhere, the columns a type declares as its `record` — joined with `/` when there are
-several. A form's projected rows are keyed by the record's own key, so relations follow it, and cited
+records kept elsewhere, the columns a type declares as its `record`. Either is one string, joined with `/`
+when there are several columns. A form's projected rows are keyed by the record's own key, so relations follow it, and cited
 by the document they were projected from (`"record": ["fb_doc_id"]`); a subject's `SubjectSource`
 carries that choice into the declarations it drafts.
 
@@ -547,7 +559,7 @@ order (`ScanAsync`) — a pass over a whole table, for building what a group may
 Either way the source's rules decide which rows come back.
 
 `Saem.Materialization` is that pass's first step: `EdgeMaterializer` reads, through one group's sessions,
-the table of every type a relation leaves and gives an edge per row whose relation field holds a key — the
+the table of every type a relation leaves and gives an edge per row whose relation field (or every one of them, when several columns key the target) holds a key — the
 two entities' IRIs (`EntityIris`: the base, the type and the key, the same on every pass and with no group in
 it) and the record the edge was read from, never the record's fields. A row the group may not see leaves no
 edge. `FormbaseEdgeStore` keeps a group's edges in that group's own Formbase — one started over the group's
@@ -696,7 +708,7 @@ var sessions = new PersonSessions(new Dictionary<string, SourceOpener> { ["forms
 ### MCP server
 
 `Saem.Mcp` serves one tool, `lookup`, over MCP's Streamable HTTP transport. Its input is a lookup in
-the ontology's terms — `start` (type, and key or `where`: a field and its value), `path` (relations),
+the ontology's terms — `start` (type, and key — an array where several columns are the key — or `where`: a field and its value), `path` (relations),
 `read` (fields of the type the path ends at, or, when that type has no such field, of the nearest one
 it passes) — and its result is the answer contract above, as structured content and as the same JSON in text, declared as the tool's
 output schema. The tool's description and input schema are built from the ontology when tools are

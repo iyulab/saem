@@ -2,6 +2,7 @@ using Npgsql;
 using Saem.Contracts;
 using Saem.Ontology;
 using Saem.Query;
+using Saem.Tests.Shared;
 using Xunit;
 
 namespace Saem.Connectors.Postgres.Tests.Live;
@@ -82,6 +83,43 @@ public class PostgresSourceLiveTests
         Assert.Equal(["WO-1"], (await bob.FindAsync("work_orders", "wo_no", "qty", "50", [], 10, ct)).Select(r => r.Key));
     }
 
+    /// <summary>
+    /// An entity two integer columns name together — also declared as numbers, whose rows a step backwards finds only because the
+    /// source says each column holds integers. The tables are made for the test by the rig's superuser and dropped after it.
+    /// </summary>
+    [Fact]
+    public async Task An_entity_two_columns_name_is_asked_for_led_to_and_led_from()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var suffix = $"{Guid.NewGuid():N}"[..8];
+        var (steps, results) = ($"steps_{suffix}", $"results_{suffix}");
+        await using var super = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("SAEM_RIG_MES")!)
+        {
+            Username = "super_pw",
+            Password = "rig-super-local-only",
+        }.ConnectionString);
+        async Task Execute(string sql)
+        {
+            await using var command = super.CreateCommand(sql);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        try
+        {
+            await Execute($"CREATE TABLE {steps} (line_id int, op_no int, name text, PRIMARY KEY (line_id, op_no)); CREATE TABLE {results} (id text PRIMARY KEY, line_id int, op_no int, good int)");
+            await Execute($"INSERT INTO {steps} VALUES {string.Join(", ", TwoColumnKeyQuestions.Steps.Select(s => $"({s.Line}, {s.Op}, '{s.Name}')"))}");
+            await Execute($"INSERT INTO {results} VALUES {string.Join(", ", TwoColumnKeyQuestions.Results.Select(r => $"('{r.Id}', {r.Line}, {r.Op?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "NULL"}, {r.Good})"))}");
+            await Execute($"GRANT SELECT ON {steps}, {results} TO alice");
+
+            await TwoColumnKeyQuestions.AskAsync(TwoColumnKeyQuestions.Ontology(steps, results), As("alice"), ct);
+            await TwoColumnKeyQuestions.AskAsync(TwoColumnKeyQuestions.Ontology(steps, results, KeyKind.Number), As("alice"), ct);
+        }
+        finally
+        {
+            await Execute($"DROP TABLE IF EXISTS {steps}, {results}");
+        }
+    }
+
     /// <summary>A find by a field reads the rows that hold the value under the person's own rules, in key order, up to the limit.</summary>
     [Fact]
     public async Task A_find_by_a_field_reads_only_the_rows_the_person_may_see()
@@ -107,7 +145,7 @@ public class PostgresSourceLiveTests
         {
             var rows = await alice.ScanAsync("work_orders", "wo_no", ["note"], ct).ToListAsync(ct);
             Assert.Contains(rows, r => r.Key == "WO-3" && r.Values["note"].GetString() == Canary);
-            Assert.Equal(rows.Select(r => r.Key).Order(StringComparer.Ordinal), rows.Select(r => r.Key));
+            Assert.Equal(rows.Select(r => r.Key.Text).Order(StringComparer.Ordinal), rows.Select(r => r.Key.Text));
         }
 
         await using var bob = await As("bob")(ct);
@@ -202,7 +240,7 @@ public class PostgresSourceLiveTests
             var rows = new List<string>();
             await foreach (var row in changes.ScanChangedAsync(table, "wo_no", ["item_code"], "updated_at", "2026-10-25 00:00:00+00", ct))
             {
-                rows.Add(row.Key);
+                rows.Add(row.Key.Text);
             }
 
             // 09:00 at +09 is 00:00 UTC — before 01:30 UTC, though its text sorts after it.
@@ -212,7 +250,7 @@ public class PostgresSourceLiveTests
             var again = new List<string>();
             await foreach (var row in changes.ScanChangedAsync(table, "wo_no", [], "updated_at", latest, ct))
             {
-                again.Add(row.Key);
+                again.Add(row.Key.Text);
             }
 
             Assert.Equal(["WO-2"], again);

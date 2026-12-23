@@ -110,13 +110,13 @@ internal static class DelegationCost
     /// <summary>The baseline's session: kept open across lookups, so a lookup's end does not close it.</summary>
     private sealed class Kept(ISourceSession inner) : ISourceSession
     {
-        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             inner.ReadAsync(table, keyColumn, key, columns, cancellationToken);
 
-        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
             inner.FindAsync(table, keyColumn, column, value, columns, limit, cancellationToken);
 
-        public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             inner.ScanAsync(table, keyColumn, columns, cancellationToken);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -124,13 +124,13 @@ internal static class DelegationCost
 
     private sealed class Counted(ISourceSession inner, Action closed) : ISourceSession
     {
-        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             inner.ReadAsync(table, keyColumn, key, columns, cancellationToken);
 
-        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
             inner.FindAsync(table, keyColumn, column, value, columns, limit, cancellationToken);
 
-        public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             inner.ScanAsync(table, keyColumn, columns, cancellationToken);
 
         public async ValueTask DisposeAsync()

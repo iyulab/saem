@@ -1,3 +1,4 @@
+using Saem.Contracts;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -79,6 +80,27 @@ public class CollectedCopySourceTests
         Assert.Equal("a&b=c", row.Key);
         Assert.Equal(5, row.Values["Qty"].GetInt32());
         Assert.Equal(JsonValueKind.Null, row.Values["Note"].ValueKind);
+    }
+
+    [Fact]
+    public async Task A_key_of_two_columns_is_a_condition_on_each_and_a_row_without_one_of_them_is_read_past()
+    {
+        var (session, recorder) = await OpenAsync(
+            Page(null, Caught, new { Line = 7, Op = "10", Name = "cut" }),
+            Page(null, Caught, new { Line = 7, Op = "10" }, new { Line = 8, Op = (string?)null }));
+        KeyParts key = new(["Line", "Op"]);
+
+        var row = Assert.Single(await session.ReadAsync("Steps", key, new KeyParts(["7", "10"]), ["Name"], Ct));
+        Assert.Equal((new KeyParts(["7", "10"]), "cut"), (row.Key, row.Text("Name")));
+        Assert.Equal("/base/datasets/Steps/items?Line=eq.7&Op=eq.10&limit=1000", Assert.Single(recorder.Requests).Uri);
+
+        var scanned = new List<KeyParts>();
+        await foreach (var read in session.ScanAsync("Steps", key, [], Ct))
+        {
+            scanned.Add(read.Key);
+        }
+
+        Assert.Equal([new KeyParts(["7", "10"])], scanned);
     }
 
     /// <summary>The service compares as the column's type, so it may return the row of 7 for 007: another spelling, and so no row, as in every source.</summary>

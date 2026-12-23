@@ -1,5 +1,6 @@
 using ModelContextProtocol.Protocol;
 using Xunit;
+using Saem.Contracts;
 
 namespace Saem.Mcp.Tests;
 
@@ -210,7 +211,7 @@ public sealed class LookupInputTests
 
         private sealed class Session(string column, bool keys, string? exceptTable) : Saem.Query.ISourceSession
         {
-            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
             {
                 if (table == exceptTable)
                 {
@@ -223,10 +224,10 @@ public sealed class LookupInputTests
                     : ValueTask.FromResult<IReadOnlyList<Saem.Query.SourceRow>>([]);
             }
 
-            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> FindAsync(string table, string keyColumn, string column1, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+            public ValueTask<IReadOnlyList<Saem.Query.SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
                 throw new Saem.Query.UncomparableValueException(column);
 
-            public IAsyncEnumerable<Saem.Query.SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public IAsyncEnumerable<Saem.Query.SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 AsyncEnumerable.Empty<Saem.Query.SourceRow>();
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;

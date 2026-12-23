@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Saem.Contracts;
 using Saem.Query;
 
 namespace Saem.Connectors.CollectedCopy;
@@ -34,27 +35,27 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(
-        string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
-        WhereAsync(table, keyColumn, keyColumn, key, columns, limit: null, cancellationToken);
+        string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        WhereAsync(table, keyColumns, keyColumns, key, columns, limit: null, cancellationToken);
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<SourceRow>> FindAsync(
-        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+        string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
-        return WhereAsync(table, keyColumn, column, value, columns, limit, cancellationToken);
+        return WhereAsync(table, keyColumns, compared, value, columns, limit, cancellationToken);
     }
 
     /// <inheritdoc />
     public async IAsyncEnumerable<SourceRow> ScanAsync(
-        string table, string keyColumn, IReadOnlyList<string> columns, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        string table, KeyParts keyColumns, IReadOnlyList<string> columns, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(keyColumn);
+        ArgumentNullException.ThrowIfNull(keyColumns);
         ArgumentNullException.ThrowIfNull(columns);
         await foreach (var content in ContentsAsync(table, condition: null, PageSize, cancellationToken).ConfigureAwait(false))
         {
             // A row with no key is one no lookup can name; a scan reads past it, as the other sources do.
-            if (Text(Column(content, table, keyColumn)) is { } rowKey)
+            if (Held(content, table, keyColumns) is { } rowKey)
             {
                 yield return Row(content, table, rowKey, columns);
             }
@@ -62,10 +63,10 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
     }
 
     private async ValueTask<IReadOnlyList<SourceRow>> WhereAsync(
-        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int? limit, CancellationToken cancellationToken)
+        string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int? limit, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(keyColumn);
-        ArgumentException.ThrowIfNullOrWhiteSpace(column);
+        ArgumentNullException.ThrowIfNull(keyColumns);
+        ArgumentNullException.ThrowIfNull(compared);
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(columns);
 
@@ -75,9 +76,9 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
             return rows;
         }
 
-        await foreach (var content in ContentsAsync(table, (column, value), Math.Min(limit ?? PageSize, PageSize), cancellationToken).ConfigureAwait(false))
+        await foreach (var content in ContentsAsync(table, (compared, value), Math.Min(limit ?? PageSize, PageSize), cancellationToken).ConfigureAwait(false))
         {
-            if (Text(Column(content, table, column)) == value && Text(Column(content, table, keyColumn)) is { } rowKey)
+            if (Held(content, table, compared) == value && Held(content, table, keyColumns) is { } rowKey)
             {
                 rows.Add(Row(content, table, rowKey, columns));
                 if (rows.Count == limit)
@@ -92,7 +93,7 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
 
     /// <summary>The content of every item the read gives, page by page.</summary>
     private async IAsyncEnumerable<JsonElement> ContentsAsync(
-        string table, (string Column, string Value)? condition, int pageSize, [EnumeratorCancellation] CancellationToken cancellationToken)
+        string table, (KeyParts Columns, KeyParts Value)? condition, int pageSize, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
         for (string? after = null; ;)
@@ -106,13 +107,13 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
 
                 // The one refusal the asker can mend: the value given is not one the compared column holds. The copy says so
                 // by name; a service that gives no such name (an older one) is failed as before.
-                if (condition is { } compared && response.StatusCode == HttpStatusCode.BadRequest && code == InvalidRead && fault == ValueDoesNotFit)
+                if (condition is { } asked && response.StatusCode == HttpStatusCode.BadRequest && code == InvalidRead && fault == ValueDoesNotFit)
                 {
-                    throw new UncomparableValueException(compared.Column);
+                    throw new UncomparableValueException(asked.Columns.Text);
                 }
 
                 throw new CollectedCopyException(
-                    $"The copy answered {(int)response.StatusCode}{(code is null ? "" : fault is null ? $" ({code})" : $" ({code}: {fault})")} reading '{table}'{(condition is { } c ? $" by '{c.Column}'" : "")}.",
+                    $"The copy answered {(int)response.StatusCode}{(code is null ? "" : fault is null ? $" ({code})" : $" ({code}: {fault})")} reading '{table}'{(condition is { } c ? $" by '{c.Columns}'" : "")}.",
                     response.StatusCode, code, fault);
             }
 
@@ -157,9 +158,9 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
     }
 
     /// <summary><c>datasets/{table}/items?{column}=eq.{value}&amp;limit=…&amp;after=…</c>, relative to the source's base address, every part escaped.</summary>
-    internal static string Items(string table, (string Column, string Value)? condition, int pageSize, string? after) =>
+    internal static string Items(string table, (KeyParts Columns, KeyParts Value)? condition, int pageSize, string? after) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"datasets/{Uri.EscapeDataString(table)}/items?{(condition is { } c ? $"{Uri.EscapeDataString(c.Column)}=eq.{Uri.EscapeDataString(c.Value)}&" : "")}limit={pageSize}{(after is null ? "" : $"&after={Uri.EscapeDataString(after)}")}");
+            $"datasets/{Uri.EscapeDataString(table)}/items?{(condition is { } c ? string.Concat(c.Columns.Select((column, i) => $"{Uri.EscapeDataString(column)}=eq.{Uri.EscapeDataString(c.Value[i])}&")) : "")}limit={pageSize}{(after is null ? "" : $"&after={Uri.EscapeDataString(after)}")}");
 
     private static async ValueTask<JsonDocument> PageAsync(HttpResponseMessage response, string table, CancellationToken cancellationToken)
     {
@@ -225,7 +226,14 @@ internal sealed class CollectedCopySession(HttpClient http, string key) : ISourc
             ? value
             : throw new CollectedCopyException($"The copy of '{table}' holds no column '{column}'.");
 
-    private static SourceRow Row(JsonElement content, string table, string rowKey, IReadOnlyList<string> columns) =>
+    /// <summary>What <paramref name="columns"/> of the item hold together; null when any of them holds nothing.</summary>
+    private static KeyParts? Held(JsonElement content, string table, KeyParts columns)
+    {
+        var held = columns.Select(c => Text(Column(content, table, c))).ToList();
+        return held.Contains(null) ? null : new KeyParts(held!);
+    }
+
+    private static SourceRow Row(JsonElement content, string table, KeyParts rowKey, IReadOnlyList<string> columns) =>
         new(rowKey, columns.Distinct(StringComparer.Ordinal).ToDictionary(c => c, c => Column(content, table, c), StringComparer.Ordinal));
 
     private static string? Text(JsonElement value) => value.ValueKind switch

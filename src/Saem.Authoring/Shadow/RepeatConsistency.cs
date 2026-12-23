@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Eyu.Core.Inference;
 using Eyu.Core.Ports;
+using Saem.Contracts;
 using Saem.Ontology;
 
 namespace Saem.Authoring.Shadow;
@@ -129,15 +130,21 @@ public static class RepeatConsistency
         RelationDeclaration relation,
         IReadOnlyList<(string Record, IReadOnlyDictionary<string, string?> Fields)> own,
         IReadOnlyList<(string Record, IReadOnlyDictionary<string, string?> Fields)>? ofTarget,
-        string? targetKey)
+        KeyParts? targetKey)
     {
         if (ofTarget is not { Count: > 0 })
         {
             return [];
         }
 
-        var wanted = own.Select(r => r.Fields.GetValueOrDefault(relation.Via)).Where(v => !string.IsNullOrWhiteSpace(v)).ToHashSet(StringComparer.Ordinal);
-        var pointedAt = ofTarget.Where(t => targetKey is not null && t.Fields.GetValueOrDefault(targetKey) is { } key && wanted.Contains(key));
+        static KeyParts? Held(IReadOnlyDictionary<string, string?> fields, KeyParts names)
+        {
+            var held = names.Select(fields.GetValueOrDefault).ToList();
+            return held.Any(string.IsNullOrWhiteSpace) ? null : new KeyParts(held!);
+        }
+
+        var wanted = own.Select(r => Held(r.Fields, relation.Via)).OfType<KeyParts>().ToHashSet();
+        var pointedAt = ofTarget.Where(t => targetKey is not null && Held(t.Fields, targetKey) is { } key && wanted.Contains(key));
         return [.. pointedAt.Concat(ofTarget.Except(pointedAt)).Take(MaxTargetRecords)];
     }
 
@@ -239,7 +246,7 @@ public static class RepeatConsistency
             if (shown.Count == 0)
             {
                 rows.Add(new ShadowRow(proposals.Pass, id, ProposedDeclarations.KindOf(declaration), declaration.Name, Layer, promptVersion, ShadowVerdict.Incomplete,
-                    field, null, cited, note.Length > 0 ? note : "None of the cited records could be read, so there was nothing to put in front of the model.", at, [], fingerprint));
+                    field?.Text, null, cited, note.Length > 0 ? note : "None of the cited records could be read, so there was nothing to put in front of the model.", at, [], fingerprint));
                 continue;
             }
 
@@ -276,7 +283,7 @@ public static class RepeatConsistency
 
             var extra = failures.Count == 0 ? null : string.Join(" ", failures);
             rows.Add(new ShadowRow(proposals.Pass, id, ProposedDeclarations.KindOf(declaration), declaration.Name, Layer, promptVersion, VerdictOf(votes),
-                field, null, cited, string.Join(" ", new[] { note, extra }.Where(n => !string.IsNullOrEmpty(n))) is { Length: > 0 } joined ? joined : null, at, votes, fingerprint));
+                field?.Text, null, cited, string.Join(" ", new[] { note, extra }.Where(n => !string.IsNullOrEmpty(n))) is { Length: > 0 } joined ? joined : null, at, votes, fingerprint));
         }
 
         return new SourceRecheckResult(rows, notJudged);

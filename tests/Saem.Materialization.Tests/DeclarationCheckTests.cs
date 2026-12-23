@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saem.Contracts;
 using Saem.Ontology;
 using Saem.Query;
 using Xunit;
@@ -256,13 +257,13 @@ public sealed class DeclarationCheckTests
 
         private class Session(Tables owner, string system) : ISourceSession
         {
-            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException("A check scans.");
 
-            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException("A check scans.");
 
-            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 owner.Scan($"{system}/{table}", columns).ToAsyncEnumerable();
 
             public ValueTask DisposeAsync()

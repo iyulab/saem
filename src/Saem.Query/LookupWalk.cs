@@ -25,7 +25,7 @@ internal sealed class LookupWalk(
     private readonly Dictionary<(string System, string Table), TableProjection> _states = [];
     private readonly Dictionary<string, PartitionRead> _reports = new(StringComparer.Ordinal);
     private readonly List<StoppedWalk> _stopped = [];
-    private readonly Dictionary<(string Through, string Field, string Key), SourceRow?> _unitRecords = [];
+    private readonly Dictionary<(string Through, string Field, KeyParts Key), SourceRow?> _unitRecords = [];
 
     /// <summary>Walks from <paramref name="call"/>'s start to the end of its path.</summary>
     public async Task<LookupAnswer> RunAsync(LookupCall call)
@@ -54,7 +54,7 @@ internal sealed class LookupWalk(
 
         foreach (var row in found)
         {
-            trace?.Add(at.Name, at.Normalize(row.Key), ReadStatus.Read);
+            trace?.Add(at.Name, at.Normalize(row.Key).Text, ReadStatus.Read);
         }
 
         if (found.Count > 1)
@@ -114,7 +114,7 @@ internal sealed class LookupWalk(
     }
 
     /// <summary>One way a walk has come so far: the entity it stands on, the hops that reached it, and its row when already read.</summary>
-    private sealed record Branch(string Key, IReadOnlyList<Hop> Hops, SourceRow? Row)
+    private sealed record Branch(KeyParts Key, IReadOnlyList<Hop> Hops, SourceRow? Row)
     {
         /// <summary>The rows it came through that hold a field the lookup reads, each with how many steps led to it.</summary>
         public IReadOnlyList<(int Hop, SourceRow Row)> Through { get; init; } = [];
@@ -155,7 +155,7 @@ internal sealed class LookupWalk(
     /// </summary>
     private async Task<LookupAnswer> StepsAsync(
         EntityTypeDeclaration at,
-        string key)
+        KeyParts key)
     {
         LookupAnswer With(LookupAnswer answer) => answer with
         {
@@ -250,18 +250,20 @@ internal sealed class LookupWalk(
 
             var to = ontology.EntityTypes[step.Reaches];
             var followedBy = step.Relation!.Via;
-            var column = at.Fields[followedBy];
-            var leftOut = survivors.Any(s => IsEmpty(s.Row.Values[column])) ? await SkippedAsync(at).ConfigureAwait(false) : SkippedFields.None;
+            var followedColumns = at.ColumnsOf(followedBy);
+            var leftOut = survivors.Any(s => s.Row.Held(followedColumns) is null) ? await SkippedAsync(at).ConfigureAwait(false) : SkippedFields.None;
             var next = new List<Branch>();
             foreach (var (branch, row) in survivors)
             {
                 // A field that holds nothing names no next entity, and the person read it holding nothing: that is said, apart from a
                 // next entity a source did not show — which is asked for below, and which the answer cannot tell apart from none.
-                if (Text(row.Values[column]) is not { } via)
+                // Of several fields that name it together one that holds nothing is enough, and the first is the one said.
+                if (row.Held(followedColumns) is not { } via)
                 {
-                    var end = new StoppedWalk(hop + 1, step.Name, new EntityKey(at.Name, row.Key), followedBy, Read(at, row))
+                    var empty = followedBy.First(field => IsEmpty(row.Values[at.Fields[field]]));
+                    var end = new StoppedWalk(hop + 1, step.Name, new EntityKey(at.Name, row.Key), empty, Read(at, row))
                     {
-                        Unread = LeftOut(at, row, column, leftOut) ? UnreadReason.SkippedAtProjection : null,
+                        Unread = LeftOut(at, row, at.Fields[empty], leftOut) ? UnreadReason.SkippedAtProjection : null,
                     };
                     if (!_stopped.Any(s => (s.AtHop, s.Entity) == (end.AtHop, end.Entity)))
                     {
@@ -291,7 +293,7 @@ internal sealed class LookupWalk(
     private IReadOnlyList<string> Needed(int hop)
     {
         var asked = WithUnits(StoodOn(hop), plan.Read[hop]);
-        return hop < plan.Steps.Count && plan.Steps[hop] is { Relation: { } relation, Backwards: false } ? [.. asked.Append(relation.Via).Distinct(StringComparer.Ordinal)] : asked;
+        return hop < plan.Steps.Count && plan.Steps[hop] is { Relation: { } relation, Backwards: false } ? [.. asked.Concat(relation.Via).Distinct(StringComparer.Ordinal)] : asked;
     }
 
     /// <summary>The type the walk stands on after <paramref name="hop"/> steps.</summary>
@@ -300,19 +302,26 @@ internal sealed class LookupWalk(
     /// <summary>
     /// Whether comparing the relation's field with a key of <paramref name="to"/> finds every row that names it. A number key may be
     /// spelled several ways and a source compares text as written, so a row that spells it otherwise would be missed in silence —
-    /// unless the source says the field's column holds integers, which are spelled one way.
+    /// unless the source says the field's column holds integers, which are spelled one way. Of a key of several columns this is so
+    /// for each whose kind is a number.
     /// </summary>
     private async Task<bool> FindsEveryRowAsync(RelationDeclaration relation, EntityTypeDeclaration to, int atHop)
     {
-        if (to.KeyKind != KeyKind.Number)
+        var from = ontology.EntityTypes[relation.From];
+        var numbers = relation.Via.Where((_, part) => to.KindOfKey(part) == KeyKind.Number).Select(field => from.Fields[field]).ToList();
+        if (numbers.Count == 0)
         {
             return true;
         }
 
-        var from = ontology.EntityTypes[relation.From];
         trace?.Wait(from.System, atHop);
-        var holds = await SessionAsync(from.System).ConfigureAwait(false) is IIntegerColumns typed
-            && await typed.HoldsIntegersAsync(from.Table, from.Fields[relation.Via], cancellationToken).ConfigureAwait(false);
+        var typed = await SessionAsync(from.System).ConfigureAwait(false) as IIntegerColumns;
+        var holds = typed is not null;
+        foreach (var column in numbers)
+        {
+            holds = holds && await typed!.HoldsIntegersAsync(from.Table, column, cancellationToken).ConfigureAwait(false);
+        }
+
         trace?.Came();
         return holds;
     }
@@ -339,7 +348,7 @@ internal sealed class LookupWalk(
             foreach (var row in InOrder(rows, row => row, order is null ? null : from.Fields[order]))
             {
                 var key = from.Normalize(row.Key);
-                trace?.Add(from.Name, key, ReadStatus.Read);
+                trace?.Add(from.Name, key.Text, ReadStatus.Read);
                 next.Add(new Branch(key, [.. branch.Hops, new Hop(step.Name, new EntityKey(leaves.Name, branch.Key), new EntityKey(from.Name, row.Key)) { Source = Read(from, row) }], row) { Through = branch.Through });
             }
         }
@@ -402,8 +411,8 @@ internal sealed class LookupWalk(
             {
                 var limit = maxCandidatesPerStep - candidates;
                 var edges = step.Identity is { } identity
-                    ? await relations.SameAsAsync(partition, identity, leaves.Name, branch.Key, limit, cancellationToken).ConfigureAwait(false)
-                    : await relations.LeadingToAsync(partition, step.Relation!, branch.Key, limit, cancellationToken).ConfigureAwait(false);
+                    ? await relations.SameAsAsync(partition, identity, leaves.Name, branch.Key.Text, limit, cancellationToken).ConfigureAwait(false)
+                    : await relations.LeadingToAsync(partition, step.Relation!, branch.Key.Text, limit, cancellationToken).ConfigureAwait(false);
                 candidates += edges.Keys.Count;
                 if (candidates > maxCandidatesPerStep)
                 {
@@ -427,7 +436,7 @@ internal sealed class LookupWalk(
 
         var next = new List<(Branch Leaves, Branch Reached)>();
         var order = step.Relation?.Order;
-        var columns = step.Relation is { } walked ? [.. needed.Append(walked.Via).Concat(order is null ? [] : [order]).Distinct(StringComparer.Ordinal)] : needed;
+        var columns = step.Relation is { } walked ? [.. needed.Concat(walked.Via).Concat(order is null ? [] : [order]).Distinct(StringComparer.Ordinal)] : needed;
         foreach (var (partition, branch, edges) in leading)
         {
             if (edges.Keys.Count == 0 && !edges.Incomplete)
@@ -441,12 +450,13 @@ internal sealed class LookupWalk(
                 ? known
                 : new PartitionRead(partition, await relations.AsOfAsync(partition, cancellationToken).ConfigureAwait(false), Blocked: false, Incomplete: false);
             var blocked = false;
-            foreach (var key in edges.Keys)
+            foreach (var held in edges.Keys)
             {
-                var row = await ReadAsync(atHop, from, key, columns).ConfigureAwait(false);
+                // A key the type is no longer named by — built before its declaration changed — names nothing to read.
+                var row = KeyParts.Read(held, from.Key.Count) is { } key ? await ReadAsync(atHop, from, key, columns).ConfigureAwait(false) : null;
                 // Walked backwards, the field still names the branch's entity — as that entity's type spells keys.
                 if (row is null || step.Relation is { } relation
-                    && (Text(row.Values[from.Fields[relation.Via]]) is not { } leadsTo || leaves.Normalize(leadsTo) != branch.Key))
+                    && (row.Held(from.ColumnsOf(relation.Via)) is not { } leadsTo || leaves.Normalize(leadsTo) != branch.Key))
                 {
                     blocked = true;
                     continue;
@@ -483,20 +493,20 @@ internal sealed class LookupWalk(
             return parts;
         }
 
-        var held = parts.Select(part => (Part: part, Row: rowOf(part), Value: Text(rowOf(part).Values[column]))).ToList();
+        var held = parts.Select(part => (Part: part, Row: rowOf(part), Value: rowOf(part).Text(column))).ToList();
         static decimal? Number(string? value) => decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
         var numbers = held.TrueForAll(h => h.Value is null || Number(h.Value) is not null);
         return held
             .OrderBy(h => h.Value is null)
             .ThenBy(h => numbers ? Number(h.Value) ?? 0 : 0)
             .ThenBy(h => numbers ? null : h.Value, StringComparer.Ordinal)
-            .ThenBy(h => h.Row.Key, StringComparer.Ordinal)
+            .ThenBy(h => h.Row.Key.Text, StringComparer.Ordinal)
             .Select(h => h.Part);
     }
 
-    /// <summary>The rows of <paramref name="type"/> whose field holds the value, with the record columns and <paramref name="fields"/> — at most <paramref name="limit"/>.</summary>
-    private Task<IReadOnlyList<SourceRow>> FindAsync(int atHop, EntityTypeDeclaration type, string field, string value, IReadOnlyList<string> fields, int limit) =>
-        EntitiesAsync(atHop, type, session => session.FindAsync(type.Table, type.Key, type.Fields[field], value, Columns(type, fields), limit, cancellationToken));
+    /// <summary>The rows of <paramref name="type"/> whose fields hold the value, with the record columns and <paramref name="fields"/> — at most <paramref name="limit"/>.</summary>
+    private Task<IReadOnlyList<SourceRow>> FindAsync(int atHop, EntityTypeDeclaration type, KeyParts compared, KeyParts value, IReadOnlyList<string> fields, int limit) =>
+        EntitiesAsync(atHop, type, session => session.FindAsync(type.Table, type.Key, type.ColumnsOf(compared), value, Columns(type, fields), limit, cancellationToken));
 
     /// <summary>
     /// The rows of <paramref name="type"/> that have the words in a field it is called by, each once whichever of them it is —
@@ -504,7 +514,7 @@ internal sealed class LookupWalk(
     /// </summary>
     private async Task<IReadOnlyList<SourceRow>> SearchAsync(EntityTypeDeclaration type, string words, IReadOnlyList<string> fields)
     {
-        var found = new Dictionary<string, SourceRow>(StringComparer.Ordinal);
+        var found = new Dictionary<KeyParts, SourceRow>();
         foreach (var field in type.Called!)
         {
             var rows = await EntitiesAsync(0, type, session => session is ISearchedSource searched
@@ -521,7 +531,7 @@ internal sealed class LookupWalk(
             }
         }
 
-        return [.. found.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Value)];
+        return [.. found.OrderBy(f => f.Key.Text, StringComparer.Ordinal).Select(f => f.Value)];
     }
 
     /// <summary>Rows read as entities of <paramref name="type"/>: rows that share a key are none — by key, each would be read as the other.</summary>
@@ -530,9 +540,9 @@ internal sealed class LookupWalk(
         trace?.Wait(type.System, atHop);
         var rows = await read(await SessionAsync(type.System).ConfigureAwait(false)).ConfigureAwait(false);
         trace?.Came();
-        return rows.Select(row => type.Normalize(row.Key)).Distinct(StringComparer.Ordinal).Count() == rows.Count
+        return rows.Select(row => type.Normalize(row.Key)).Distinct().Count() == rows.Count
             ? rows
-            : throw new AmbiguousKeyException(type.Name, type.Key);
+            : throw new AmbiguousKeyException(type.Name, type.Key.ToString());
     }
 
     /// <summary>The columns of <paramref name="fields"/> and, beside them, the record's: the answer cites the record a row is.</summary>
@@ -553,7 +563,7 @@ internal sealed class LookupWalk(
     private async Task<SourceRow?> ReadAsync(
         int atHop,
         EntityTypeDeclaration type,
-        string key,
+        KeyParts key,
         IReadOnlyList<string> fields,
         bool startKey = false)
     {
@@ -562,22 +572,22 @@ internal sealed class LookupWalk(
 
         var columns = Columns(type, fields);
         IReadOnlyList<SourceRow> rows;
-        trace?.Ask(type.Name, key);
+        trace?.Ask(type.Name, key.Text);
         try
         {
             rows = await session.ReadAsync(type.Table, type.Key, key, columns, cancellationToken).ConfigureAwait(false);
         }
-        catch (UncomparableValueException e) when (startKey && e.Column == type.Key)
+        catch (UncomparableValueException e) when (startKey && (e.Column == type.Key.Text || type.Key.Contains(e.Column)))
         {
             // The entity the walk starts from, asked for by a key its key column cannot hold: no record was asked for — there
             // is no record such a key could name — so the trace gets none, and the caller is told which member to correct.
             trace?.Withdraw();
-            throw new UncomparableValueException(type.Key, startKey: true);
+            throw new UncomparableValueException(e.Column!, startKey: true);
         }
         catch
         {
             // A read that did not come back — the source failed, or the lookup was stopped while it was out — is still a record asked for.
-            trace?.Add(type.Name, key, ReadStatus.Failed);
+            trace?.Add(type.Name, key.Text, ReadStatus.Failed);
             throw;
         }
 
@@ -585,15 +595,15 @@ internal sealed class LookupWalk(
         switch (rows.Count)
         {
             case 0:
-                trace?.Add(type.Name, key, ReadStatus.NotVisible);
+                trace?.Add(type.Name, key.Text, ReadStatus.NotVisible);
                 return null;
             case 1:
-                trace?.Add(type.Name, key, ReadStatus.Read);
+                trace?.Add(type.Name, key.Text, ReadStatus.Read);
                 return rows[0];
             default:
                 // No row is named as read: which of them the key names, nothing says.
-                trace?.Add(type.Name, key, ReadStatus.Failed);
-                throw new AmbiguousKeyException(type.Name, type.Key);
+                trace?.Add(type.Name, key.Text, ReadStatus.Failed);
+                throw new AmbiguousKeyException(type.Name, type.Key.ToString());
         }
     }
 
@@ -648,7 +658,7 @@ internal sealed class LookupWalk(
     private IReadOnlyList<string> WithUnits(EntityTypeDeclaration type, IReadOnlyList<string> fields) =>
         type.Units is not { } units
             ? fields
-            : [.. fields.Concat(fields.Select(units.GetValueOrDefault).Select(unit => unit?.Through is { } through ? ontology.Relations[through].Via : unit?.Field).OfType<string>()).Distinct(StringComparer.Ordinal)];
+            : [.. fields.Concat(fields.Select(units.GetValueOrDefault).SelectMany(unit => unit?.Through is { } through ? ontology.Relations[through].Via : unit?.Field is { } said ? [said] : (IEnumerable<string>)[])).Distinct(StringComparer.Ordinal)];
 
     /// <summary>
     /// What <paramref name="field"/> of <paramref name="row"/> is counted in, read where the ontology says it is said — from another
@@ -672,7 +682,7 @@ internal sealed class LookupWalk(
         }
 
         var relation = ontology.Relations[through];
-        if (Text(row.Values[type.Fields[relation.Via]]) is not { Length: > 0 } via)
+        if (row.Held(type.ColumnsOf(relation.Via)) is not { } via || via.Any(string.IsNullOrEmpty))
         {
             // The record names none to ask: it is what was read for the unit.
             return new ValueUnit(null) { Source = source };
@@ -690,7 +700,7 @@ internal sealed class LookupWalk(
     }
 
     /// <summary>What a column says, or null when it says nothing — blank text says no unit.</summary>
-    private static string? Said(SourceRow row, string column) => Text(row.Values[column]) is { } said && !string.IsNullOrWhiteSpace(said) ? said : null;
+    private static string? Said(SourceRow row, string column) => row.Text(column) is { } said && !string.IsNullOrWhiteSpace(said) ? said : null;
 
     private static string? MeaningOf(EntityTypeDeclaration type, string field, JsonElement value) =>
         type.Codes?.GetValueOrDefault(field) is { } codes && Text(value) is { } code ? codes.GetValueOrDefault(code) : null;
@@ -706,7 +716,7 @@ internal sealed class LookupWalk(
 
     /// <summary>Whether <paramref name="column"/> is empty because the projection could not put the document's value there.</summary>
     private static bool LeftOut(EntityTypeDeclaration type, SourceRow row, string column, SkippedFields skipped) =>
-        IsEmpty(row.Values[column]) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => Text(row.Values[c]) is { } document && skipped.Holds(document, column));
+        IsEmpty(row.Values[column]) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => row.Text(c) is { } document && skipped.Holds(document, column));
 
     private static FieldKind? KindOf(EntityTypeDeclaration type, string field) =>
         type.Kinds?.TryGetValue(field, out var kind) == true ? kind : null;
@@ -764,14 +774,11 @@ internal sealed class LookupWalk(
 
     /// <summary>The record <paramref name="row"/> is, as read from its source just now.</summary>
     private SourceRecord Read(EntityTypeDeclaration type, SourceRow row) =>
-        new(type.System, type.Table, RecordOf(type, row)) { ReadAt = time.GetUtcNow(), AsOf = AsOf(type), VisibleTo = sessions.VisibleTo(type.System) };
+        new(type.System, type.Table, row.Cited(type.Record)) { ReadAt = time.GetUtcNow(), AsOf = AsOf(type), VisibleTo = sessions.VisibleTo(type.System) };
 
     /// <summary>Up to when what was read of <paramref name="type"/>'s table is current, where its session reads a copy; null for a source read itself.</summary>
     private DateTimeOffset? AsOf(EntityTypeDeclaration type) =>
         _open.TryGetValue(type.System, out var session) && session is ICopiedSource copy ? copy.AsOf(type.Table) : null;
-
-    private static string RecordOf(EntityTypeDeclaration type, SourceRow row) =>
-        type.Record is null ? row.Key : string.Join('/', type.Record.Select(column => Text(row.Values[column]) ?? ""));
 
     private static string? Text(JsonElement value) => value.ValueKind switch
     {

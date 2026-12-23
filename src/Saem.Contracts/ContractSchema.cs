@@ -73,7 +73,7 @@ public static class ContractSchema
             "entityKey": {
               "type": "object",
               "required": ["type", "key"],
-              "properties": { "type": { "type": "string" }, "key": { "type": "string" } }
+              "properties": { "type": { "type": "string" }, "key": { "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" }, "minItems": 2 }] } }
             },
             "viewer": {
               "type": "object",

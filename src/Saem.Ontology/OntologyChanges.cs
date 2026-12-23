@@ -79,12 +79,12 @@ public static class OntologyChanges
 
         if (was.Key != now.Key)
         {
-            add(ChangeKind.Breaking, $"is keyed by {now.Key} instead of {was.Key}");
+            add(ChangeKind.Breaking, $"is keyed by {Together(now.Key)} instead of {Together(was.Key)}");
         }
 
-        if (was.KeyKind.GetValueOrDefault() != now.KeyKind.GetValueOrDefault())
+        if (Kinds(was) != Kinds(now))
         {
-            add(ChangeKind.Breaking, $"compares its keys as {Kind(now.KeyKind.GetValueOrDefault())} instead of {Kind(was.KeyKind.GetValueOrDefault())}");
+            add(ChangeKind.Breaking, $"compares its keys as {Kinds(now)} instead of {Kinds(was)}");
         }
 
         // Which rows a pass reads is not what a lookup answers: the hint only narrows the reading.
@@ -200,7 +200,7 @@ public static class OntologyChanges
     {
         if (was.From != now.From || was.Via != now.Via || was.To != now.To)
         {
-            add(ChangeKind.Breaking, $"leads from {now.From}.{now.Via} to {now.To} instead of from {was.From}.{was.Via} to {was.To}");
+            add(ChangeKind.Breaking, $"leads from {now.From}.{Together(now.Via)} to {now.To} instead of from {was.From}.{Together(was.Via)} to {was.To}");
         }
 
         switch (was.Inverse, now.Inverse)
@@ -286,7 +286,14 @@ public static class OntologyChanges
     private static FieldKind? KindOf(EntityTypeDeclaration type, string field) =>
         type.Kinds is { } kinds && kinds.TryGetValue(field, out var kind) ? kind : null;
 
-    private static string Kind(KeyKind kind) => kind == KeyKind.Number ? "numbers" : "text";
+    /// <summary>What a type's keys are compared as: said once where every column is compared alike.</summary>
+    private static string Kinds(EntityTypeDeclaration type)
+    {
+        var kinds = type.Key.Select((_, i) => type.KindOfKey(i) == KeyKind.Number ? "numbers" : "text").ToList();
+        return kinds.Distinct(StringComparer.Ordinal).Count() == 1 ? kinds[0] : string.Join(" and ", kinds);
+    }
+
+    private static string Together(KeyParts names) => string.Join('+', names);
 
     private static string Record(EntityTypeDeclaration type) => type.Record is { } columns ? string.Join('/', columns) : "its key";
 }

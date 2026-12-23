@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Saem.Query;
+using Saem.Tests.Shared;
 using Xunit;
 
 namespace Saem.Connectors.MorphDb.Tests.Live;
@@ -75,6 +76,35 @@ public sealed class MorphDbSourceLiveTests : IAsyncLifetime
         master.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MasterSecret);
         await master.DeleteAsync($"api/projects/{_project}");
         _http.Dispose();
+    }
+
+    /// <summary>An entity two integer columns name together: the service takes both comparisons, and both columns in its order.</summary>
+    [Fact]
+    public async Task An_entity_two_columns_name_is_asked_for_led_to_and_led_from()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var master = new HttpClient { BaseAddress = Forms };
+        master.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MasterSecret);
+        master.DefaultRequestHeaders.Add("X-Project-Id", _project.ToString());
+
+        async Task Create(string table, object[] columns, IEnumerable<Dictionary<string, object?>> rows)
+        {
+            (await master.PostAsJsonAsync("api/schema/tables", new { name = table, columns }, ct)).EnsureSuccessStatusCode();
+            foreach (var row in rows)
+            {
+                (await master.PostAsJsonAsync($"api/data/{table}", row, ct)).EnsureSuccessStatusCode();
+            }
+
+            // A table with no policy shows a person nothing.
+            (await master.PostAsJsonAsync("api/security/policies", new { name = $"all_{table}", tableName = table, policyType = "Select", expression = "true" }, ct)).EnsureSuccessStatusCode();
+        }
+
+        await Create("steps", [new { name = "line_id", type = "integer" }, new { name = "op_no", type = "integer" }, new { name = "name", type = "text" }],
+            TwoColumnKeyQuestions.Steps.Select(s => new Dictionary<string, object?> { ["line_id"] = s.Line, ["op_no"] = s.Op, ["name"] = s.Name }));
+        await Create("results", [new { name = "id", type = "text" }, new { name = "line_id", type = "integer" }, new { name = "op_no", type = "integer", nullable = true }, new { name = "good", type = "integer" }],
+            TwoColumnKeyQuestions.Results.Select(r => new Dictionary<string, object?> { ["id"] = r.Id, ["line_id"] = r.Line, ["op_no"] = r.Op, ["good"] = r.Good }));
+
+        await TwoColumnKeyQuestions.AskAsync(TwoColumnKeyQuestions.Ontology("steps", "results"), new MorphDbSource(_http, _project).As(c => TokenForMorphDbAsync("alice", c)), ct);
     }
 
     /// <summary>The person's own token (meant for saem), then exchanged as saem for one meant for MorphDB.</summary>
@@ -166,7 +196,7 @@ public sealed class MorphDbSourceLiveTests : IAsyncLifetime
         var rows = new List<string>();
         await foreach (var row in changes.ScanChangedAsync(_table, "fb_doc_id", ["result"], "changed_at", "2026-10-25T00:30:00Z", ct))
         {
-            rows.Add(row.Key);
+            rows.Add(row.Key.Text);
         }
 
         Assert.NotNull(latest);

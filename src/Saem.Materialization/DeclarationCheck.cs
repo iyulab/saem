@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Globalization;
 using System.Text.Json;
+using Saem.Contracts;
 using Saem.Ontology;
 using Saem.Query;
 
@@ -31,7 +32,7 @@ public sealed class DeclarationCheck(Ontology.Ontology ontology)
 
         var findings = new List<CheckFinding>();
         var keys = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var viaValues = new Dictionary<string, List<(string Key, string Value)>>(StringComparer.Ordinal);
+        var viaValues = new Dictionary<string, List<(string Key, KeyParts Value)>>(StringComparer.Ordinal);
         var open = new Dictionary<string, ISourceSession>(StringComparer.Ordinal);
         try
         {
@@ -61,37 +62,37 @@ public sealed class DeclarationCheck(Ontology.Ontology ontology)
                     await foreach (var row in session.ScanAsync(type.Table, type.Key, columns, cancellationToken).ConfigureAwait(false))
                     {
                         rows++;
-                        if (string.IsNullOrEmpty(row.Key))
+                        if (row.Key.Any(string.IsNullOrEmpty))
                         {
                             emptyKeys++;
                             continue;
                         }
 
-                        if (type.KeyKind == KeyKind.Number && !BigInteger.TryParse(row.Key.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
+                        if (row.Key.Where((_, part) => type.KindOfKey(part) == KeyKind.Number).Any(part => !BigInteger.TryParse(part.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _)))
                         {
-                            notInteger.Add(row.Key);
+                            notInteger.Add(row.Key.Text);
                         }
 
-                        if (!seen.Add(type.Normalize(row.Key)))
+                        if (!seen.Add(type.Normalize(row.Key).Text))
                         {
-                            duplicate.Add(row.Key);
+                            duplicate.Add(row.Key.Text);
                         }
 
                         if (type.Record is { } record && record.Any(c => string.IsNullOrEmpty(Text(row.Values[c]))))
                         {
-                            emptyRecord.Add(row.Key);
+                            emptyRecord.Add(row.Key.Text);
                         }
 
                         if (type.ChangedAt is { } changed && string.IsNullOrEmpty(Text(row.Values[changed])))
                         {
-                            unchanged.Add(row.Key);
+                            unchanged.Add(row.Key.Text);
                         }
 
                         foreach (var relation in leaving)
                         {
-                            if (Text(row.Values[type.Fields[relation.Via]]) is { Length: > 0 } value)
+                            if (row.Held(type.ColumnsOf(relation.Via)) is { } value && value.All(part => part.Length > 0))
                             {
-                                viaValues[relation.Name].Add((row.Key, value));
+                                viaValues[relation.Name].Add((row.Key.Text, value));
                             }
                         }
                     }
@@ -148,7 +149,7 @@ public sealed class DeclarationCheck(Ontology.Ontology ontology)
                 }
 
                 var to = ontology.EntityTypes[relation.To];
-                var unresolved = values.Where(v => !targets.Contains(to.Normalize(v.Value))).Select(v => v.Key).ToList();
+                var unresolved = values.Where(v => !targets.Contains(to.Normalize(v.Value).Text)).Select(v => v.Key).ToList();
                 findings.Add(new CheckFinding(relation.From, relation.Name, unresolved.Count > 0 ? "unresolved" : "resolved",
                     $"{values.Count - unresolved.Count} of {values.Count} value(s) of '{relation.Via}' name a '{relation.To}' the account can read",
                     unresolved.Count, [.. unresolved.Take(SampleSize)]));

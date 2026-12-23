@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saem.Contracts;
 using Saem.Ontology;
 using Saem.Query;
 using Xunit;
@@ -214,13 +215,13 @@ public sealed class ChangedRowsPassTests
 
         private sealed class Session(ChangingTable owner) : ISourceSession, IChangedRows
         {
-            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException("Materialization scans.");
 
-            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException("Materialization scans.");
 
-            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
             {
                 owner.Scans.Add($"mes {table} whole");
                 return Ordered(owner.Rows).ToAsyncEnumerable();
@@ -229,7 +230,7 @@ public sealed class ChangedRowsPassTests
             public ValueTask<string?> LatestChangeAsync(string table, string column, CancellationToken cancellationToken = default) =>
                 ValueTask.FromResult(owner.Rows.Select(r => At(r, column)).OfType<string>().Order(StringComparer.Ordinal).LastOrDefault());
 
-            public IAsyncEnumerable<SourceRow> ScanChangedAsync(string table, string keyColumn, IReadOnlyList<string> columns, string column, string since, CancellationToken cancellationToken = default)
+            public IAsyncEnumerable<SourceRow> ScanChangedAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, string column, string since, CancellationToken cancellationToken = default)
             {
                 owner.Scans.Add($"mes {table} {column}>={since}");
                 return Ordered(owner.Rows.Where(r => At(r, column) is { } at && string.CompareOrdinal(at, since) >= 0)).ToAsyncEnumerable();
@@ -237,7 +238,7 @@ public sealed class ChangedRowsPassTests
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-            private static IEnumerable<SourceRow> Ordered(IEnumerable<SourceRow> rows) => rows.OrderBy(r => r.Key, StringComparer.Ordinal);
+            private static IEnumerable<SourceRow> Ordered(IEnumerable<SourceRow> rows) => rows.OrderBy(r => r.Key.Text, StringComparer.Ordinal);
 
             private static string? At(SourceRow row, string column) =>
                 row.Values[column].ValueKind == JsonValueKind.String ? row.Values[column].GetString() : null;

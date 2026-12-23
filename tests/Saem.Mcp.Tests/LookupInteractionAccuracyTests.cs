@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Saem.Contracts;
 using Saem.Query;
 using Xunit;
 
@@ -222,7 +223,7 @@ public sealed class LookupInteractionAccuracyTests
                 ["items"] = FakeLogins.Row("I-200", ("name", "Bracket")),
             };
 
-            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
             {
                 if (table == failure)
                 {
@@ -233,10 +234,10 @@ public sealed class LookupInteractionAccuracyTests
                 return ValueTask.FromResult<IReadOnlyList<SourceRow>>(table == twoRowsFor ? [row, row] : [row]);
             }
 
-            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
                 ValueTask.FromResult<IReadOnlyList<SourceRow>>([]);
 
-            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 AsyncEnumerable.Empty<SourceRow>();
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;

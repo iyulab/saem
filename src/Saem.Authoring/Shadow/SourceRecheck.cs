@@ -1,3 +1,4 @@
+using Saem.Contracts;
 using Saem.Ontology;
 
 namespace Saem.Authoring.Shadow;
@@ -47,7 +48,7 @@ public static class SourceRecheck
                 .Select(c => (Cite: c, Reading: c.Subject is null ? new CitedReading(CitedStanding.NotCheckable, NoFields) : readings[(c.Subject, c.Record)]))
                 .ToList();
             var readable = found.Where(f => f.Reading.Standing is CitedStanding.Standing or CitedStanding.Superseded).ToList();
-            bool? carried = readable.Count == 0 ? null : readable.Any(f => f.Reading.Fields.TryGetValue(field!, out var value) && !string.IsNullOrWhiteSpace(value));
+            bool? carried = readable.Count == 0 ? null : readable.Any(f => field!.All(name => !string.IsNullOrWhiteSpace(f.Reading.Fields.GetValueOrDefault(name))));
 
             string verdict;
             if (found.Any(f => f.Reading.Standing is CitedStanding.Missing or CitedStanding.Retired) || carried == false)
@@ -72,7 +73,7 @@ public static class SourceRecheck
                 Layer,
                 Version,
                 verdict,
-                field,
+                field?.Text,
                 carried,
                 [.. found.Select(f => new ShadowCite(f.Cite.Record, f.Cite.Subject, f.Reading.Standing))],
                 note.Length == 0 ? null : note,
@@ -118,13 +119,13 @@ public static class SourceRecheck
     }
 
     /// <summary>The proposals the check reads, each with the field it depends on and the records cited for it.</summary>
-    internal static (List<(Declaration Declaration, string Id, string? Field, IReadOnlyList<PassCitation> Cites)> Items, List<string> NotJudged) ItemsOf(ProposedDeclarations proposals)
+    internal static (List<(Declaration Declaration, string Id, KeyParts? Field, IReadOnlyList<PassCitation> Cites)> Items, List<string> NotJudged) ItemsOf(ProposedDeclarations proposals)
     {
-        var items = new List<(Declaration Declaration, string Id, string? Field, IReadOnlyList<PassCitation> Cites)>();
+        var items = new List<(Declaration Declaration, string Id, KeyParts? Field, IReadOnlyList<PassCitation> Cites)>();
         var notJudged = new List<string>();
         foreach (var declaration in proposals.Added)
         {
-            string? field;
+            KeyParts? field;
             switch (declaration)
             {
                 case EntityTypeDeclaration entity:

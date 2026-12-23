@@ -1,3 +1,4 @@
+using Saem.Contracts;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -166,6 +167,20 @@ public partial class ODataSourceTests
         shared.DefaultRequestHeaders.Authorization = new("Bearer", "shared");
         Assert.Throws<ArgumentException>(() => new ODataSource(shared, "/token"));
         Assert.Throws<ArgumentException>(() => new ODataSource(new HttpClient { BaseAddress = new Uri("http://plan.test/") }, "file:///token"));
+    }
+
+    /// <summary>A key of two properties is a condition on each, the key's own spelling again decides, and a scan goes on from both.</summary>
+    [Fact]
+    public async Task A_key_of_two_columns_is_asked_for_and_read_whole_by_both()
+    {
+        var service = new Service(new Order(1, "A"), new Order(2, "A"), new Order(3, "B"), new Order(4, null)) { PageLimit = 1 };
+        await using var session = await Opener(service)(Ct);
+        KeyParts key = new(["No", "Id"]);
+
+        Assert.Equal(new KeyParts(["A", "2"]), Assert.Single(await session.ReadAsync("Orders", key, new KeyParts(["A", "2"]), ["Stage"], Ct)).Key);
+        Assert.Contains("$filter=No eq 'A' and Id eq 2 and No ne null&$orderby=No,Id", service.Asked[^1], StringComparison.Ordinal);
+        Assert.Empty(await session.ReadAsync("Orders", key, new KeyParts(["a", "2"]), [], Ct));
+        Assert.Equal(["[\"A\",\"1\"]", "[\"A\",\"2\"]", "[\"B\",\"3\"]"], (await AllAsync(session.ScanAsync("Orders", key, [], Ct))).Select(r => r.Key.Text));
     }
 
     /// <summary>Words are looked for inside a text column by the service, letter case aside; quotes in them stay inside the text, and a column that is not text is not searched.</summary>

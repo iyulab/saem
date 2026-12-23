@@ -80,9 +80,21 @@ public sealed class Ontology
 
         foreach (var type in all.OfType<EntityTypeDeclaration>())
         {
-            if (Blank(type.Name, type.System, type.Table, type.Key))
+            if (Blank([type.Name, type.System, type.Table, .. type.Key ?? ""]))
             {
                 problems.Add($"Entity type '{type.Name}' leaves its name, system, table or key empty.");
+                continue;
+            }
+
+            if (type.Key!.Distinct(StringComparer.Ordinal).Count() < type.Key!.Count)
+            {
+                problems.Add($"Entity type '{type.Name}' is keyed by one column twice.");
+                continue;
+            }
+
+            if (type.KeyKind is { Count: > 1 } keyKinds && keyKinds.Count != type.Key!.Count)
+            {
+                problems.Add($"Entity type '{type.Name}' gives {keyKinds.Count} kinds for a key of {type.Key!.Count}: give one for all, or one for each column.");
                 continue;
             }
 
@@ -139,7 +151,7 @@ public sealed class Ontology
 
         foreach (var relation in all.OfType<RelationDeclaration>())
         {
-            if (Blank(relation.Name, relation.From, relation.Via, relation.To))
+            if (Blank([relation.Name, relation.From, .. relation.Via ?? "", relation.To]))
             {
                 problems.Add($"Relation '{relation.Name}' leaves its name, from, via or to empty.");
                 continue;
@@ -155,14 +167,21 @@ public sealed class Ontology
             {
                 problems.Add($"Relation '{relation.Name}' starts at '{relation.From}', which is not a declared entity type.");
             }
-            else if (!from.Fields.ContainsKey(relation.Via))
+            else
             {
-                problems.Add($"Relation '{relation.Name}' leaves '{relation.From}' through '{relation.Via}', which is not one of its fields.");
+                foreach (var field in relation.Via!.Where(field => !from.Fields.ContainsKey(field)))
+                {
+                    problems.Add($"Relation '{relation.Name}' leaves '{relation.From}' through '{field}', which is not one of its fields.");
+                }
             }
 
-            if (!types.ContainsKey(relation.To))
+            if (!types.TryGetValue(relation.To, out var to))
             {
                 problems.Add($"Relation '{relation.Name}' leads to '{relation.To}', which is not a declared entity type.");
+            }
+            else if (relation.Via!.Count != to.Key.Count)
+            {
+                problems.Add($"Relation '{relation.Name}' follows {Fields(relation.Via)}, and '{relation.To}' is keyed by {Columns(to.Key)}: it follows a field for each column of that key, in the key's order.");
             }
 
             CheckWords($"Relation '{relation.Name}'", relation.Label, relation.Description, problems);
@@ -653,6 +672,13 @@ public sealed class Ontology
             problems.Add($"The start names '{start.Name}' by what it is called, and the ontology declares no field people call a '{start.Name}' by: start by its key, or by a field's exact value (where).");
         }
 
+        if (call.Start.Key is { } key && key.Count != start.Key.Count)
+        {
+            problems.Add(start.Key.Count == 1
+                ? $"The start gives {key.Count} values as the key, and a '{start.Name}' is named by one: give it as a string."
+                : $"The start gives {(key.Count == 1 ? "one value" : $"{key.Count} values")} as the key, and a '{start.Name}' is named by {start.Key.Count} together: give them as an array, in the order {string.Join(", ", start.Key)}.");
+        }
+
         var steps = new List<LookupStep>();
         var at = start;
         for (var i = 0; i < call.Path.Count; i++)
@@ -733,6 +759,10 @@ public sealed class Ontology
 
         return new LookupPlan(start, steps, at, read);
     }
+
+    private static string Fields(KeyParts via) => (via.Count == 1 ? "the field " : "the fields ") + string.Join(", ", via.Select(f => $"'{f}'"));
+
+    private static string Columns(KeyParts key) => (key.Count == 1 ? "the column " : "the columns ") + string.Join(", ", key.Select(c => $"'{c}'"));
 
     private static bool Blank(params string?[] values) => values.Any(string.IsNullOrWhiteSpace);
 }

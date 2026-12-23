@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
+using Saem.Contracts;
 using Saem.Query;
 using Xunit;
 
@@ -105,6 +106,46 @@ public sealed class LookupToolTests : IAsyncLifetime
         Assert.Contains("keys", Assert.IsType<TextContentBlock>(Assert.Single(inStart.Content)).Text, StringComparison.Ordinal);
         Assert.True(inMatch.IsError);
         Assert.Contains("operator", Assert.IsType<TextContentBlock>(Assert.Single(inMatch.Content)).Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A type two columns together name is listed so, the start's schema takes an array only where such a type is declared, and its key
+    /// is asked for and answered as one; a call that gives one value for it is told how many it takes, and in which order.
+    /// </summary>
+    [Fact]
+    public async Task A_type_two_columns_name_is_listed_asked_for_and_answered_by_both()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(
+            """
+            [
+              { "kind": "entityType", "name": "Step", "system": "mes", "table": "steps", "key": ["line_id", "op_no"], "fields": { "name": "name" } }
+            ]
+            """, new FakeLogins(new() { ["alice"] = new() { ["steps"] = [FakeLogins.Row(new KeyParts(["7", "10"]), ("name", "cut"))] } }));
+        await using var client = await server.ClientAsync(TestServer.Token("alice"), ct);
+        Task<CallToolResult> Ask(object key) => client.CallToolAsync("lookup", new Dictionary<string, object?>
+        {
+            ["start"] = new Dictionary<string, object?> { ["type"] = "Step", ["key"] = key },
+            ["path"] = NoPath,
+            ["read"] = (string[])["name"],
+        }, cancellationToken: ct).AsTask();
+
+        var tool = Assert.Single(await client.ListToolsAsync(cancellationToken: ct));
+        Assert.Contains("Step (name) — key: [line_id, op_no], given together as an array in that order", tool.Description, StringComparison.Ordinal);
+        static JsonElement KeyOf(JsonElement schema) => schema.GetProperty("properties").GetProperty("start").GetProperty("properties").GetProperty("key");
+        Assert.Equal(["string", "array"], KeyOf(tool.JsonSchema).GetProperty("anyOf").EnumerateArray().Select(s => s.GetProperty("type").GetString()));
+        await using var plain = await _server.ClientAsync(TestServer.Token("alice"), ct);
+        Assert.Equal("string", KeyOf(Assert.Single(await plain.ListToolsAsync(cancellationToken: ct)).JsonSchema).GetProperty("type").GetString());
+
+        var answer = (await Ask((string[])["7", "10"])).StructuredContent!.Value;
+        Assert.Equal("""["7","10"]""", answer.GetProperty("claims")[0].GetProperty("entity").GetProperty("key").GetRawText());
+
+        var one = await Ask("7");
+        Assert.True(one.IsError);
+        Assert.Contains("named by 2 together: give them as an array, in the order line_id, op_no", Assert.IsType<TextContentBlock>(Assert.Single(one.Content)).Text, StringComparison.Ordinal);
+        var number = await Ask((object[])["7", 10]);
+        Assert.True(number.IsError);
+        Assert.Contains("'key' is written as a string", Assert.IsType<TextContentBlock>(Assert.Single(number.Content)).Text, StringComparison.Ordinal);
     }
 
     /// <summary>What a code means, what a number is counted in and what is part of what are said where a caller learns the vocabulary, before it asks.</summary>
@@ -448,16 +489,16 @@ public sealed class LookupToolTests : IAsyncLifetime
 
         private sealed class Session(DeafLogins source) : ISourceSession
         {
-            public async ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            public async ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
             {
                 await source.At("read");
-                return [FakeLogins.Row(key, ("note", "n"))];
+                return [FakeLogins.Row(key.Text, ("note", "n"))];
             }
 
-            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();
 
-            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();
 
             public async ValueTask DisposeAsync() => await source.At("close");

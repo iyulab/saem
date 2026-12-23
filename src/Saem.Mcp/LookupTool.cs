@@ -357,7 +357,8 @@ internal sealed partial class LookupTool
             .Append("an entity is named by its key — the value of the column given after the fields — and a start by key takes that value, not a field's):");
         foreach (var type in ontology.EntityTypes.Values.OrderBy(t => t.Name, StringComparer.Ordinal))
         {
-            text.Append("\n- ").Append(type.Name).Append(Label(type.Label)).Append(" (").Append(string.Join(", ", type.Fields.Keys.Order(StringComparer.Ordinal).Select(field => Field(type, field)))).Append(") — key: ").Append(type.Key);
+            text.Append("\n- ").Append(type.Name).Append(Label(type.Label)).Append(" (").Append(string.Join(", ", type.Fields.Keys.Order(StringComparer.Ordinal).Select(field => Field(type, field)))).Append(") — key: ")
+                .Append(type.Key.Count == 1 ? type.Key[0] : $"[{string.Join(", ", type.Key)}], given together as an array in that order");
             if (type.Called is { } calledBy)
             {
                 text.Append(" — called by: ").Append(string.Join(", ", calledBy));
@@ -441,6 +442,21 @@ internal sealed partial class LookupTool
         return text.ToString();
     }
 
+    /// <summary>The key a start names its entity by — a string, and an array of strings only where the ontology declares a type that several columns name together.</summary>
+    private static JsonObject KeySchema(Ontology.Ontology ontology)
+    {
+        const string One = "The entity's key: the value its type's key names in the entity-type list (a work order's number, an item's code). Prefer it whenever the question names the entity.";
+        return ontology.EntityTypes.Values.All(t => t.Key.Count == 1)
+            ? new JsonObject { ["type"] = "string", ["description"] = One }
+            : new JsonObject
+            {
+                ["anyOf"] = new JsonArray(
+                    new JsonObject { ["type"] = "string" },
+                    new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["minItems"] = 2 }),
+                ["description"] = One + " A type whose key lists several columns is named by all of them together: give their values as an array of strings, in the listed order.",
+            };
+    }
+
     private static JsonElement InputSchema(Ontology.Ontology ontology)
     {
         static JsonArray Names(IEnumerable<string> names) => [.. names.Order(StringComparer.Ordinal).Select(n => (JsonNode)n)];
@@ -458,11 +474,7 @@ internal sealed partial class LookupTool
                     ["properties"] = new JsonObject
                     {
                         ["type"] = new JsonObject { ["type"] = "string", ["enum"] = Names(ontology.EntityTypes.Keys) },
-                        ["key"] = new JsonObject
-                        {
-                            ["type"] = "string",
-                            ["description"] = "The entity's key: the value its type's key names in the entity-type list (a work order's number, an item's code). Prefer it whenever the question names the entity.",
-                        },
+                        ["key"] = KeySchema(ontology),
                         ["where"] = new JsonObject
                         {
                             ["description"] = "Only to find an entity by the exact value one of its declared fields holds when its key is not known; the field must be one listed for the type, and the value what that field holds — a code, not what it means.",
@@ -522,7 +534,8 @@ internal sealed partial class LookupTool
 
         foreach (var member in (string[])["key", "called"])
         {
-            if (start.TryGetProperty(member, out var named) && Other(named))
+            if (start.TryGetProperty(member, out var named) && Other(named)
+                && !(member == "key" && named.ValueKind == JsonValueKind.Array && named.GetArrayLength() > 0 && named.EnumerateArray().All(part => part.ValueKind == JsonValueKind.String)))
             {
                 return member;
             }
@@ -539,9 +552,9 @@ internal sealed partial class LookupTool
     private static IEnumerable<string> TextsOf(LookupCall call)
     {
         yield return call.Start.Type;
-        if (call.Start.Key is { } key)
+        foreach (var part in call.Start.Key ?? Enumerable.Empty<string>())
         {
-            yield return key;
+            yield return part;
         }
 
         if (call.Start.Called is { } called)

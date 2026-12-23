@@ -40,7 +40,7 @@ public interface IMaterializedRelations
 }
 
 /// <summary>What a partition holds leading to one entity, or holds to be the same thing as it.</summary>
-/// <param name="Keys">The keys of the entities its edges lead from, or that its identity holds the same.</param>
+/// <param name="Keys">The keys of the entities its edges lead from, or that its identity holds the same — each as its text (<see cref="Contracts.KeyParts.Text"/>), as the keys asked by are.</param>
 /// <param name="Incomplete">The partition was built without some of its source documents, so keys may be missing.</param>
 public sealed record PartitionEdges(IReadOnlyList<string> Keys, bool Incomplete);
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Npgsql;
+using Saem.Contracts;
 using Saem.Query;
 
 namespace Saem.Connectors.Postgres;
@@ -99,49 +100,22 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<SourceRow>> ReadAsync(
         string table,
-        string keyColumn,
-        string key,
+        KeyParts keyColumns,
+        KeyParts key,
         IReadOnlyList<string> columns,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(columns);
 
-        await RefuseOwnedUnforcedTableAsync(table, cancellationToken).ConfigureAwait(false);
-        NpgsqlCommand command;
-        if (await IsIntegerColumnAsync(table, keyColumn, cancellationToken).ConfigureAwait(false))
-        {
-            // An integer column's text is canonical: a key spelled any other way names no row, and one spelled so is compared as the number.
-            if (!TryCanonicalInteger(key, out var number))
-            {
-                return [];
-            }
-
-            command = new NpgsqlCommand(SelectByIntegerKey(table, keyColumn, columns), _connection, _transaction);
-            command.Parameters.AddWithValue("key", number);
-        }
-        else
-        {
-            command = new NpgsqlCommand(SelectByKey(table, keyColumn, columns), _connection, _transaction);
-            command.Parameters.AddWithValue("key", key);
-        }
-
-        await using var _ = command.ConfigureAwait(false);
-
-        var rows = new List<SourceRow>();
-        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
-        {
-            rows.Add(row);
-        }
-
-        return rows;
+        return await ComparedAsync(table, keyColumns, keyColumns, key, columns, limit: null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<SourceRow>> FindAsync(
         string table,
-        string keyColumn,
-        string column,
-        string value,
+        KeyParts keyColumns,
+        KeyParts compared,
+        KeyParts value,
         IReadOnlyList<string> columns,
         int limit,
         CancellationToken cancellationToken = default)
@@ -149,28 +123,44 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
 
+        return await ComparedAsync(table, keyColumns, compared, value, columns, limit, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The rows whose <paramref name="compared"/> columns hold <paramref name="value"/>, each column compared with its own part.</summary>
+    private async ValueTask<IReadOnlyList<SourceRow>> ComparedAsync(
+        string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int? limit, CancellationToken cancellationToken)
+    {
         await RefuseOwnedUnforcedTableAsync(table, cancellationToken).ConfigureAwait(false);
-        NpgsqlCommand command;
-        if (await IsIntegerColumnAsync(table, column, cancellationToken).ConfigureAwait(false))
+        await using var command = new NpgsqlCommand { Connection = _connection, Transaction = _transaction };
+        var integers = new bool[compared.Count];
+        for (var i = 0; i < compared.Count; i++)
         {
-            if (!TryCanonicalInteger(value, out var number))
+            integers[i] = await IsIntegerColumnAsync(table, compared[i], cancellationToken).ConfigureAwait(false);
+            if (!integers[i])
+            {
+                command.Parameters.AddWithValue(Parameter(compared, i), value[i]);
+            }
+            else if (TryCanonicalInteger(value[i], out var number))
+            {
+                // An integer column's text is canonical: a value spelled any other way is in no row, and one spelled so is compared as the number.
+                command.Parameters.AddWithValue(Parameter(compared, i), number);
+            }
+            else
             {
                 return [];
             }
-
-            command = new NpgsqlCommand(SelectWhereInteger(table, keyColumn, column, columns, limit), _connection, _transaction);
-            command.Parameters.AddWithValue("value", number);
-        }
-        else
-        {
-            command = new NpgsqlCommand(SelectWhere(table, keyColumn, column, columns, limit), _connection, _transaction);
-            command.Parameters.AddWithValue("value", value);
         }
 
-        await using var _ = command.ConfigureAwait(false);
+#pragma warning disable CA2100 // Names of the ontology, quoted as identifiers; the values are parameters.
+        command.CommandText = SelectWhere(table, keyColumns, compared, columns, limit, integers);
+#pragma warning restore CA2100
+        return await ListAsync(command, keyColumns.Count, columns, cancellationToken).ConfigureAwait(false);
+    }
 
+    private static async ValueTask<IReadOnlyList<SourceRow>> ListAsync(NpgsqlCommand command, int keys, IReadOnlyList<string> columns, CancellationToken cancellationToken)
+    {
         var rows = new List<SourceRow>();
-        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
+        await foreach (var row in RowsAsync(command, keys, columns, cancellationToken).ConfigureAwait(false))
         {
             rows.Add(row);
         }
@@ -181,7 +171,7 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         string column,
         string words,
         IReadOnlyList<string> columns,
@@ -192,29 +182,23 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
 
         await RefuseOwnedUnforcedTableAsync(table, cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(SelectSearched(table, keyColumn, column, columns, limit), _connection, _transaction);
+        await using var command = new NpgsqlCommand(SelectSearched(table, keyColumns, column, columns, limit), _connection, _transaction);
         command.Parameters.AddWithValue("words", words);
-        var rows = new List<SourceRow>();
-        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
-        {
-            rows.Add(row);
-        }
-
-        return rows;
+        return await ListAsync(command, keyColumns.Count, columns, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async IAsyncEnumerable<SourceRow> ScanAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         IReadOnlyList<string> columns,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(columns);
 
         await RefuseOwnedUnforcedTableAsync(table, cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(SelectAll(table, keyColumn, columns), _connection, _transaction);
-        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
+        await using var command = new NpgsqlCommand(SelectAll(table, keyColumns, columns), _connection, _transaction);
+        await foreach (var row in RowsAsync(command, keyColumns.Count, columns, cancellationToken).ConfigureAwait(false))
         {
             yield return row;
         }
@@ -231,7 +215,7 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
     /// <inheritdoc />
     public async IAsyncEnumerable<SourceRow> ScanChangedAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         IReadOnlyList<string> columns,
         string column,
         string since,
@@ -241,30 +225,44 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
         ArgumentNullException.ThrowIfNull(since);
 
         await RefuseOwnedUnforcedTableAsync(table, cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(SelectChanged(table, keyColumn, columns, column), _connection, _transaction);
+        await using var command = new NpgsqlCommand(SelectChanged(table, keyColumns, columns, column), _connection, _transaction);
         // Sent untyped, so the source reads the text as the column's own type — the spelling max(column)::text gave.
         command.Parameters.Add(new NpgsqlParameter("since", NpgsqlTypes.NpgsqlDbType.Unknown) { Value = since });
-        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
+        await foreach (var row in RowsAsync(command, keyColumns.Count, columns, cancellationToken).ConfigureAwait(false))
         {
             yield return row;
         }
     }
 
     private static async IAsyncEnumerable<SourceRow> RowsAsync(
-        NpgsqlCommand command, IReadOnlyList<string> columns, [EnumeratorCancellation] CancellationToken cancellationToken)
+        NpgsqlCommand command, int keys, IReadOnlyList<string> columns, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
+            var key = new string[keys];
+            var named = true;
+            for (var i = 0; i < keys && named; i++)
+            {
+                named = !await reader.IsDBNullAsync(i, cancellationToken).ConfigureAwait(false);
+                key[i] = named ? reader.GetString(i) : "";
+            }
+
+            if (!named)
+            {
+                // A row that leaves a key column empty is one no lookup can name; a scan reads past it.
+                continue;
+            }
+
             var values = new Dictionary<string, JsonElement>(columns.Count, StringComparer.Ordinal);
             for (var i = 0; i < columns.Count; i++)
             {
-                values[columns[i]] = await reader.IsDBNullAsync(i + 1, cancellationToken).ConfigureAwait(false)
+                values[columns[i]] = await reader.IsDBNullAsync(keys + i, cancellationToken).ConfigureAwait(false)
                     ? JsonSerializer.SerializeToElement<object?>(null)
-                    : JsonSerializer.SerializeToElement(reader.GetValue(i + 1));
+                    : JsonSerializer.SerializeToElement(reader.GetValue(keys + i));
             }
 
-            yield return new SourceRow(reader.GetString(0), values);
+            yield return new SourceRow(new KeyParts(key), values);
         }
     }
 
@@ -320,73 +318,45 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
         return long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
     }
 
-    /// <summary><c>SELECT key::text, columns… FROM table WHERE key = @key</c> for an integer key column — the number, so the key's index is used.</summary>
-    internal static string SelectByIntegerKey(string table, string keyColumn, IReadOnlyList<string> columns)
-    {
-        var key = Identifier(keyColumn);
-        var select = string.Join(", ", columns.Select(Identifier));
-        return $"SELECT {key}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} WHERE {key} = @key";
-    }
-
-    /// <summary><c>SELECT key::text, columns… FROM table WHERE column = @value ORDER BY 1 LIMIT n</c> for an integer field.</summary>
-    internal static string SelectWhereInteger(string table, string keyColumn, string column, IReadOnlyList<string> columns, int limit)
-    {
-        var select = string.Join(", ", columns.Select(Identifier));
-        return $"SELECT {Identifier(keyColumn)}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} " +
-            $"WHERE {Identifier(column)} = @value ORDER BY 1 LIMIT {limit.ToString(CultureInfo.InvariantCulture)}";
-    }
-
     /// <summary>
-    /// <c>SELECT key::text, columns… FROM table WHERE key::text = @key</c>. The names come from the
-    /// ontology, not from a caller, and are quoted as identifiers all the same; the key is compared as
-    /// text because a lookup carries keys as text whatever the column's type.
+    /// <c>SELECT key::text, columns… FROM table WHERE column::text = @value</c>, with <c>ORDER BY 1 LIMIT n</c> where a limit is
+    /// given — one comparison for each compared column. The names come from the ontology, not from a caller, and are quoted as
+    /// identifiers all the same; a value is compared as text because a lookup carries values as text whatever the column's type —
+    /// but for an integer column (<paramref name="integers"/>), which is compared as the number so that its index serves.
     /// </summary>
-    internal static string SelectByKey(string table, string keyColumn, IReadOnlyList<string> columns)
-    {
-        var key = Identifier(keyColumn);
-        var select = string.Join(", ", columns.Select(Identifier));
-        return $"SELECT {key}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} WHERE {key}::text = @key";
-    }
-
-    /// <summary>
-    /// <c>SELECT key::text, columns… FROM table WHERE column::text = @value ORDER BY 1 LIMIT n</c> — the rows a
-    /// field's value names, in key order as text.
-    /// </summary>
-    internal static string SelectWhere(string table, string keyColumn, string column, IReadOnlyList<string> columns, int limit)
-    {
-        var select = string.Join(", ", columns.Select(Identifier));
-        return $"SELECT {Identifier(keyColumn)}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} " +
-            $"WHERE {Identifier(column)}::text = @value ORDER BY 1 LIMIT {limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
-    }
+    internal static string SelectWhere(string table, KeyParts keyColumns, KeyParts compared, IReadOnlyList<string> columns, int? limit, IReadOnlyList<bool>? integers = null) =>
+        $"SELECT {Selected(keyColumns, columns)} FROM {QualifiedTable(table)} WHERE "
+        + string.Join(" AND ", compared.Select((column, i) => $"{Identifier(column)}{(integers?[i] == true ? "" : "::text")} = @{Parameter(compared, i)}"))
+        + (limit is { } n ? $" {InKeyOrder(keyColumns)} LIMIT {n.ToString(CultureInfo.InvariantCulture)}" : "");
 
     /// <summary>
     /// <c>SELECT key::text, columns… FROM table WHERE strpos(lower(column::text), lower(@words)) &gt; 0 ORDER BY 1 LIMIT n</c> — the rows
     /// whose field has the words in it. A position, not a pattern: <c>%</c> and <c>_</c> are what they are.
     /// </summary>
-    internal static string SelectSearched(string table, string keyColumn, string column, IReadOnlyList<string> columns, int limit)
-    {
-        var select = string.Join(", ", columns.Select(Identifier));
-        return $"SELECT {Identifier(keyColumn)}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} " +
-            $"WHERE strpos(lower({Identifier(column)}::text), lower(@words)) > 0 ORDER BY 1 LIMIT {limit.ToString(CultureInfo.InvariantCulture)}";
-    }
+    internal static string SelectSearched(string table, KeyParts keyColumns, string column, IReadOnlyList<string> columns, int limit) =>
+        $"SELECT {Selected(keyColumns, columns)} FROM {QualifiedTable(table)} " +
+        $"WHERE strpos(lower({Identifier(column)}::text), lower(@words)) > 0 {InKeyOrder(keyColumns)} LIMIT {limit.ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary><c>SELECT key::text, columns… FROM table ORDER BY 1</c> — every row, in key order as text.</summary>
-    internal static string SelectAll(string table, string keyColumn, IReadOnlyList<string> columns)
-    {
-        var select = string.Join(", ", columns.Select(Identifier));
-        return $"SELECT {Identifier(keyColumn)}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} ORDER BY 1";
-    }
+    internal static string SelectAll(string table, KeyParts keyColumns, IReadOnlyList<string> columns) =>
+        $"SELECT {Selected(keyColumns, columns)} FROM {QualifiedTable(table)} {InKeyOrder(keyColumns)}";
+
+    /// <summary>The key columns as text, then the asked columns as they are.</summary>
+    private static string Selected(KeyParts keyColumns, IReadOnlyList<string> columns) =>
+        string.Join(", ", keyColumns.Select(k => Identifier(k) + "::text").Concat(columns.Select(Identifier)));
+
+    private static string InKeyOrder(KeyParts keyColumns) => "ORDER BY " + string.Join(", ", keyColumns.Select((_, i) => (i + 1).ToString(CultureInfo.InvariantCulture)));
+
+    /// <summary>The parameter a compared column's value is sent as: <c>value</c>, or <c>value1</c>, <c>value2</c>… for several.</summary>
+    private static string Parameter(KeyParts compared, int i) => compared.Count == 1 ? "value" : "value" + (i + 1).ToString(CultureInfo.InvariantCulture);
 
     /// <summary><c>SELECT max(column)::text FROM table</c> — the latest change the session sees, as the source spells it.</summary>
     internal static string SelectLatest(string table, string column) =>
         $"SELECT max({Identifier(column)})::text FROM {QualifiedTable(table)}";
 
     /// <summary><c>SELECT key::text, columns… FROM table WHERE column &gt;= @since ORDER BY 1</c> — the rows changed at or after a latest change.</summary>
-    internal static string SelectChanged(string table, string keyColumn, IReadOnlyList<string> columns, string column)
-    {
-        var select = string.Join(", ", columns.Select(Identifier));
-        return $"SELECT {Identifier(keyColumn)}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} WHERE {Identifier(column)} >= @since ORDER BY 1";
-    }
+    internal static string SelectChanged(string table, KeyParts keyColumns, IReadOnlyList<string> columns, string column) =>
+        $"SELECT {Selected(keyColumns, columns)} FROM {QualifiedTable(table)} WHERE {Identifier(column)} >= @since {InKeyOrder(keyColumns)}";
 
     /// <summary>A table name, optionally <c>schema.table</c>, each part quoted.</summary>
     internal static string QualifiedTable(string table)

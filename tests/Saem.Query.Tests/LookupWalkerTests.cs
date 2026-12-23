@@ -1350,7 +1350,7 @@ public class LookupWalkerTests
         {
             public ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default) => ValueTask.FromResult(column == "qty");
 
-            public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+            public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(string table, KeyParts keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
             {
                 owner.Reads.Add($"{system} {table} {column}~{words} [{string.Join(",", columns)}] limit {limit}");
                 IReadOnlyList<SourceRow> rows =
@@ -1365,7 +1365,7 @@ public class LookupWalkerTests
                 return ValueTask.FromResult(rows);
             }
 
-            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
             {
                 owner.Reads.Add($"{system} {table} {keyColumn}={key} [{string.Join(",", columns)}]");
                 IReadOnlyList<SourceRow> rows =
@@ -1377,14 +1377,14 @@ public class LookupWalkerTests
                 return ValueTask.FromResult(rows);
             }
 
-            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
             {
                 owner.Reads.Add($"{system} {table} {column}={value} [{string.Join(",", columns)}] limit {limit}");
                 IReadOnlyList<SourceRow> rows =
                 [
                     .. Rows
                         .Where(r => r.System == system && r.Table == table && r.SeenBy.Contains(owner.Person)
-                            && r.Values.TryGetValue(column, out var held) && Convert.ToString(held, System.Globalization.CultureInfo.InvariantCulture) == value)
+                            && r.Values.TryGetValue(column.Text, out var held) && Convert.ToString(held, System.Globalization.CultureInfo.InvariantCulture) == value)
                         .OrderBy(r => r.Key, StringComparer.Ordinal)
                         .Take(limit)
                         .Select(r => new SourceRow(r.Key, columns.ToDictionary(c => c, c => JsonSerializer.SerializeToElement(r.Values[c])))),
@@ -1392,7 +1392,7 @@ public class LookupWalkerTests
                 return ValueTask.FromResult(rows);
             }
 
-            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException("A walk reads rows by key or finds them by a field; it never scans a table.");
 
             public ValueTask DisposeAsync()
@@ -1456,19 +1456,19 @@ public class LookupWalkerTests
 
             public DateTimeOffset? AsOf(string table) => _read.Contains(table) ? asOf : null;
 
-            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
+            public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
             {
                 _read.Add(table);
                 return inner.ReadAsync(table, keyColumn, key, columns, cancellationToken);
             }
 
-            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+            public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
             {
                 _read.Add(table);
                 return inner.FindAsync(table, keyColumn, column, value, columns, limit, cancellationToken);
             }
 
-            public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
                 inner.ScanAsync(table, keyColumn, columns, cancellationToken);
 
             public ValueTask DisposeAsync() => inner.DisposeAsync();

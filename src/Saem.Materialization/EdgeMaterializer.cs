@@ -84,7 +84,7 @@ public sealed class EdgeMaterializer(Ontology.Ontology ontology, EntityIris iris
             var parts = new List<string>
             {
                 iris.For(from.Name, "key"),
-                relation.Name, from.Name, from.System, from.Table, from.Key, from.KeyKind?.ToString() ?? "", from.Fields[relation.Via], string.Join('\u001f', from.Record ?? []), from.ChangedAt ?? "",
+                relation.Name, from.Name, from.System, from.Table, from.Key.Text, from.KeyKind?.ToString() ?? "", from.ColumnsOf(relation.Via).Text, string.Join('\u001f', from.Record ?? []), from.ChangedAt ?? "",
                 to.Name, to.KeyKind?.ToString() ?? "",
             };
             var input = new StringBuilder();
@@ -154,21 +154,21 @@ public sealed class EdgeMaterializer(Ontology.Ontology ontology, EntityIris iris
             {
                 var from = ontology.EntityTypes[relation.From];
                 var to = ontology.EntityTypes[relation.To];
-                var via = from.Fields[relation.Via];
+                var via = from.ColumnsOf(relation.Via);
                 var session = await SessionAsync(open, sessions, from.System, cancellationToken).ConfigureAwait(false);
-                var columns = new[] { via }.Concat(from.Record ?? []).Distinct(StringComparer.Ordinal).ToList();
+                var columns = via.Concat(from.Record ?? []).Distinct(StringComparer.Ordinal).ToList();
                 var rows = since.TryGetValue(relation.Name, out var at) && from.ChangedAt is { } changedAt && session is IChangedRows changes
                     ? changes.ScanChangedAsync(from.Table, from.Key, columns, changedAt, at, cancellationToken)
                     : session.ScanAsync(from.Table, from.Key, columns, cancellationToken);
                 await foreach (var row in rows.ConfigureAwait(false))
                 {
                     // Each entity is named by its key as its type spells keys, the same spelling a lookup asks by.
-                    var entity = iris.For(from.Name, from.Normalize(row.Key));
-                    yield return new EdgeRow(relation.Name, entity, Text(row.Values[via]) is not { Length: > 0 } target ? null : new MaterializedEdge(
+                    var entity = iris.For(from.Name, from.Normalize(row.Key).Text);
+                    yield return new EdgeRow(relation.Name, entity, row.Held(via) is not { } target || target.Any(string.IsNullOrEmpty) ? null : new MaterializedEdge(
                         entity,
                         relation.Name,
-                        iris.For(relation.To, to.Normalize(target)),
-                        new SourceRecord(from.System, from.Table, from.Record is null ? row.Key : string.Join('/', from.Record.Select(c => Text(row.Values[c]) ?? "")))))
+                        iris.For(relation.To, to.Normalize(target).Text),
+                        new SourceRecord(from.System, from.Table, row.Cited(from.Record))))
                     {
                         AsOf = (session as ICopiedSource)?.AsOf(from.Table),
                     };

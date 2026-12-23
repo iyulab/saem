@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Saem.Contracts;
 using Saem.Query;
 
 namespace Saem.Mcp;
@@ -15,16 +16,16 @@ internal sealed class NothingVisibleSession : ISourceSession, ISearchedSource
     /// <summary>Opens the session; there is nothing to open.</summary>
     public static SourceOpener Open { get; } = _ => ValueTask.FromResult<ISourceSession>(Instance);
 
-    public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+    public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult<IReadOnlyList<SourceRow>>([]);
 
-    public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+    public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult<IReadOnlyList<SourceRow>>([]);
 
-    public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+    public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(string table, KeyParts keyColumns, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult<IReadOnlyList<SourceRow>>([]);
 
-    public async IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await Task.CompletedTask.ConfigureAwait(false);
         yield break;

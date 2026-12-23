@@ -272,10 +272,16 @@ public static class DeclarationDrafter
             IReadOnlyList<string> cited,
             Dictionary<string, EntityTypeDeclaration> types)
         {
-            if (!types.TryGetValue(fromType, out var from) || !types.ContainsKey(toType))
+            if (!types.TryGetValue(fromType, out var from) || !types.TryGetValue(toType, out var to))
             {
                 var missing = types.ContainsKey(fromType) ? toType : fromType;
                 Note(name, $"{label}It joins '{fromType}' and '{toType}', but '{missing}' is not declared — declare the type first.", cited);
+                return null;
+            }
+
+            if (to.Key.Count > 1)
+            {
+                Note(name, $"{label}'{toType}' is keyed by {string.Join(" and ", to.Key.Select(c => $"'{c}'"))} together, and the records show one field for one key — declare the relation by hand.", cited);
                 return null;
             }
 

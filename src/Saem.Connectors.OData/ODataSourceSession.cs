@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Saem.Contracts;
 using Saem.Query;
 
 namespace Saem.Connectors.OData;
@@ -18,23 +19,23 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(
-        string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
-        WhereAsync(table, keyColumn, keyColumn, key, columns, limit: null, cancellationToken);
+        string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        WhereAsync(table, keyColumns, keyColumns, key, columns, limit: null, cancellationToken);
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<SourceRow>> FindAsync(
-        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+        string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
-        return WhereAsync(table, keyColumn, column, value, columns, limit, cancellationToken);
+        return WhereAsync(table, keyColumns, compared, value, columns, limit, cancellationToken);
     }
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
-        string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+        string table, KeyParts keyColumns, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
-        return WhereAsync(table, keyColumn, column, words, columns, limit, cancellationToken, words: true);
+        return WhereAsync(table, keyColumns, column, words, columns, limit, cancellationToken, words: true);
     }
 
     /// <inheritdoc />
@@ -43,13 +44,13 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
             is "Edm.Byte" or "Edm.SByte" or "Edm.Int16" or "Edm.Int32" or "Edm.Int64";
 
     /// <inheritdoc />
-    public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
-        WholeAsync(table, keyColumn, columns, changed: null, cancellationToken);
+    public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        WholeAsync(table, keyColumns, columns, changed: null, cancellationToken);
 
     /// <inheritdoc />
     public IAsyncEnumerable<SourceRow> ScanChangedAsync(
-        string table, string keyColumn, IReadOnlyList<string> columns, string column, string since, CancellationToken cancellationToken = default) =>
-        WholeAsync(table, keyColumn, columns, (column, since), cancellationToken);
+        string table, KeyParts keyColumns, IReadOnlyList<string> columns, string column, string since, CancellationToken cancellationToken = default) =>
+        WholeAsync(table, keyColumns, columns, (column, since), cancellationToken);
 
     /// <inheritdoc />
     public async ValueTask<string?> LatestChangeAsync(string table, string column, CancellationToken cancellationToken = default)
@@ -60,30 +61,30 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
     }
 
     private async ValueTask<IReadOnlyList<SourceRow>> WhereAsync(
-        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int? limit, CancellationToken cancellationToken, bool words = false)
+        string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int? limit, CancellationToken cancellationToken, bool words = false)
     {
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(columns);
-        var set = await service.SetAsync(table, [keyColumn, column, .. columns], cancellationToken).ConfigureAwait(false);
-        var compared = set.Columns[column];
-        if (words && compared.Type != "Edm.String")
+        IReadOnlyList<string> read = [.. keyColumns, .. compared, .. columns];
+        var set = await service.SetAsync(table, read, cancellationToken).ConfigureAwait(false);
+        if (words && compared.FirstOrDefault(c => set.Columns[c].Type != "Edm.String") is { } unworded)
         {
-            throw new ODataSourceException($"The column '{column}' is of the type '{compared.Type}', and words are looked for in text only.");
+            throw new ODataSourceException($"The column '{unworded}' is of the type '{set.Columns[unworded].Type}', and words are looked for in text only.");
         }
 
-        var condition = words
-            ? $"contains(tolower({column}),{compared.Literal(value.ToLowerInvariant())})"
-            : $"{column} eq {compared.Literal(value) ?? throw new UncomparableValueException(column)}";
+        var condition = string.Join(" and ", compared.Select((column, i) => words
+            ? $"contains(tolower({column}),{set.Columns[column].Literal(value[i].ToLowerInvariant())})"
+            : $"{column} eq {set.Columns[column].Literal(value[i]) ?? throw new UncomparableValueException(column)}"));
         var rows = new List<SourceRow>();
         if (limit == 0)
         {
             return rows;
         }
 
-        await foreach (var row in RowsAsync(table, set, [keyColumn, column, .. columns], keyColumn, condition, Math.Min(limit ?? PageSize, PageSize), untilEmpty: false, cancellationToken).ConfigureAwait(false))
+        await foreach (var row in RowsAsync(table, set, read, keyColumns, condition, Math.Min(limit ?? PageSize, PageSize), untilEmpty: false, cancellationToken).ConfigureAwait(false))
         {
-            var held = Text(Column(row, table, column));
-            if ((words ? held?.Contains(value, StringComparison.OrdinalIgnoreCase) == true : held == value) && Text(Column(row, table, keyColumn)) is { } rowKey)
+            var held = Held(row, table, compared);
+            if ((words ? held?.Text.Contains(value.Text, StringComparison.OrdinalIgnoreCase) == true : held == value) && Held(row, table, keyColumns) is { } rowKey)
             {
                 rows.Add(Row(row, table, rowKey, columns));
                 if (rows.Count == limit)
@@ -97,18 +98,18 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
     }
 
     private async IAsyncEnumerable<SourceRow> WholeAsync(
-        string table, string keyColumn, IReadOnlyList<string> columns, (string Column, string Since)? changed, [EnumeratorCancellation] CancellationToken cancellationToken)
+        string table, KeyParts keyColumns, IReadOnlyList<string> columns, (string Column, string Since)? changed, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(columns);
-        IReadOnlyList<string> read = [keyColumn, .. columns, .. changed is { } c ? [c.Column] : Array.Empty<string>()];
+        IReadOnlyList<string> read = [.. keyColumns, .. columns, .. changed is { } c ? [c.Column] : Array.Empty<string>()];
         var set = await service.SetAsync(table, read, cancellationToken).ConfigureAwait(false);
         var condition = changed is { } at ? $"{at.Column} ge {set.Columns[at.Column].Literal(at.Since) ?? throw new UncomparableValueException(at.Column)}" : null;
 
         // A pass retires what it did not see, so its end is a page with nothing in it: a service that gives fewer rows than asked
         // for without saying more follow is then read whole all the same.
-        await foreach (var row in RowsAsync(table, set, read, keyColumn, condition, PageSize, untilEmpty: true, cancellationToken).ConfigureAwait(false))
+        await foreach (var row in RowsAsync(table, set, read, keyColumns, condition, PageSize, untilEmpty: true, cancellationToken).ConfigureAwait(false))
         {
-            yield return Row(row, table, Text(Column(row, table, keyColumn))!, columns);
+            yield return Row(row, table, Held(row, table, keyColumns)!, columns);
         }
     }
 
@@ -117,16 +118,16 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
     /// key, so a page that ends between two of them does not lose the second.
     /// </summary>
     private async IAsyncEnumerable<JsonElement> RowsAsync(
-        string table, ODataSet set, IReadOnlyList<string> read, string keyColumn, string? condition, int pageSize, bool untilEmpty, [EnumeratorCancellation] CancellationToken cancellationToken)
+        string table, ODataSet set, IReadOnlyList<string> read, KeyParts keyColumns, string? condition, int pageSize, bool untilEmpty, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        string[] order = [.. new[] { keyColumn }.Concat(set.Key).Distinct(StringComparer.Ordinal)];
+        string[] order = [.. keyColumns.Concat(set.Key).Distinct(StringComparer.Ordinal)];
         string[] columns = [.. read.Concat(order).Distinct(StringComparer.Ordinal)];
 
         // A row without a key is one no lookup can name; the set's own key is never empty, so the condition is left out there.
-        var named = set.Key.Contains(keyColumn, StringComparer.Ordinal) ? null : $"{keyColumn} ne null";
+        var named = string.Join(" and ", keyColumns.Except(set.Key, StringComparer.Ordinal).Select(k => $"{k} ne null"));
         for (string? after = null; ;)
         {
-            var filter = string.Join(" and ", new[] { condition, named, after }.OfType<string>());
+            var filter = string.Join(" and ", new[] { condition, named, after }.Where(c => !string.IsNullOrEmpty(c)));
             var (rows, more) = await service.PageAsync(table, Query(columns, filter, string.Join(',', order), pageSize), cancellationToken).ConfigureAwait(false);
             foreach (var row in rows)
             {
@@ -171,7 +172,14 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
             ? value
             : throw new ODataSourceException($"A row of '{table}' came without the column '{column}' that was asked for.");
 
-    private static SourceRow Row(JsonElement row, string table, string rowKey, IReadOnlyList<string> columns) =>
+    /// <summary>What <paramref name="columns"/> of the row hold together; null when any of them holds nothing.</summary>
+    private static KeyParts? Held(JsonElement row, string table, KeyParts columns)
+    {
+        var held = columns.Select(c => Text(Column(row, table, c))).ToList();
+        return held.Contains(null) ? null : new KeyParts(held!);
+    }
+
+    private static SourceRow Row(JsonElement row, string table, KeyParts rowKey, IReadOnlyList<string> columns) =>
         new(rowKey, columns.Distinct(StringComparer.Ordinal).ToDictionary(c => c, c => Column(row, table, c), StringComparer.Ordinal));
 
     private static string? Text(JsonElement value) => value.ValueKind switch

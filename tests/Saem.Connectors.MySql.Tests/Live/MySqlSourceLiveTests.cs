@@ -3,6 +3,7 @@ using Saem.Connectors.Postgres;
 using Saem.Contracts;
 using Saem.Ontology;
 using Saem.Query;
+using Saem.Tests.Shared;
 using Xunit;
 
 namespace Saem.Connectors.MySql.Tests.Live;
@@ -45,6 +46,37 @@ public class MySqlSourceLiveTests
     ])));
 
     /// <summary>
+    /// An entity two integer columns name together — also declared as numbers, whose rows a step backwards finds only because the
+    /// source says each column holds integers. The tables are made for the test by the rig's root and dropped after it.
+    /// </summary>
+    [Fact]
+    public async Task An_entity_two_columns_name_is_asked_for_led_to_and_led_from()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var suffix = $"{Guid.NewGuid():N}"[..8];
+        var (steps, results) = ($"steps_{suffix}", $"results_{suffix}");
+        await using var root = new MySqlConnection(new MySqlConnectionStringBuilder(Required("SAEM_RIG_ERP")) { UserID = "root", Password = "rig-superuser-local-only", Pooling = false }.ConnectionString);
+        await root.OpenAsync(ct);
+        try
+        {
+            await Execute(root, $"CREATE TABLE {steps} (line_id int, op_no int, name varchar(20), PRIMARY KEY (line_id, op_no))", ct);
+            await Execute(root, $"CREATE TABLE {results} (id varchar(10) PRIMARY KEY, line_id int, op_no int, good int)", ct);
+            await Execute(root, $"INSERT INTO {steps} VALUES {string.Join(", ", TwoColumnKeyQuestions.Steps.Select(s => $"({s.Line}, {s.Op}, '{s.Name}')"))}", ct);
+            await Execute(root, $"INSERT INTO {results} VALUES {string.Join(", ", TwoColumnKeyQuestions.Results.Select(r => $"('{r.Id}', {r.Line}, {r.Op?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "NULL"}, {r.Good})"))}", ct);
+            await Execute(root, $"GRANT SELECT ON {steps} TO 'alice_pw'@'%'", ct);
+            await Execute(root, $"GRANT SELECT ON {results} TO 'alice_pw'@'%'", ct);
+
+            var alice = Erp.As("alice_pw", _ => ValueTask.FromResult(Secret("alice")));
+            await TwoColumnKeyQuestions.AskAsync(TwoColumnKeyQuestions.Ontology(steps, results), alice, ct);
+            await TwoColumnKeyQuestions.AskAsync(TwoColumnKeyQuestions.Ontology(steps, results, KeyKind.Number), alice, ct);
+        }
+        finally
+        {
+            await Execute(root, $"DROP TABLE IF EXISTS {steps}, {results}", CancellationToken.None);
+        }
+    }
+
+    /// <summary>
     /// On the source: the latest change comes back as MySQL spells a datetime, and the rows at or after it are read
     /// with that text compared as the column's own type — an empty change time is never among them. The table is made for
     /// the test by the rig's root and dropped after it.
@@ -68,7 +100,7 @@ public class MySqlSourceLiveTests
             var rows = new List<string>();
             await foreach (var row in changes.ScanChangedAsync(table, "item_code", ["item_name"], "updated_at", "2026-10-25 09:00:00", ct))
             {
-                rows.Add(row.Key);
+                rows.Add(row.Key.Text);
             }
 
             Assert.Equal("2026-10-25 10:30:00.250000", latest);
@@ -172,7 +204,7 @@ public class MySqlSourceLiveTests
         {
             var rows = await alice.ScanAsync("visible_suppliers", "supplier_id", ["supplier_name"], ct).ToListAsync(ct);
             Assert.Contains(rows, r => r.Key == "S-2" && r.Values["supplier_name"].GetString() == Canary);
-            Assert.Equal(rows.Select(r => r.Key).Order(StringComparer.Ordinal), rows.Select(r => r.Key));
+            Assert.Equal(rows.Select(r => r.Key.Text).Order(StringComparer.Ordinal), rows.Select(r => r.Key.Text));
         }
 
         await using var bob = await Erp.As("bob_pw", _ => ValueTask.FromResult(Secret("bob")))(ct);

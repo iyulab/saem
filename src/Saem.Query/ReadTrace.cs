@@ -2,7 +2,7 @@ namespace Saem.Query;
 
 /// <summary>What became of one record a walk asked a source for.</summary>
 /// <param name="Type">The declared entity type.</param>
-/// <param name="Key">The record's key as its type spells keys — the one spelling a walk uses for it, however a caller wrote it.</param>
+/// <param name="Key">The text of the record's key (<see cref="Contracts.KeyParts.Text"/>) as its type spells keys — the one spelling a walk uses for it, however a caller wrote it.</param>
 /// <param name="Status"><see cref="ReadStatus"/>.</param>
 public sealed record ReadAttempt(string Type, string Key, string Status);
 

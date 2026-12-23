@@ -1,3 +1,4 @@
+using Saem.Contracts;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -72,6 +73,19 @@ public class MorphDbSourceTests
         Assert.Equal(
             "api/data/orders?filter=note%3Aeq%3A%22a%3Ab%26c%22&select=wo_no%2Cnote&orderBy=wo_no%3Aasc&page=1&pageSize=51",
             path);
+    }
+
+    [Fact]
+    public void A_key_of_two_columns_is_a_condition_on_each_and_both_columns_order_the_rows()
+    {
+        KeyParts key = new(["line_id", "op_no"]);
+
+        Assert.Equal(
+            "api/data/steps?filter=line_id%3Aeq%3A%227%22&filter=op_no%3Aeq%3A%2210%22&select=line_id%2Cop_no%2Cname&page=1&pageSize=1000",
+            MorphDbSourceSession.ReadByKey("steps", key, new KeyParts(["7", "10"]), ["name"], 1));
+        Assert.Equal(
+            "api/data/steps?select=line_id%2Cop_no%2Cname&orderBy=line_id%3Aasc%2Cop_no%3Aasc&page=1&pageSize=1000",
+            MorphDbSourceSession.ReadAll("steps", key, ["name"], 1));
     }
 
     /// <summary>The latest change is the first row of the latest-first order of rows that have one; changed rows are read at or after it.</summary>

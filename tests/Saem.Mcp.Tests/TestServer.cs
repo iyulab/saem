@@ -12,6 +12,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.Client;
+using Saem.Contracts;
 using Saem.Query;
 
 namespace Saem.Mcp.Tests;
@@ -152,25 +153,25 @@ internal sealed class FakeLogins(Dictionary<string, Dictionary<string, List<Sour
                 ? new Dictionary<string, SourceOpener> { ["mes"] = _ => ValueTask.FromResult<ISourceSession>(new Session(tables)) }
                 : []);
 
-    public static SourceRow Row(string key, params (string Column, object? Value)[] values) =>
+    public static SourceRow Row(KeyParts key, params (string Column, object? Value)[] values) =>
         new(key, values.ToDictionary(v => v.Column, v => JsonSerializer.SerializeToElement(v.Value)));
 
     private sealed class Session(Dictionary<string, List<SourceRow>> tables) : ISourceSession
     {
-        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumn, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<SourceRow>>(
                 [.. (tables.GetValueOrDefault(table) ?? []).Where(r => r.Key == key)
                     .Select(r => new SourceRow(r.Key, columns.ToDictionary(c => c, c => r.Values[c])))]);
 
-        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumn, KeyParts column, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<SourceRow>>(
                 [.. (tables.GetValueOrDefault(table) ?? [])
-                    .Where(r => r.Values.TryGetValue(column, out var held) && held.ValueKind == JsonValueKind.String && held.GetString() == value)
-                    .OrderBy(r => r.Key, StringComparer.Ordinal).Take(limit)
+                    .Where(r => column.All(r.Values.ContainsKey) && r.Held(column) == value)
+                    .OrderBy(r => r.Key.Text, StringComparer.Ordinal).Take(limit)
                     .Select(r => new SourceRow(r.Key, columns.ToDictionary(c => c, c => r.Values[c])))]);
 
-        public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
-            (tables.GetValueOrDefault(table) ?? []).OrderBy(r => r.Key, StringComparer.Ordinal)
+        public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            (tables.GetValueOrDefault(table) ?? []).OrderBy(r => r.Key.Text, StringComparer.Ordinal)
                 .Select(r => new SourceRow(r.Key, columns.ToDictionary(c => c, c => r.Values[c]))).ToAsyncEnumerable();
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -180,7 +181,7 @@ internal sealed class FakeLogins(Dictionary<string, Dictionary<string, List<Sour
 internal static class Claims
 {
     public static ClaimsPrincipal Of(params (string Type, string Value, string ValueType)[] claims) =>
-        new(new ClaimsIdentity(claims.Select(c => new Claim(c.Type, c.Value, c.ValueType)), "test"));
+        new(new ClaimsIdentity(claims.Select(c => new System.Security.Claims.Claim(c.Type, c.Value, c.ValueType)), "test"));
 }
 
 /// <summary>The server's log lines, kept in memory for a test to read.</summary>

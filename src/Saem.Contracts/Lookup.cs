@@ -8,7 +8,7 @@ namespace Saem.Contracts;
 /// </summary>
 /// <param name="Type">The entity type, as the ontology declares it.</param>
 /// <param name="Key">The entity's key in its source system.</param>
-public sealed record EntityKey(string Type, string Key);
+public sealed record EntityKey(string Type, KeyParts Key);
 
 /// <summary>
 /// A lookup: start at one entity, walk declared relations, and read declared fields of the entity the
@@ -39,7 +39,7 @@ public sealed record LookupStart
     /// <param name="where">A declared field and the value it holds.</param>
     /// <param name="called">Words that are in one of the fields the type declares people call its entities by.</param>
     [JsonConstructor]
-    public LookupStart(string type, string? key = null, FieldMatch? where = null, string? called = null)
+    public LookupStart(string type, KeyParts? key = null, FieldMatch? where = null, string? called = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(type);
         if ((key is null ? 0 : 1) + (where is null ? 0 : 1) + (called is null ? 0 : 1) != 1)
@@ -58,7 +58,7 @@ public sealed record LookupStart
 
     /// <summary>The entity's key, or null when it is named otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Key { get; }
+    public KeyParts? Key { get; }
 
     /// <summary>The field and value the entity is named by, or null when it is named otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

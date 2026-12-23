@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saem.Contracts;
 
 namespace Saem.Query;
 
@@ -27,49 +28,49 @@ public interface ISourceSessions
 public interface ISourceSession : IAsyncDisposable
 {
     /// <summary>
-    /// Reads the row of <paramref name="table"/> whose <paramref name="keyColumn"/> equals
-    /// <paramref name="key"/>, with the named columns. Returns no row when there is none the person
-    /// may see.
+    /// Reads the row of <paramref name="table"/> whose <paramref name="keyColumns"/> hold
+    /// <paramref name="key"/> — each column the part of the key in its place — with the named columns. Returns no row when there is
+    /// none the person may see.
     /// </summary>
     /// <exception cref="UncomparableValueException">
-    /// The source can tell that it refused the read because <paramref name="key"/> is not a value <paramref name="keyColumn"/> holds.
+    /// The source can tell that it refused the read because <paramref name="key"/> is not a value <paramref name="keyColumns"/> hold.
     /// A source that cannot tell fails the read as it fails any other.
     /// </exception>
     ValueTask<IReadOnlyList<SourceRow>> ReadAsync(
         string table,
-        string keyColumn,
-        string key,
+        KeyParts keyColumns,
+        KeyParts key,
         IReadOnlyList<string> columns,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Reads the rows of <paramref name="table"/> whose <paramref name="column"/> holds <paramref name="value"/>
-    /// (compared as text, as the key is), each keyed by <paramref name="keyColumn"/> and with the named columns,
+    /// Reads the rows of <paramref name="table"/> whose <paramref name="compared"/> columns hold <paramref name="value"/>
+    /// (compared as text, as the key is), each keyed by <paramref name="keyColumns"/> and with the named columns,
     /// in key order — at most <paramref name="limit"/>. The source's rules decide which rows the person sees,
     /// exactly as for <see cref="ReadAsync"/>. How an entity is found by a field it is not keyed by.
     /// </summary>
     /// <exception cref="UncomparableValueException">
-    /// The source can tell that it refused the read because <paramref name="value"/> is not a value <paramref name="column"/> holds.
+    /// The source can tell that it refused the read because <paramref name="value"/> is not a value <paramref name="compared"/> hold.
     /// A source that cannot tell fails the read as it fails any other.
     /// </exception>
     ValueTask<IReadOnlyList<SourceRow>> FindAsync(
         string table,
-        string keyColumn,
-        string column,
-        string value,
+        KeyParts keyColumns,
+        KeyParts compared,
+        KeyParts value,
         IReadOnlyList<string> columns,
         int limit,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reads every row of <paramref name="table"/> the person may see, with the named columns, ordered by
-    /// <paramref name="keyColumn"/> (as the source orders it, so two passes meet the rows in the same order) — a pass over a whole table, as the
+    /// <paramref name="keyColumns"/> (as the source orders them, so two passes meet the rows in the same order) — a pass over a whole table, as the
     /// materialization of a group's edges makes, rather than one row a walk asked for. Rows arrive as
     /// the source sends them; the source's rules decide which, exactly as for <see cref="ReadAsync"/>.
     /// </summary>
     IAsyncEnumerable<SourceRow> ScanAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         IReadOnlyList<string> columns,
         CancellationToken cancellationToken = default);
 }
@@ -87,7 +88,7 @@ public interface ISearchedSource
     /// </summary>
     ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         string column,
         string words,
         IReadOnlyList<string> columns,
@@ -162,7 +163,7 @@ public interface IChangedRows
     /// </summary>
     IAsyncEnumerable<SourceRow> ScanChangedAsync(
         string table,
-        string keyColumn,
+        KeyParts keyColumns,
         IReadOnlyList<string> columns,
         string column,
         string since,
@@ -216,7 +217,7 @@ public sealed class TableProjection
     /// <summary>A projection whose skipped values are already known.</summary>
     /// <param name="behind">How far the table is behind its documents; null when it is current and complete.</param>
     /// <param name="skipped">The values it could not put in their columns.</param>
-    public TableProjection(Contracts.SourceProjection? behind, SkippedFields skipped)
+    public TableProjection(SourceProjection? behind, SkippedFields skipped)
     {
         ArgumentNullException.ThrowIfNull(skipped);
         Behind = behind;
@@ -226,7 +227,7 @@ public sealed class TableProjection
     /// <summary>A projection whose skipped values are asked for when a lookup needs them.</summary>
     /// <param name="behind">How far the table is behind its documents.</param>
     /// <param name="ask">Asks which values the projection could not put in their columns; one that cannot be answered gives none.</param>
-    public TableProjection(Contracts.SourceProjection? behind, Func<CancellationToken, ValueTask<SkippedFields>> ask)
+    public TableProjection(SourceProjection? behind, Func<CancellationToken, ValueTask<SkippedFields>> ask)
     {
         ArgumentNullException.ThrowIfNull(ask);
         Behind = behind;
@@ -234,7 +235,7 @@ public sealed class TableProjection
     }
 
     /// <summary>How far the table is behind its documents; null when it is no projection, or current and complete.</summary>
-    public Contracts.SourceProjection? Behind { get; }
+    public SourceProjection? Behind { get; }
 
     /// <summary>The values the projection could not put in their columns — asked for the first time this is called, and kept.</summary>
     public async ValueTask<SkippedFields> SkippedFieldsAsync(CancellationToken cancellationToken = default) =>
@@ -274,9 +275,33 @@ public sealed class SkippedFields
 }
 
 /// <summary>A row as the source returned it: its key, and the asked columns' values.</summary>
-/// <param name="Key">The row's key, as text.</param>
+/// <param name="Key">The row's key: each key column's value as text.</param>
 /// <param name="Values">The asked columns, by column name; <see cref="JsonValueKind.Null"/> for an empty one.</param>
-public sealed record SourceRow(string Key, IReadOnlyDictionary<string, JsonElement> Values);
+public sealed record SourceRow(KeyParts Key, IReadOnlyDictionary<string, JsonElement> Values)
+{
+    /// <summary>What <paramref name="column"/> holds, as text; null when it holds nothing.</summary>
+    public string? Text(string column)
+    {
+        var value = Values[column];
+        return value.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            JsonValueKind.String => value.GetString(),
+            _ => value.GetRawText(),
+        };
+    }
+
+    /// <summary>What <paramref name="columns"/> hold together — the key of the entity they name; null when any of them holds nothing.</summary>
+    public KeyParts? Held(KeyParts columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        var held = columns.Select(Text).ToList();
+        return held.Contains(null) ? null : new KeyParts(held!);
+    }
+
+    /// <summary>The source record this row is: what its <paramref name="record"/> columns hold or, where none are declared, its key — several joined with <c>/</c>.</summary>
+    public string Cited(IReadOnlyList<string>? record) => string.Join('/', record is null ? Key : record.Select(column => Text(column) ?? ""));
+}
 
 /// <summary>
 /// A source refused to compare a column with the value a find or a read by key gave it: the value is not one the column's
@@ -303,7 +328,7 @@ public sealed class UncomparableValueException : Exception
 
     /// <summary>
     /// Creates the exception for the read of the entity a lookup starts from by its key: <paramref name="column"/> is that
-    /// type's key column, and the key is the one the caller wrote.
+    /// type's key column — one of them, or all where the source does not say which — and the key is the one the caller wrote.
     /// </summary>
     public UncomparableValueException(string column, bool startKey)
         : this(column)

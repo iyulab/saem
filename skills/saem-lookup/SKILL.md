@@ -12,6 +12,8 @@ types, relations and fields you may name are the ones the schema lists - **name 
 ## Shape of a lookup
 
 - `start` - a declared type and which entity: its key, or a declared field's value (the schema says which forms are allowed).
+  Where the tool's description lists a type's key as several columns, give the key as an array of strings in that order
+  (`["SO-1", "10"]`): all of them, since part of such a key names nothing.
 - `path` - the relations to follow, in order; empty when you read the entity you started at.
 - `read` - declared fields: each read on the entity the walk **ends at** or, when its type has no field of that name, on the nearest one it
   passes. Ask for the start's, the middle's and the end's in one lookup.
@@ -41,7 +43,7 @@ item, read the item's name field. One lookup answers it; do not walk step by ste
   what saem knows; do not rephrase until something matches by accident.
 - An error that says the source returned more than one row for one key means the declared key is not unique in the data. It is
   not an outage and not a refusal: report it as that mismatch, for whoever keeps the declarations or the data to correct.
-- A `key` or a `where` `value` is always written as a string. An error that says the value is not one the field holds means the
+- A `key` (or each part of one) and a `where` `value` are always written as strings. An error that says the value is not one the field holds means the
   value is yours to correct (text where the field is a number, say), not that a source failed.
 - Ask something the declared data cannot answer (a price nobody filed, a supplier nobody linked) and the honest answer is "this
   cannot be answered from what I can look up", not a guess.
