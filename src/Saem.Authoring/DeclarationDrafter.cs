@@ -235,6 +235,23 @@ public static class DeclarationDrafter
                     continue;
                 }
 
+                // The proposal may state one relation under several names. One is drafted: the one more records state, the
+                // first by name where they are as many. The other is said, so the reviewer can still choose it.
+                var twin = drafted.FindIndex(r => r.From == relation.From && r.Via == relation.Via && r.To == relation.To);
+                if (twin >= 0)
+                {
+                    var kept = drafted[twin];
+                    if (Evidence[kept.Name].Count >= evidence.Count)
+                    {
+                        Note(name, $"The same relation as '{kept.Name}', which as many or more records state: {Describe(kept)}. Only '{kept.Name}' is drafted.", evidence);
+                        continue;
+                    }
+
+                    Note(kept.Name, $"The same relation as '{name}', which more records state: {Describe(relation)}. Only '{name}' is drafted.", Evidence[kept.Name]);
+                    Evidence.Remove(kept.Name);
+                    drafted.RemoveAt(twin);
+                }
+
                 drafted.Add(relation);
                 Evidence[name] = evidence;
             }

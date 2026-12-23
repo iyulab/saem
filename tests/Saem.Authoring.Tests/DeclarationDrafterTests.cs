@@ -358,6 +358,25 @@ public sealed class DeclarationDrafterTests
         Assert.Contains("in every instance", Assert.Single(draft.Notes, n => n.About == "orders_item").Reason, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A proposal can state one relation under two names. Two declarations of one step would leave a caller to guess which to
+    /// walk, so the draft holds the name more records state, whichever comes first, and says the other.
+    /// </summary>
+    [Theory]
+    [InlineData("a_name")]
+    [InlineData("z_name")]
+    public void One_relation_stated_under_two_names_is_drafted_once_under_the_one_more_records_state(string other)
+    {
+        var rig = RigProposal();
+        var twice = Proposal(rig.Entities, [.. rig.Relations, Relation(other, "e1", "e3", "wo-1", "item-1")]);
+
+        var draft = DeclarationDrafter.Draft(twice, Records, Sources);
+
+        var fromOrders = Assert.Single(draft.Declarations.OfType<RelationDeclaration>(), r => r.From == "WorkOrder");
+        Assert.Equal("orders_item", fromOrders.Name);
+        Assert.Contains("The same relation as 'orders_item'", Assert.Single(draft.Notes, n => n.About == other).Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_relation_already_declared_under_another_name_is_not_added_again()
     {
