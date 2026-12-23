@@ -105,6 +105,18 @@ public static class OntologyChanges
             add(lost ? ChangeKind.Breaking : ChangeKind.Additive, now.Called is { } called ? $"is called by {string.Join(", ", called)}" : "is no longer called by any field");
         }
 
+        Codes(add, was, now);
+        foreach (var field in (was.Units?.Keys ?? []).Union(now.Units?.Keys ?? []).Order(StringComparer.Ordinal))
+        {
+            var unitWas = was.Units?.GetValueOrDefault(field);
+            var unitNow = now.Units?.GetValueOrDefault(field);
+            if (unitWas != unitNow)
+            {
+                add(unitWas is null ? ChangeKind.Additive : ChangeKind.Breaking,
+                    unitNow is null ? $"field {field} no longer declares its unit" : $"field {field} is counted in {Unit(unitNow)}{(unitWas is null ? "" : $" instead of {Unit(unitWas)}")}");
+            }
+        }
+
         foreach (var field in was.Fields.Keys.Union(now.Fields.Keys).Order(StringComparer.Ordinal))
         {
             switch (was.Fields.TryGetValue(field, out var column), now.Fields.TryGetValue(field, out var moved))
@@ -134,6 +146,34 @@ public static class OntologyChanges
         }
     }
 
+    /// <summary>A claim says what its code means, so a meaning taken back or put otherwise changes what an answer says; one more code adds.</summary>
+    private static void Codes(Action<ChangeKind, string> add, EntityTypeDeclaration was, EntityTypeDeclaration now)
+    {
+        foreach (var field in (was.Codes?.Keys ?? []).Union(now.Codes?.Keys ?? []).Order(StringComparer.Ordinal))
+        {
+            var before = was.Codes?.GetValueOrDefault(field) ?? new Dictionary<string, string>();
+            var after = now.Codes?.GetValueOrDefault(field) ?? new Dictionary<string, string>();
+            foreach (var code in before.Keys.Union(after.Keys).Order(StringComparer.Ordinal))
+            {
+                switch (before.TryGetValue(code, out var meant), after.TryGetValue(code, out var means))
+                {
+                    case (true, false):
+                        add(ChangeKind.Breaking, $"field {field} no longer says what {code} means");
+                        break;
+                    case (false, true):
+                        add(ChangeKind.Additive, $"field {field} says what {code} means: {means}");
+                        break;
+                    case (true, true) when meant != means:
+                        add(ChangeKind.Breaking, $"field {field} says {code} means {means} instead of {meant}");
+                        break;
+                }
+            }
+        }
+    }
+
+    private static string Unit(UnitDeclaration unit) =>
+        unit.Is ?? (unit.Through is { } through ? $"what {unit.Field} says through {through}" : $"what {unit.Field} says");
+
     private static void Relation(Action<ChangeKind, string> add, RelationDeclaration was, RelationDeclaration now)
     {
         if (was.From != now.From || was.Via != now.Via || was.To != now.To)
@@ -152,6 +192,16 @@ public static class OntologyChanges
             case ({ } old, { } renamed) when old != renamed:
                 add(ChangeKind.Breaking, $"is walked backwards as {renamed} instead of {old}");
                 break;
+        }
+
+        if (was.Part != now.Part)
+        {
+            add(now.Part ? ChangeKind.Additive : ChangeKind.Breaking, now.Part ? $"makes a {now.From} a part of its {now.To}" : $"no longer makes a {now.From} a part of its {now.To}");
+        }
+
+        if (was.Order != now.Order)
+        {
+            add(was.Order is null ? ChangeKind.Additive : ChangeKind.Breaking, now.Order is null ? "no longer puts the parts in order" : $"puts the parts in the order of {now.Order}");
         }
     }
 

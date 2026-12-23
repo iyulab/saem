@@ -340,6 +340,7 @@ internal sealed partial class LookupTool
             .Append("A source or a refusal with 'asOf' was read from a copy of that system: it is as of that time, not of now. ")
             .Append("An entry under 'stopped' is a record that was read and names no next entity in the field the relation follows: say it holds none, not that it could not be seen. ")
             .Append("A start named by a field's value or by what it is called, that several visible entities answer to, answers with those candidates instead, each with fields to tell it by: pick by those — or show them to the person to pick from — and start again from one by its key. ")
+            .Append("A value with a 'meaning' is a code: say what it means. A value with a 'unit' is counted in it; a unit whose value is null is one that could not be read: say the unit is not known, do not guess it. ")
             .Append("When the question names an entity in a person's words, start with 'called' where the type says what it is called by; the answer's 'startedAt' gives the name in full: say it, so the person sees which one was read.");
         if (ontology.EntityTypes.Count == 0)
         {
@@ -350,8 +351,7 @@ internal sealed partial class LookupTool
             .Append("an entity is named by its key — the value of the column given after the fields — and a start by key takes that value, not a field's):");
         foreach (var type in ontology.EntityTypes.Values.OrderBy(t => t.Name, StringComparer.Ordinal))
         {
-            text.Append("\n- ").Append(type.Name).Append(" (").Append(string.Join(", ", type.Fields.Keys.Order(StringComparer.Ordinal).Select(field =>
-                type.Kinds?.TryGetValue(field, out var kind) == true ? $"{field}: {JsonNamingPolicy.CamelCase.ConvertName(kind.ToString())}" : field))).Append(") — key: ").Append(type.Key);
+            text.Append("\n- ").Append(type.Name).Append(" (").Append(string.Join(", ", type.Fields.Keys.Order(StringComparer.Ordinal).Select(field => Field(type, field)))).Append(") — key: ").Append(type.Key);
             if (type.Called is { } calledBy)
             {
                 text.Append(" — called by: ").Append(string.Join(", ", calledBy));
@@ -364,6 +364,11 @@ internal sealed partial class LookupTool
             foreach (var relation in ontology.Relations.Values.OrderBy(r => r.Name, StringComparer.Ordinal))
             {
                 text.Append("\n- ").Append(relation.Name).Append(": ").Append(relation.From).Append(" -> ").Append(relation.To);
+                if (relation.Part)
+                {
+                    text.Append(" (each ").Append(relation.From).Append(" is a part of its ").Append(relation.To)
+                        .Append(relation.Order is { } order ? $", in the order of {order})" : ")");
+                }
             }
         }
 
@@ -386,6 +391,28 @@ internal sealed partial class LookupTool
             {
                 text.Append("\n- ").Append(identity.Name).Append(": ").Append(identity.First).Append(" <-> ").Append(identity.Second);
             }
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>A field as the listing names it: its kind, what it is counted in, and the codes it holds with what each means.</summary>
+    private static string Field(EntityTypeDeclaration type, string field)
+    {
+        var text = new StringBuilder(field);
+        if (type.Kinds?.TryGetValue(field, out var kind) == true)
+        {
+            text.Append(": ").Append(JsonNamingPolicy.CamelCase.ConvertName(kind.ToString()));
+        }
+
+        if (type.Units?.GetValueOrDefault(field) is { } unit)
+        {
+            text.Append(" in ").Append(unit.Is ?? (unit.Through is { } through ? $"the {unit.Field} {through} leads to" : $"its {unit.Field}"));
+        }
+
+        if (type.Codes?.GetValueOrDefault(field) is { } codes)
+        {
+            text.Append(" [").AppendJoin("; ", codes.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} = {c.Value}")).Append(']');
         }
 
         return text.ToString();
@@ -415,7 +442,7 @@ internal sealed partial class LookupTool
                         },
                         ["where"] = new JsonObject
                         {
-                            ["description"] = "Only to find an entity by the exact value one of its declared fields holds when its key is not known; the field must be one listed for the type, and the value what that field holds.",
+                            ["description"] = "Only to find an entity by the exact value one of its declared fields holds when its key is not known; the field must be one listed for the type, and the value what that field holds — a code, not what it means.",
                             ["type"] = "object",
                             ["properties"] = new JsonObject
                             {

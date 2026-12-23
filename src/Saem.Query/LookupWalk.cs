@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Saem.Contracts;
 using Saem.Ontology;
@@ -24,6 +25,7 @@ internal sealed class LookupWalk(
     private readonly Dictionary<(string System, string Table), TableProjection> _states = [];
     private readonly Dictionary<string, PartitionRead> _reports = new(StringComparer.Ordinal);
     private readonly List<StoppedWalk> _stopped = [];
+    private readonly Dictionary<(string Through, string Field, string Key), SourceRow?> _unitRecords = [];
 
     /// <summary>Walks from <paramref name="call"/>'s start to the end of its path.</summary>
     public async Task<LookupAnswer> RunAsync(LookupCall call)
@@ -36,9 +38,10 @@ internal sealed class LookupWalk(
 
         // Named by a field's value or by what it is called: one visible match is walked from; several are offered to choose from.
         var shown = (at.Called ?? []).Concat(plan.Steps.Count == 0 ? plan.Read : []).Distinct(StringComparer.Ordinal).ToList();
+        var fetched = WithUnits(at, shown);
         var found = call.Start.Where is { } where
-            ? await FindAsync(0, at, where.Field, where.Value, shown, maxCandidatesPerStep + 1).ConfigureAwait(false)
-            : await SearchAsync(at, call.Start.Called!, shown).ConfigureAwait(false);
+            ? await FindAsync(0, at, where.Field, where.Value, fetched, maxCandidatesPerStep + 1).ConfigureAwait(false)
+            : await SearchAsync(at, call.Start.Called!, fetched).ConfigureAwait(false);
         if (found.Count == 0)
         {
             return Refuse(0, null, at.System, await StateAsync(at).ConfigureAwait(false), AsOf(at));
@@ -68,22 +71,27 @@ internal sealed class LookupWalk(
     {
         var projection = await StateAsync(type).ConfigureAwait(false);
         var skipped = rows.Any(row => fields.Any(f => IsEmpty(row.Values[type.Fields[f]]))) ? await SkippedAsync(type).ConfigureAwait(false) : SkippedFields.None;
-        return
-        [
-            .. rows.Select(row => new Candidate(new EntityKey(type.Name, row.Key), Read(type, row) with { Projection = projection })
+        var offered = new List<Candidate>();
+        foreach (var row in rows)
+        {
+            var source = Read(type, row) with { Projection = projection };
+            var told = new List<CandidateField>();
+            foreach (var field in fields)
             {
-                Fields = fields.Count == 0
-                    ? null
-                    :
-                    [
-                        .. fields.Select(field => new CandidateField(field, row.Values[type.Fields[field]])
-                        {
-                            FieldKind = KindOf(type, field),
-                            Unread = LeftOut(type, row, type.Fields[field], skipped) ? UnreadReason.SkippedAtProjection : null,
-                        }),
-                    ],
-            }),
-        ];
+                var value = row.Values[type.Fields[field]];
+                told.Add(new CandidateField(field, value)
+                {
+                    FieldKind = KindOf(type, field),
+                    Meaning = MeaningOf(type, field, value),
+                    Unit = await UnitAsync(0, type, row, field, source).ConfigureAwait(false),
+                    Unread = LeftOut(type, row, type.Fields[field], skipped) ? UnreadReason.SkippedAtProjection : null,
+                });
+            }
+
+            offered.Add(new Candidate(new EntityKey(type.Name, row.Key), source) { Fields = told.Count == 0 ? null : told });
+        }
+
+        return offered;
     }
 
     public async ValueTask DisposeAsync()
@@ -131,7 +139,7 @@ internal sealed class LookupWalk(
             if (step is { Backwards: true } && relations.Partitions.Count == 0 && await FindsEveryRowAsync(step.Relation!, at, hop + 1).ConfigureAwait(false))
             {
                 var from = ontology.EntityTypes[step.Reaches];
-                frontier = await LeadingHereAsync(step, at, from, frontier, hop + 1, Needed(plan, hop + 1)).ConfigureAwait(false);
+                frontier = await LeadingHereAsync(step, at, from, frontier, hop + 1, Needed(hop + 1)).ConfigureAwait(false);
                 if (frontier.Count == 0)
                 {
                     return With(Refuse(hop + 1, step.Name, from.System, await StateAsync(from).ConfigureAwait(false), AsOf(from)));
@@ -144,7 +152,7 @@ internal sealed class LookupWalk(
             if (step is { Backwards: true } or { Identity: not null })
             {
                 var reached = ontology.EntityTypes[step.Reaches];
-                var (walked, ledNowhere) = await ThroughPartitionsAsync(step, at, reached, frontier, hop + 1, Needed(plan, hop + 1)).ConfigureAwait(false);
+                var (walked, ledNowhere) = await ThroughPartitionsAsync(step, at, reached, frontier, hop + 1, Needed(hop + 1)).ConfigureAwait(false);
                 if (walked is null)
                 {
                     return With(new Refused(new Refusal(RefusalReason.NoMaterializedPartition, hop + 1, step.Name, reached.System)));
@@ -168,7 +176,7 @@ internal sealed class LookupWalk(
             }
 
             // Forwards, or the end: each branch's row, with the fields this step needs.
-            var fields = Needed(plan, hop);
+            var fields = Needed(hop);
             var survivors = new List<(Branch Branch, SourceRow Row)>();
             foreach (var branch in frontier)
             {
@@ -194,7 +202,7 @@ internal sealed class LookupWalk(
                 var unread = new List<UnreadField>();
                 foreach (var (branch, row) in survivors)
                 {
-                    Answer(at, row, projection.Behind, skipped, branch.Hops, claims, unread);
+                    await AnswerAsync(hop, at, row, projection.Behind, skipped, branch.Hops, claims, unread).ConfigureAwait(false);
                 }
 
                 return With(new Answered(OneClaimPerFact(claims), OneEntryPerField(unread)));
@@ -240,8 +248,8 @@ internal sealed class LookupWalk(
     }
 
     /// <summary>The fields a branch's row must hold at <paramref name="hop"/>: the asked ones at the end, the relation's field before a forward step, none before a step through the partitions.</summary>
-    private static IReadOnlyList<string> Needed(LookupPlan plan, int hop) =>
-        hop >= plan.Steps.Count ? plan.Read
+    private IReadOnlyList<string> Needed(int hop) =>
+        hop >= plan.Steps.Count ? WithUnits(plan.End, plan.Read)
         : plan.Steps[hop] is { Relation: { } relation, Backwards: false } ? [relation.Via]
         : [];
 
@@ -274,15 +282,17 @@ internal sealed class LookupWalk(
         LookupStep step, EntityTypeDeclaration leaves, EntityTypeDeclaration from, IReadOnlyList<Branch> frontier, int atHop, IReadOnlyList<string> needed)
     {
         var next = new List<Branch>();
+        var order = step.Relation!.Order;
+        var columns = order is null ? needed : [.. needed.Append(order).Distinct(StringComparer.Ordinal)];
         foreach (var branch in frontier)
         {
-            var rows = await FindAsync(atHop, from, step.Relation!.Via, branch.Key, needed, maxCandidatesPerStep - next.Count + 1).ConfigureAwait(false);
+            var rows = await FindAsync(atHop, from, step.Relation.Via, branch.Key, columns, maxCandidatesPerStep - next.Count + 1).ConfigureAwait(false);
             if (next.Count + rows.Count > maxCandidatesPerStep)
             {
                 throw new TooBroadException(atHop, step.Name, maxCandidatesPerStep);
             }
 
-            foreach (var row in rows)
+            foreach (var row in InOrder(rows, row => row, order is null ? null : from.Fields[order]))
             {
                 var key = from.Normalize(row.Key);
                 trace?.Add(from.Name, key, ReadStatus.Read);
@@ -371,8 +381,9 @@ internal sealed class LookupWalk(
             return ([], true);
         }
 
-        var next = new List<Branch>();
-        var columns = step.Relation is { } walked ? needed.Append(walked.Via).Distinct(StringComparer.Ordinal).ToList() : needed;
+        var next = new List<(Branch Leaves, Branch Reached)>();
+        var order = step.Relation?.Order;
+        var columns = step.Relation is { } walked ? [.. needed.Append(walked.Via).Concat(order is null ? [] : [order]).Distinct(StringComparer.Ordinal)] : needed;
         foreach (var (partition, branch, edges) in leading)
         {
             if (edges.Keys.Count == 0 && !edges.Incomplete)
@@ -404,13 +415,39 @@ internal sealed class LookupWalk(
                     Identity = step.Identity?.Decision,
                     Source = Read(from, row),
                 };
-                next.Add(new Branch(from.Normalize(row.Key), [.. branch.Hops, back], row));
+                next.Add((branch, new Branch(from.Normalize(row.Key), [.. branch.Hops, back], row)));
             }
 
             _reports[partition] = report with { Blocked = report.Blocked || blocked, Incomplete = report.Incomplete || edges.Incomplete };
         }
 
-        return (next, false);
+        // Parts in order are the parts of one whole in order, whichever partition led to each.
+        return order is null
+            ? ([.. next.Select(n => n.Reached)], false)
+            : ([.. frontier.SelectMany(whole => InOrder(next.Where(n => ReferenceEquals(n.Leaves, whole)), n => n.Reached.Row!, from.Fields[order])).Select(n => n.Reached)], false);
+    }
+
+    /// <summary>
+    /// <paramref name="parts"/> by what each one's row holds in <paramref name="column"/>: as numbers when every one is a number —
+    /// a source may keep them as text, where 10 stands before 9 — else as text; one that holds nothing comes last. As given when no
+    /// column orders them.
+    /// </summary>
+    private static IEnumerable<T> InOrder<T>(IEnumerable<T> parts, Func<T, SourceRow> rowOf, string? column)
+    {
+        if (column is null)
+        {
+            return parts;
+        }
+
+        var held = parts.Select(part => (Part: part, Row: rowOf(part), Value: Text(rowOf(part).Values[column]))).ToList();
+        static decimal? Number(string? value) => decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
+        var numbers = held.TrueForAll(h => h.Value is null || Number(h.Value) is not null);
+        return held
+            .OrderBy(h => h.Value is null)
+            .ThenBy(h => numbers ? Number(h.Value) ?? 0 : 0)
+            .ThenBy(h => numbers ? null : h.Value, StringComparer.Ordinal)
+            .ThenBy(h => h.Row.Key, StringComparer.Ordinal)
+            .Select(h => h.Part);
     }
 
     /// <summary>The rows of <paramref name="type"/> whose field holds the value, with the record columns and <paramref name="fields"/> — at most <paramref name="limit"/>.</summary>
@@ -537,8 +574,8 @@ internal sealed class LookupWalk(
     /// not put the document's value there (the row cites that document, and the projection lists the column as left out for it),
     /// which is no fact about the field and is said as read and not stated.
     /// </summary>
-    private void Answer(
-        EntityTypeDeclaration type, SourceRow row, SourceProjection? projection, SkippedFields skipped,
+    private async Task AnswerAsync(
+        int atHop, EntityTypeDeclaration type, SourceRow row, SourceProjection? projection, SkippedFields skipped,
         IReadOnlyList<Hop> hops, List<Claim> claims, List<UnreadField> unread)
     {
         var entity = new EntityKey(type.Name, row.Key);
@@ -556,9 +593,62 @@ internal sealed class LookupWalk(
             claims.Add(new Claim(entity, field, value, [source], [[.. hops]])
             {
                 FieldKind = KindOf(type, field),
+                Meaning = MeaningOf(type, field, value),
+                Unit = await UnitAsync(atHop, type, row, field, source).ConfigureAwait(false),
             });
         }
     }
+
+    /// <summary><paramref name="fields"/> and the fields of the same row their units are read by: the one that says the unit, or the one that leads to who does.</summary>
+    private IReadOnlyList<string> WithUnits(EntityTypeDeclaration type, IReadOnlyList<string> fields) =>
+        type.Units is not { } units
+            ? fields
+            : [.. fields.Concat(fields.Select(units.GetValueOrDefault).Select(unit => unit?.Through is { } through ? ontology.Relations[through].Via : unit?.Field).OfType<string>()).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// What <paramref name="field"/> of <paramref name="row"/> is counted in, read where the ontology says it is said — from another
+    /// record as the person, once a lookup; null when the field declares no unit or holds nothing to count.
+    /// </summary>
+    private async Task<ValueUnit?> UnitAsync(int atHop, EntityTypeDeclaration type, SourceRow row, string field, SourceRecord source)
+    {
+        if (type.Units?.GetValueOrDefault(field) is not { } unit || IsEmpty(row.Values[type.Fields[field]]))
+        {
+            return null;
+        }
+
+        if (unit.Is is { } always)
+        {
+            return new ValueUnit(always);
+        }
+
+        if (unit.Through is not { } through)
+        {
+            return new ValueUnit(Said(row, type.Fields[unit.Field!])) { Source = source };
+        }
+
+        var relation = ontology.Relations[through];
+        if (Text(row.Values[type.Fields[relation.Via]]) is not { Length: > 0 } via)
+        {
+            // The record names none to ask: it is what was read for the unit.
+            return new ValueUnit(null) { Source = source };
+        }
+
+        var says = ontology.EntityTypes[relation.To];
+        var key = says.Normalize(via);
+        if (!_unitRecords.TryGetValue((through, unit.Field!, key), out var record))
+        {
+            record = await ReadAsync(atHop, says, key, [unit.Field!]).ConfigureAwait(false);
+            _unitRecords.Add((through, unit.Field!, key), record);
+        }
+
+        return record is null ? new ValueUnit(null) : new ValueUnit(Said(record, says.Fields[unit.Field!])) { Source = Read(says, record) };
+    }
+
+    /// <summary>What a column says, or null when it says nothing — blank text says no unit.</summary>
+    private static string? Said(SourceRow row, string column) => Text(row.Values[column]) is { } said && !string.IsNullOrWhiteSpace(said) ? said : null;
+
+    private static string? MeaningOf(EntityTypeDeclaration type, string field, JsonElement value) =>
+        type.Codes?.GetValueOrDefault(field) is { } codes && Text(value) is { } code ? codes.GetValueOrDefault(code) : null;
 
     /// <summary>
     /// What the projection left out of <paramref name="type"/>'s columns — asked for only when a row could be one of those: a column that
@@ -621,7 +711,7 @@ internal sealed class LookupWalk(
             var first = merged[index];
             var sources = first.Sources.Concat(claim.Sources.Where(s => !first.Sources.Any(f => (f.System, f.Table, f.Record) == (s.System, s.Table, s.Record)))).ToList();
             var paths = first.Paths.Concat(claim.Paths.Where(p => !first.Paths.Any(f => f.SequenceEqual(p)))).ToList();
-            merged[index] = new Claim(first.Entity, first.Field, first.Value, sources, paths) { FieldKind = first.FieldKind };
+            merged[index] = new Claim(first.Entity, first.Field, first.Value, sources, paths) { FieldKind = first.FieldKind, Meaning = first.Meaning, Unit = first.Unit };
         }
 
         return merged;

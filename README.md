@@ -214,7 +214,16 @@ spells wherever keys meet — a lookup's start, a field followed to the next ent
 backwards, the edges built for groups — so a reference written `0007` reaches the entity keyed `7`. A
 type may also say which of its fields people call its entities by (`called`: a product's name, an order's
 number — text, in the order they are to be shown): a lookup then starts from part of a name (below), and
-candidates are shown by it. A
+candidates are shown by it. It may
+say what the codes a field holds stand for (`codes`: `{ "state": { "D": "in production" } }`): the claim keeps the
+code, which is the source's fact, and carries the words beside it as `meaning`. And it may say what a number is
+counted in (`units`), wherever that is said — always the same (`{ "is": "kg" }`), by a field of the same record
+(`{ "field": "unit" }`), or by the record a relation leads to (`{ "through": "received_for", "field": "unit" }`: what
+was received is counted in what it was ordered in). The claim then carries `unit`, with the record it was read from,
+read as the person like any other; where it was to be read and was not found, `unit.value` is null — the number has a
+unit that is not known, which is not the same as having none. A relation may say that what it leaves is a `part` of
+what it leads to — a line of its order, not a mention of it — and which field puts the parts in `order`: a walk
+backwards then answers them in that order. The tool's description says all of these where a caller learns the vocabulary. A
 claim carries its field's declared kind (`fieldKind`), and the tool's description lists the kinds: a
 `freeText` value is whatever a person typed, so a consumer can hold it apart from instructions. A lookup is checked
 against the declarations before any source is asked: a type, relation or field the ontology does

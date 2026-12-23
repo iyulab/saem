@@ -227,6 +227,23 @@ public class LookupAnswerJsonTests
             ContractSchema.Answer.GetProperty("$defs").GetProperty("claim").GetProperty("properties").GetProperty("fieldKind").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
     }
 
+    /// <summary>What a code means and what a number is counted in travel beside the value, which stays the source's — and a unit that was not found travels as null, not by being left out.</summary>
+    [Fact]
+    public void A_meaning_and_a_unit_travel_beside_the_value()
+    {
+        var bare = new Claim(Supplier, "amount", Value("3"), [Erp], [[]]);
+        var told = bare with { Meaning = "three", Unit = new ValueUnit("EA") { Source = Erp } };
+
+        var read = Assert.IsType<Answered>(Read(Write(new Answered([told])))).Claims[0];
+        Assert.Equal((told.Meaning, told.Unit), (read.Meaning, read.Unit));
+        Assert.Contains("\"unit\":{\"value\":null}", Write(new Answered([bare with { Unit = new ValueUnit((string?)null) }])), StringComparison.Ordinal);
+        Assert.DoesNotContain("meaning", Write(new Answered([bare])), StringComparison.Ordinal);
+        Assert.DoesNotContain("unit", Write(new Answered([bare])), StringComparison.Ordinal);
+        var defs = ContractSchema.Answer.GetProperty("$defs");
+        Assert.Equal("#/$defs/valueUnit", defs.GetProperty("claim").GetProperty("properties").GetProperty("unit").GetProperty("$ref").GetString());
+        Assert.Equal(["string", "null"], defs.GetProperty("valueUnit").GetProperty("properties").GetProperty("value").GetProperty("type").EnumerateArray().Select(t => t.GetString()));
+    }
+
     /// <summary>The schema names both cases and holds the same rules as the constructors.</summary>
     [Fact]
     public void The_schema_holds_the_cases_and_the_rules_the_constructors_hold()

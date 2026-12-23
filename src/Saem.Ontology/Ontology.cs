@@ -131,7 +131,7 @@ public sealed class Ontology
                 }
             }
 
-            if (!types.TryAdd(type.Name, type))
+            if (Check(type, problems) && !types.TryAdd(type.Name, type))
             {
                 problems.Add($"Entity type '{type.Name}' is declared more than once.");
             }
@@ -163,6 +163,34 @@ public sealed class Ontology
             if (!types.ContainsKey(relation.To))
             {
                 problems.Add($"Relation '{relation.Name}' leads to '{relation.To}', which is not a declared entity type.");
+            }
+
+            if (relation.Order is { } order)
+            {
+                if (!relation.Part)
+                {
+                    problems.Add($"Relation '{relation.Name}' declares an order and not that its entities are parts (part): an order is the order of a whole's parts.");
+                }
+
+                if (from is not null && !from.Fields.ContainsKey(order))
+                {
+                    problems.Add($"Relation '{relation.Name}' orders '{relation.From}' by '{order}', which is not one of its fields.");
+                }
+            }
+        }
+
+        foreach (var type in types.Values)
+        {
+            foreach (var (field, unit) in (type.Units ?? new Dictionary<string, UnitDeclaration>()).Where(u => u.Value.Through is not null))
+            {
+                if (!relations.TryGetValue(unit.Through!, out var through) || through.From != type.Name)
+                {
+                    problems.Add($"Entity type '{type.Name}' takes the unit of '{field}' through '{unit.Through}', which is not a relation from '{type.Name}'.");
+                }
+                else if (types.TryGetValue(through.To, out var says) && !says.Fields.ContainsKey(unit.Field!))
+                {
+                    problems.Add($"Entity type '{type.Name}' takes the unit of '{field}' from '{unit.Field}' of '{says.Name}', which is not one of its fields.");
+                }
             }
         }
 
@@ -232,6 +260,53 @@ public sealed class Ontology
         }
 
         return new Ontology(types, relations, identities, linkages, groupings);
+    }
+
+    /// <summary>What a type says its fields' codes mean and its numbers are counted in — all but what a relation leads to, which is checked when they are known.</summary>
+    private static bool Check(EntityTypeDeclaration type, List<string> problems)
+    {
+        var before = problems.Count;
+        FieldKind? KindOf(string field) => type.Kinds is { } kinds && kinds.TryGetValue(field, out var kind) ? kind : null;
+
+        foreach (var (field, meanings) in type.Codes ?? new Dictionary<string, IReadOnlyDictionary<string, string>>())
+        {
+            if (!type.Fields.ContainsKey(field))
+            {
+                problems.Add($"Entity type '{type.Name}' says what the codes of '{field}' mean, which is not one of its fields.");
+            }
+            else if (meanings is not { Count: > 0 } || meanings.Values.Any(string.IsNullOrWhiteSpace))
+            {
+                problems.Add($"Entity type '{type.Name}' lists no code for '{field}', or a code with no meaning.");
+            }
+            else if (KindOf(field) is FieldKind.FreeText or FieldKind.Date)
+            {
+                problems.Add($"Entity type '{type.Name}' says what the codes of '{field}' mean, which holds free text or a date, not a code.");
+            }
+        }
+
+        foreach (var (field, unit) in type.Units ?? new Dictionary<string, UnitDeclaration>())
+        {
+            if (!type.Fields.ContainsKey(field))
+            {
+                problems.Add($"Entity type '{type.Name}' declares the unit of '{field}', which is not one of its fields.");
+            }
+            else if (KindOf(field) is { } kind and not FieldKind.Number)
+            {
+                problems.Add($"Entity type '{type.Name}' declares the unit of '{field}', which is declared to hold something other than a number.");
+            }
+
+            if (unit is null || unit.Is is null == unit.Field is null || unit.Is is not null && unit.Through is not null
+                || new[] { unit.Is, unit.Field, unit.Through }.Any(said => said is not null && string.IsNullOrWhiteSpace(said)))
+            {
+                problems.Add($"Entity type '{type.Name}' declares the unit of '{field}' neither as one unit (is) nor as a field that says it (field, and through where a relation leads to it).");
+            }
+            else if (unit.Field is { } says && unit.Through is null && (says == field || !type.Fields.ContainsKey(says)))
+            {
+                problems.Add($"Entity type '{type.Name}' takes the unit of '{field}' from '{says}', which is not another of its fields.");
+            }
+        }
+
+        return problems.Count == before;
     }
 
     private static bool Check(

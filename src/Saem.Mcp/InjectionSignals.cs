@@ -48,7 +48,7 @@ internal static partial class InjectionSignals
     /// The signals of every claim whose value carries text — a string, or strings nested in an array or an object (a multi-choice
     /// field, a free-form one), property names included — as <c>[{ claim, signals }]</c> by claim index, and of every candidate and the
     /// entity a start was found as, <c>[{ candidate, field, signals }]</c> and <c>[{ startedAt, signals }]</c>, whose names are as much a
-    /// source's text; null when none carries any — so a clean answer carries no <c>_meta</c> entry at all.
+    /// source's text; a unit read from a record is marked the same way, with <c>unit</c>; null when none carries any — so a clean answer carries no <c>_meta</c> entry at all.
     /// </summary>
     public static JsonArray? For(LookupAnswer answer)
     {
@@ -68,6 +68,10 @@ internal static partial class InjectionSignals
         for (var i = 0; i < claims.Count; i++)
         {
             Mark(claims[i].Value, new JsonObject { ["claim"] = i });
+            if (claims[i].Unit is { Source: not null, Value: { } unit })
+            {
+                Mark(JsonSerializer.SerializeToElement(unit, ContractJson.Default.String), new JsonObject { ["claim"] = i, ["unit"] = true });
+            }
         }
 
         var candidates = (answer as Candidates)?.Entities ?? [];
@@ -76,6 +80,10 @@ internal static partial class InjectionSignals
             foreach (var field in candidates[i].Fields ?? [])
             {
                 Mark(field.Value, new JsonObject { ["candidate"] = i, ["field"] = field.Field });
+                if (field.Unit is { Source: not null, Value: { } unit })
+                {
+                    Mark(JsonSerializer.SerializeToElement(unit, ContractJson.Default.String), new JsonObject { ["candidate"] = i, ["field"] = field.Field, ["unit"] = true });
+                }
             }
         }
 

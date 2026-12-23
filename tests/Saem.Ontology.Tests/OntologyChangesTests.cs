@@ -62,6 +62,89 @@ public sealed class OntologyChangesTests
         Assert.Contains(problem, Assert.Throws<OntologyDeclarationException>(() => Ontology.Create([type])).Message, StringComparison.Ordinal);
     }
 
+    private static readonly EntityTypeDeclaration Line = new("Line", "mes", "lines", "no", new Dictionary<string, string> { ["order"] = "order", ["quantity"] = "qty", ["unit"] = "unit", ["state"] = "state", ["note"] = "note" })
+    {
+        Kinds = new Dictionary<string, FieldKind> { ["quantity"] = FieldKind.Number, ["note"] = FieldKind.FreeText },
+    };
+
+    private static readonly EntityTypeDeclaration Order = new("Order", "mes", "orders", "no", new Dictionary<string, string> { ["unit"] = "unit" });
+
+    private static readonly RelationDeclaration LineOf = new("line_of", "Line", "order", "Order", "lines");
+
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> Codes(string field, params (string Code, string Meaning)[] codes) =>
+        new Dictionary<string, IReadOnlyDictionary<string, string>> { [field] = codes.ToDictionary(c => c.Code, c => c.Meaning) };
+
+    private static Dictionary<string, UnitDeclaration> Units(string field, UnitDeclaration unit) => new() { [field] = unit };
+
+    /// <summary>What an answer says beside a value — its code's meaning, its unit — and what a part is of: saying more adds, saying otherwise breaks.</summary>
+    [Fact]
+    public void Meanings_units_and_parts_add_when_declared_and_break_when_said_otherwise()
+    {
+        static IReadOnlyList<string> Said(Declaration[] before, Declaration[] after) =>
+            [.. OntologyChanges.Between(Ontology.Create(before), Ontology.Create(after)).Select(c => $"{c.Kind} {c.Declaration}: {c.Change}")];
+        Declaration[] bare = [Line, Order, LineOf];
+        Declaration[] told =
+        [
+            Line with { Codes = Codes("state", ("D", "doing"), ("F", "finished")), Units = Units("quantity", new() { Field = "unit" }) },
+            Order,
+            LineOf with { Part = true, Order = "quantity" },
+        ];
+
+        Assert.Equal(
+            [
+                "Additive entityType Line: field state says what D means: doing",
+                "Additive entityType Line: field state says what F means: finished",
+                "Additive entityType Line: field quantity is counted in what unit says",
+                "Additive relation line_of: makes a Line a part of its Order",
+                "Additive relation line_of: puts the parts in the order of quantity",
+            ],
+            Said(bare, told));
+        Assert.Equal(
+            [
+                "Breaking entityType Line: field state says D means started instead of doing",
+                "Breaking entityType Line: field state no longer says what F means",
+                "Breaking entityType Line: field quantity is counted in what unit says through line_of instead of what unit says",
+                "Breaking relation line_of: no longer puts the parts in order",
+            ],
+            Said(told, [Line with { Codes = Codes("state", ("D", "started")), Units = Units("quantity", new() { Through = "line_of", Field = "unit" }) }, Order, LineOf with { Part = true }]));
+        Assert.All(Said(told, bare), change => Assert.StartsWith("Breaking", change, StringComparison.Ordinal));
+    }
+
+    public static TheoryData<string, Declaration, Declaration> Inconsistent => new()
+    {
+        { "codes of 'colour' mean, which is not one of its fields", Line with { Codes = Codes("colour", ("R", "red")) }, LineOf },
+        { "lists no code for 'state'", Line with { Codes = Codes("state") }, LineOf },
+        { "a code with no meaning", Line with { Codes = Codes("state", ("D", " ")) }, LineOf },
+        { "holds free text or a date, not a code", Line with { Codes = Codes("note", ("D", "doing")) }, LineOf },
+        { "unit of 'weight', which is not one of its fields", Line with { Units = Units("weight", new() { Is = "kg" }) }, LineOf },
+        { "something other than a number", Line with { Units = Units("note", new() { Is = "kg" }) }, LineOf },
+        { "neither as one unit (is) nor as a field", Line with { Units = Units("quantity", new()) }, LineOf },
+        { "neither as one unit (is) nor as a field", Line with { Units = Units("quantity", new() { Is = "kg", Field = "unit" }) }, LineOf },
+        { "neither as one unit (is) nor as a field", Line with { Units = Units("quantity", new() { Is = "kg", Through = "line_of" }) }, LineOf },
+        { "not another of its fields", Line with { Units = Units("quantity", new() { Field = "quantity" }) }, LineOf },
+        { "not a relation from 'Line'", Line with { Units = Units("quantity", new() { Field = "unit", Through = "lines" }) }, LineOf },
+        { "from 'colour' of 'Order', which is not one of its fields", Line with { Units = Units("quantity", new() { Field = "colour", Through = "line_of" }) }, LineOf },
+        { "an order is the order of a whole's parts", Line, LineOf with { Order = "quantity" } },
+        { "orders 'Line' by 'place', which is not one of its fields", Line, LineOf with { Part = true, Order = "place" } },
+    };
+
+    /// <summary>What cannot be said of a field is refused with the rest of the catalog, before a lookup would fail on it.</summary>
+    [Theory]
+    [MemberData(nameof(Inconsistent))]
+    public void A_meaning_a_unit_or_an_order_the_declarations_do_not_hold_is_refused(string problem, Declaration line, Declaration lineOf) =>
+        Assert.Contains(problem, Assert.Throws<OntologyDeclarationException>(() => Ontology.Create([line, Order, lineOf])).Message, StringComparison.Ordinal);
+
+    /// <summary>A catalog that uses none of this is the same catalog it was: its version, which answers and stores carry, does not move.</summary>
+    [Fact]
+    public void A_catalog_that_declares_none_of_it_writes_none_of_it()
+    {
+        var written = System.Text.Json.JsonSerializer.Serialize<IReadOnlyList<Declaration>>([Line, LineOf], OntologyJson.Default.IReadOnlyListDeclaration);
+
+        Assert.DoesNotContain("codes", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("units", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("part", written, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_same_declarations_in_another_order_are_no_change()
     {

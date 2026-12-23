@@ -107,6 +107,31 @@ public sealed class LookupToolTests : IAsyncLifetime
         Assert.Contains("operator", Assert.IsType<TextContentBlock>(Assert.Single(inMatch.Content)).Text, StringComparison.Ordinal);
     }
 
+    /// <summary>What a code means, what a number is counted in and what is part of what are said where a caller learns the vocabulary, before it asks.</summary>
+    [Fact]
+    public async Task The_listing_says_what_codes_mean_what_numbers_are_counted_in_and_what_is_part_of_what()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(
+            """
+            [
+              { "kind": "entityType", "name": "Line", "system": "mes", "table": "lines", "key": "line_no",
+                "fields": { "order": "order_ref", "seq": "seq", "qty": "qty", "weight": "weight", "price": "price", "unit": "unit", "state": "state" },
+                "kinds": { "qty": "number" },
+                "codes": { "state": { "F": "finished", "D": "in production" } },
+                "units": { "qty": { "field": "unit" }, "weight": { "is": "kg" }, "price": { "through": "line_of", "field": "currency" } } },
+              { "kind": "entityType", "name": "Order", "system": "mes", "table": "orders", "key": "order_no", "fields": { "currency": "currency" } },
+              { "kind": "relation", "name": "line_of", "from": "Line", "via": "order", "to": "Order", "part": true, "order": "seq" }
+            ]
+            """, new FakeLogins([]));
+        await using var client = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var tool = Assert.Single(await client.ListToolsAsync(cancellationToken: ct));
+
+        Assert.Contains("Line (order, price in the currency line_of leads to, qty: number in its unit, seq, state [D = in production; F = finished], unit, weight in kg)", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("line_of: Line -> Order (each Line is a part of its Order, in the order of seq)", tool.Description, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_one_tool_lists_the_declared_vocabulary()
     {

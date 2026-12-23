@@ -80,6 +80,21 @@ public sealed record EntityTypeDeclaration(
     public IReadOnlyList<string>? Called { get; init; }
 
     /// <summary>
+    /// What the codes a field holds stand for, by field name and then by code as the source writes it (<c>"D": "in production"</c>) —
+    /// for the fields that hold codes. A claim keeps the code, which is the source's fact, and says beside it what it stands for.
+    /// Omitted, or for a code not listed, nothing is said of what it means.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Codes { get; init; }
+
+    /// <summary>
+    /// What a field's numbers are counted in, by field name — for the fields that count something. Omitted, a claim says nothing of
+    /// its unit: a consumer that needs one does not guess it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, UnitDeclaration>? Units { get; init; }
+
+    /// <summary>
     /// The column the source sets when a row changes — an <c>updated_at</c> it keeps itself. Declared, a pass may read
     /// only the rows changed since the last one instead of the whole table; omitted, every pass reads it whole. It says
     /// nothing a lookup answers: no claim cites it, and a pass that reads it never trusts it to see a row deleted.
@@ -99,6 +114,27 @@ public sealed record EntityTypeDeclaration(
             ? number.ToString(CultureInfo.InvariantCulture)
             : key;
     }
+}
+
+/// <summary>
+/// Where a number's unit is said: always the same one (<see cref="Is"/>); by a field of the same record (<see cref="Field"/>); or by
+/// a field of the record a relation leads to (<see cref="Through"/> and <see cref="Field"/>) — what was received is counted in
+/// what it was ordered in, and only the order says which.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UnitDeclaration
+{
+    /// <summary>The unit itself, where it is always the same. Declared instead of <see cref="Field"/>, never with it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Is { get; init; }
+
+    /// <summary>The field that says the unit: of this type, or of the type <see cref="Through"/> leads to.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Field { get; init; }
+
+    /// <summary>The relation, from this type, to the record that says the unit. Omitted, the record itself says it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Through { get; init; }
 }
 
 /// <summary>What kind of value an entity type's key is. On the wire each kind travels by its camelCase name.</summary>
@@ -137,6 +173,21 @@ public sealed record RelationDeclaration(string Name, string From, string Via, s
     /// <inheritdoc cref="RelationDeclaration" path="/param[@name='Inverse']"/>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Inverse { get; init; } = Inverse;
+
+    /// <summary>
+    /// Whether an entity of <see cref="From"/> is a part of the one it leads to — a line of its order, an operation of its job — and
+    /// not only a mention of it. It changes nothing of how the relation is walked; it says what the two are to each other, for whoever
+    /// names a part by its whole or counts wholes rather than parts.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Part { get; init; }
+
+    /// <summary>
+    /// The field of <see cref="From"/> that puts the parts of one whole in order. Declared, the parts a walk backwards finds are
+    /// answered in that order; it takes a relation that is <see cref="Part"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Order { get; init; }
 }
 
 /// <summary>

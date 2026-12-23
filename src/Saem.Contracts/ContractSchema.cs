@@ -122,7 +122,18 @@ public static class ContractSchema
                 "value": {},
                 "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/sourceRecord" } },
                 "paths": { "type": "array", "minItems": 1, "items": { "type": "array", "items": { "$ref": "#/$defs/hop" } } },
-                "fieldKind": { "enum": ["text", "freeText", "number", "date", "key"] }
+                "fieldKind": { "enum": ["text", "freeText", "number", "date", "key"] },
+                "meaning": { "type": "string", "description": "What the value, a code, stands for, as the ontology declares it." },
+                "unit": { "$ref": "#/$defs/valueUnit" }
+              }
+            },
+            "valueUnit": {
+              "type": "object",
+              "required": ["value"],
+              "description": "What the number is counted in. A null value: the unit was to be read and was not found, so it is not known.",
+              "properties": {
+                "value": { "type": ["string", "null"] },
+                "source": { "$ref": "#/$defs/sourceRecord", "description": "The record read for the unit; absent where the ontology says the unit, or no record that would say it was shown." }
               }
             },
             "unreadField": {
@@ -186,6 +197,8 @@ public static class ContractSchema
                       "field": { "type": "string" },
                       "value": {},
                       "fieldKind": { "enum": ["text", "freeText", "number", "date", "key"] },
+                      "meaning": { "type": "string" },
+                      "unit": { "$ref": "#/$defs/valueUnit" },
                       "unread": { "enum": ["skippedAtProjection"] }
                     }
                   }

@@ -354,6 +354,14 @@ public sealed record CandidateField(string Field, JsonElement Value)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FieldKind? FieldKind { get; init; }
 
+    /// <inheritdoc cref="Claim.Meaning"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Meaning { get; init; }
+
+    /// <inheritdoc cref="Claim.Unit"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ValueUnit? Unit { get; init; }
+
     /// <summary>Why the empty value is not the field's, where it is not (<see cref="UnreadReason"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UnreadReason? Unread { get; init; }
@@ -417,6 +425,32 @@ public sealed record Claim
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FieldKind? FieldKind { get; init; }
+
+    /// <summary>
+    /// What <see cref="Value"/>, a code, stands for, as the ontology declares it — null where it declares no codes for the field, or
+    /// not this one. The words are the ontology's; the code is what the record holds.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Meaning { get; init; }
+
+    /// <summary>What <see cref="Value"/> is counted in — null where the ontology declares no unit for the field, or the field is empty.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ValueUnit? Unit { get; init; }
+}
+
+/// <summary>What a number is counted in, and where that was read.</summary>
+/// <param name="Value">
+/// The unit; null when the ontology says where the unit is to be read and it was not found there — the number then has a
+/// unit that is not known, which a consumer says rather than leaving the number bare.
+/// </param>
+public sealed record ValueUnit(string? Value)
+{
+    /// <summary>
+    /// The record that was read for the unit: the value's own, or one a relation leads to. Null where the ontology itself says the
+    /// unit, and — with no <see cref="Value"/> — where the source showed this person no record that would say it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SourceRecord? Source { get; init; }
 }
 
 /// <summary>What kind of value a field holds. On the wire each kind travels by its camelCase name.</summary>

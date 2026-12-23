@@ -66,6 +66,13 @@ public class LookupWalkerTests
         ("forms", "checks", "C-1", new() { ["result"] = null, ["wo_ref"] = "WO-1", ["note"] = "by hand", ["fb_doc_id"] = "7A1D4B90-3E2F-4C88-B5D1-6F0E2A9C1B37" }, ["alice"]),
         ("forms", "checks", "C-2", new() { ["result"] = null, ["wo_ref"] = null, ["note"] = null, ["fb_doc_id"] = "0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55" }, ["alice"]),
         ("forms", "checks", "C-3", new() { ["result"] = "pass", ["wo_ref"] = "WO-1", ["note"] = null, ["fb_doc_id"] = "c0ffee00-0000-4000-8000-000000000003" }, ["alice"]),
+        // Lines of an order, and what was received against them: a line says its unit, a receipt's stands on its line.
+        ("mes", "lines", "LN-9", new() { ["order_ref"] = "O-1", ["seq"] = "10", ["qty"] = 4, ["unit"] = "EA", ["state"] = "D" }, ["alice", "bob"]),
+        ("mes", "lines", "LN-5", new() { ["order_ref"] = "O-1", ["seq"] = "9", ["qty"] = 2.5, ["unit"] = "kg", ["state"] = "X" }, ["alice"]),
+        ("mes", "lines", "LN-1", new() { ["order_ref"] = "O-1", ["seq"] = null, ["qty"] = 7, ["unit"] = " ", ["state"] = null }, ["alice"]),
+        ("mes", "orders", "O-1", new() { ["title"] = "Table" }, ["alice", "bob"]),
+        ("erp", "receipts", "R-1", new() { ["line_ref"] = "LN-5", ["count"] = 2, ["weight"] = 8 }, ["alice", "bob"]),
+        ("erp", "receipts", "R-2", new() { ["line_ref"] = null, ["count"] = 3, ["weight"] = null }, ["alice", "bob"]),
         ("forms", "loose_checks", "L-1", new() { ["result"] = null }, ["alice"]),
     ];
 
@@ -1124,6 +1131,96 @@ public class LookupWalkerTests
         var answer = await Run(new FakeSessions("alice"), "Item", "I-100", ["same_item"], ["name"]);
 
         Assert.Equal(RefusalReason.NoMaterializedPartition, Assert.IsType<Refused>(answer).Refusal.Reason);
+    }
+
+    private static readonly EntityTypeDeclaration Line = new("Line", "mes", "lines", "line_no", new Dictionary<string, string> { ["order"] = "order_ref", ["seq"] = "seq", ["quantity"] = "qty", ["unit"] = "unit", ["state"] = "state" })
+    {
+        Codes = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["state"] = new Dictionary<string, string> { ["D"] = "in production" } },
+        Units = new Dictionary<string, UnitDeclaration> { ["quantity"] = new() { Field = "unit" } },
+    };
+
+    private static readonly LookupWalker Lines = new(new FixedCatalog(Ontology.Ontology.Create(
+    [
+        Line,
+        new EntityTypeDeclaration("Order", "mes", "orders", "order_no", new Dictionary<string, string> { ["title"] = "title" }),
+        new EntityTypeDeclaration("Receipt", "erp", "receipts", "receipt_no", new Dictionary<string, string> { ["line"] = "line_ref", ["count"] = "count", ["weight"] = "weight" })
+        {
+            Units = new Dictionary<string, UnitDeclaration> { ["count"] = new() { Through = "received_for", Field = "unit" }, ["weight"] = new() { Is = "kg" } },
+        },
+        new RelationDeclaration("line_of", "Line", "order", "Order", Inverse: "lines") { Part = true, Order = "seq" },
+        new RelationDeclaration("received_for", "Receipt", "line", "Line"),
+    ])), new FixedClock(ReadAt));
+
+    private static async Task<IReadOnlyList<Claim>> Said(FakeSessions sessions, string type, string key, string[] path, params string[] read) =>
+        Assert.IsType<Answered>(await Back(sessions, NoMaterializedRelations.Instance, type, key, path, read, Lines)).Claims;
+
+    /// <summary>A code is answered as the record holds it, with what the ontology says it stands for; one it does not list has no meaning said.</summary>
+    [Fact]
+    public async Task A_code_is_answered_with_what_it_stands_for()
+    {
+        var claims = await Said(new FakeSessions("alice"), "Order", "O-1", ["lines"], "state");
+
+        Assert.Equal([("X", null), ("D", "in production"), (null, null)], claims.Select(c => (c.Value.GetString(), c.Meaning)));
+    }
+
+    /// <summary>The parts of a whole come in the declared order — by number though the source keeps it as text — and one with no place comes last.</summary>
+    [Fact]
+    public async Task Parts_are_answered_in_their_order_from_the_source_and_from_the_groups()
+    {
+        var groups = new Partitions { ["planning"] = [("line_of", "O-1", "LN-1"), ("line_of", "O-1", "LN-9")], ["sales"] = [("line_of", "O-1", "LN-5")] };
+
+        Assert.Equal(["LN-5", "LN-9", "LN-1"], (await Said(new FakeSessions("alice"), "Order", "O-1", ["lines"], "quantity")).Select(c => c.Entity.Key));
+        Assert.Equal(["LN-5", "LN-9", "LN-1"],
+            Assert.IsType<Answered>(await Back(new FakeSessions("alice"), groups, "Order", "O-1", ["lines"], ["quantity"], Lines)).Claims.Select(c => c.Entity.Key));
+    }
+
+    /// <summary>A unit its own record says is read with the value and cites that record; one the record leaves blank is said to be unknown.</summary>
+    [Fact]
+    public async Task A_number_is_answered_in_the_unit_its_record_says()
+    {
+        var sessions = new FakeSessions("alice");
+
+        var claims = await Said(sessions, "Order", "O-1", ["lines"], "quantity");
+
+        Assert.Equal(["kg", "EA", null], claims.Select(c => c.Unit!.Value));
+        Assert.Equal(["LN-5", "LN-9", "LN-1"], claims.Select(c => c.Unit!.Source!.Record));
+        Assert.Single(sessions.Reads);
+    }
+
+    /// <summary>A unit said by the record a relation leads to is read there, as the person, and cites it.</summary>
+    [Fact]
+    public async Task A_number_is_answered_in_the_unit_the_record_it_points_at_says()
+    {
+        var claims = await Said(new FakeSessions("alice"), "Receipt", "R-1", [], "count", "weight");
+
+        Assert.Equal(new ValueUnit("kg") { Source = Read("mes", "lines", "LN-5") }, claims[0].Unit);
+        Assert.Equal(new ValueUnit("kg"), claims[1].Unit);
+    }
+
+    /// <summary>
+    /// A unit that was not found is not left out: the number would read as one that has none. Nobody showed the record that says it;
+    /// or the record names none to ask, and is itself what was read. A number that is not there needs no unit.
+    /// </summary>
+    [Fact]
+    public async Task A_unit_that_was_not_found_is_said_to_be_unknown()
+    {
+        Assert.Equal(new ValueUnit(null), (await Said(new FakeSessions("bob"), "Receipt", "R-1", [], "count"))[0].Unit);
+
+        var claims = await Said(new FakeSessions("bob"), "Receipt", "R-2", [], "count", "weight");
+        Assert.Equal(new ValueUnit(null) { Source = Read("erp", "receipts", "R-2") }, claims[0].Unit);
+        Assert.Null(claims[1].Unit);
+    }
+
+    /// <summary>Candidates say their fields as a claim would: what a code stands for and what a number is counted in.</summary>
+    [Fact]
+    public async Task Candidates_say_what_their_codes_and_numbers_are()
+    {
+        var answer = await Find(new FakeSessions("bob"), "Line", "order", "O-1", [], ["state", "quantity"], Lines);
+        Assert.Equal("in production", Assert.IsType<Answered>(answer).Claims[0].Meaning);
+
+        var offered = Assert.IsType<Candidates>(await Find(new FakeSessions("alice"), "Line", "order", "O-1", [], ["state", "quantity"], Lines));
+        var fields = offered.Entities.Single(e => e.Entity.Key == "LN-9").Fields!;
+        Assert.Equal(("in production", "EA"), (fields[0].Meaning, fields[1].Unit!.Value));
     }
 
     /// <summary>Each group's edges as its pass found them: (relation, entity led to, entity it leaves).</summary>
