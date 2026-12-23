@@ -193,6 +193,19 @@ public sealed class DeclarationCheckTests
         Assert.Contains("'mes'.'work_orders'", note.What, StringComparison.Ordinal);
     }
 
+    /// <summary>A type called by a field, on a source that only compares whole values: said before a person's words find nothing, and no violation.</summary>
+    [Fact]
+    public async Task A_name_declared_on_a_source_that_cannot_look_for_words_is_noted()
+    {
+        var sessions = new Tables(new() { ["erp/items"] = [Row("100", ("item_name", "Bracket"))] });
+        var named = Ontology.Ontology.Create([new EntityTypeDeclaration("Item", "erp", "items", "item_code", new Dictionary<string, string> { ["name"] = "item_name" }) { Called = ["name"] }]);
+
+        var report = await new DeclarationCheck(named).RunAsync(sessions, TestContext.Current.CancellationToken);
+
+        Assert.Empty(report.Violations);
+        Assert.Contains("'erp' only compares whole values", Assert.Single(report.Findings, f => f.Kind == "unsearched").What, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_source_that_cannot_say_leaves_no_note()
     {

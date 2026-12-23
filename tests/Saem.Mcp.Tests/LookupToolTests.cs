@@ -152,11 +152,11 @@ public sealed class LookupToolTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// T-41 through the tool: the server keeps no group's partition for this person (it keeps none at all),
-    /// so a relation walked backwards is refused for that reason — an answer, not an error.
+    /// Through the tool: the server keeps no group's partition at all, and a relation walked backwards is answered from the source,
+    /// as the person.
     /// </summary>
     [Fact]
-    public async Task A_relation_walked_backwards_for_a_person_in_no_kept_group_is_refused_for_that_reason()
+    public async Task A_relation_walked_backwards_without_any_kept_group_is_answered_from_the_source()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var alice = await _server.ClientAsync(TestServer.Token("alice"), ct);
@@ -164,9 +164,9 @@ public sealed class LookupToolTests : IAsyncLifetime
         var result = await alice.CallToolAsync("lookup", Call("Item", "I-200", ["producedBy"], ["note"]), cancellationToken: ct);
 
         Assert.NotEqual(true, result.IsError);
-        var refusal = result.StructuredContent!.Value.GetProperty("refusal");
-        Assert.Equal("noMaterializedPartition", refusal.GetProperty("reason").GetString());
-        Assert.Equal("producedBy", refusal.GetProperty("relation").GetString());
+        var answer = result.StructuredContent!.Value;
+        Assert.Equal("answered", answer.GetProperty("kind").GetString());
+        Assert.False(answer.TryGetProperty("partitions", out _));
     }
 
     /// <summary>
@@ -456,7 +456,7 @@ public sealed class LookupToolTests : IAsyncLifetime
         }, cancellationToken: ct);
 
         Assert.True(result.IsError);
-        Assert.Contains("exactly one of the two", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+        Assert.Contains("exactly one of the three", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
     }
 
     [Theory]

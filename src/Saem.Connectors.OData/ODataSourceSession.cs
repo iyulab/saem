@@ -11,7 +11,7 @@ namespace Saem.Connectors.OData;
 /// here which entity a key names. Pages follow one another by the last row's place in the order, never by counting rows — the
 /// application is in use while it is read, and a count would skip a row when one before it leaves.
 /// </summary>
-internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceSession, IChangedRows
+internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceSession, IChangedRows, ISearchedSource, IIntegerColumns
 {
     /// <summary>Rows asked for per page. Services limit what may be asked for, and refuse more; this is under the common limits.</summary>
     internal const int PageSize = 500;
@@ -28,6 +28,19 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
         return WhereAsync(table, keyColumn, column, value, columns, limit, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
+        string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        return WhereAsync(table, keyColumn, column, words, columns, limit, cancellationToken, words: true);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default) =>
+        (await service.SetAsync(table, [column], cancellationToken).ConfigureAwait(false)).Columns[column].Type
+            is "Edm.Byte" or "Edm.SByte" or "Edm.Int16" or "Edm.Int32" or "Edm.Int64";
 
     /// <inheritdoc />
     public IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
@@ -47,12 +60,20 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
     }
 
     private async ValueTask<IReadOnlyList<SourceRow>> WhereAsync(
-        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int? limit, CancellationToken cancellationToken)
+        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int? limit, CancellationToken cancellationToken, bool words = false)
     {
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(columns);
         var set = await service.SetAsync(table, [keyColumn, column, .. columns], cancellationToken).ConfigureAwait(false);
-        var condition = $"{column} eq {set.Columns[column].Literal(value) ?? throw new UncomparableValueException(column)}";
+        var compared = set.Columns[column];
+        if (words && compared.Type != "Edm.String")
+        {
+            throw new ODataSourceException($"The column '{column}' is of the type '{compared.Type}', and words are looked for in text only.");
+        }
+
+        var condition = words
+            ? $"contains(tolower({column}),{compared.Literal(value.ToLowerInvariant())})"
+            : $"{column} eq {compared.Literal(value) ?? throw new UncomparableValueException(column)}";
         var rows = new List<SourceRow>();
         if (limit == 0)
         {
@@ -61,7 +82,8 @@ internal sealed class ODataSourceSession(ODataSource.Service service) : ISourceS
 
         await foreach (var row in RowsAsync(table, set, [keyColumn, column, .. columns], keyColumn, condition, Math.Min(limit ?? PageSize, PageSize), untilEmpty: false, cancellationToken).ConfigureAwait(false))
         {
-            if (Text(Column(row, table, column)) == value && Text(Column(row, table, keyColumn)) is { } rowKey)
+            var held = Text(Column(row, table, column));
+            if ((words ? held?.Contains(value, StringComparison.OrdinalIgnoreCase) == true : held == value) && Text(Column(row, table, keyColumn)) is { } rowKey)
             {
                 rows.Add(Row(row, table, rowKey, columns));
                 if (rows.Count == limit)

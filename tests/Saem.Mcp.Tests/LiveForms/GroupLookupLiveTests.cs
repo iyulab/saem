@@ -116,10 +116,11 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
         await using var client = await _server.ClientAsync(await FormsRig.TokenAsync(person, ct), ct);
         var result = await client.CallToolAsync("lookup", WhoMakesI100, cancellationToken: ct);
         Assert.NotEqual(true, result.IsError);
-        // Every hop walked backwards says when its partition's edges were read.
+        // A hop walked backwards over a partition says when its edges were read; one asked of the source names no partition.
         if (result.StructuredContent!.Value.TryGetProperty("claims", out var claims))
         {
-            Assert.All(claims.EnumerateArray(), c => Assert.True(c.GetProperty("paths")[0][0].TryGetProperty("partitionAsOf", out _)));
+            Assert.All(claims.EnumerateArray().Select(c => c.GetProperty("paths")[0][0]), hop =>
+                Assert.Equal(hop.TryGetProperty("partition", out _), hop.TryGetProperty("partitionAsOf", out _)));
         }
         return result.StructuredContent!.Value;
     }
@@ -224,19 +225,25 @@ public sealed class GroupLookupLiveTests : IAsyncLifetime
         Assert.Equal("WO-1", forQuinn.GetProperty("claims")[0].GetProperty("entity").GetProperty("key").GetString());
     }
 
-    /// <summary>T-41: someone in no group the server keeps edges for sees nothing materialized — refused for that reason.</summary>
+    /// <summary>
+    /// Someone in no group the server keeps edges for is not refused the backward step: the source is asked as that person, so
+    /// the answer holds what their own account sees — with no partition behind it, and none named.
+    /// </summary>
     [Fact]
-    public async Task Someone_in_no_group_is_refused_the_backward_step_and_still_answered_forwards()
+    public async Task Someone_in_no_group_walks_back_by_asking_the_source_as_themselves()
     {
         var ct = TestContext.Current.CancellationToken;
 
         var backwards = await AskAsync("nobody", ct);
-        await using var client = await _server.ClientAsync(await FormsRig.TokenAsync("nobody", ct), ct);
-        var forwards = await client.CallToolAsync("lookup", WorkOrder3, cancellationToken: ct);
 
-        Assert.Equal("refused", backwards.GetProperty("kind").GetString());
-        Assert.Equal("noMaterializedPartition", backwards.GetProperty("refusal").GetProperty("reason").GetString());
-        Assert.Equal("answered", forwards.StructuredContent!.Value.GetProperty("kind").GetString());
+        Assert.Equal("answered", backwards.GetProperty("kind").GetString());
+        var claims = backwards.GetProperty("claims").EnumerateArray().ToArray();
+        Assert.Equal([("WO-1", 50), ("WO-3", 10)], claims.Select(c => (c.GetProperty("entity").GetProperty("key").GetString()!, c.GetProperty("value").GetInt32())));
+        Assert.All(claims, c => Assert.False(c.GetProperty("paths")[0][0].TryGetProperty("partition", out _)));
+        Assert.False(backwards.TryGetProperty("partitions", out _));
+        var said = backwards.GetRawText();
+        Assert.DoesNotContain("g-plant", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("g-office", said, StringComparison.Ordinal);
     }
 
     private async Task<JsonElement> SameAsWorkOrder1Async(string person, CancellationToken ct)

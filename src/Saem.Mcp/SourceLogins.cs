@@ -186,6 +186,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
     private readonly Dictionary<string, (MorphDbSource Source, string Audience)> _tokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MySqlSource Source, string Audience)> _mySqlTokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Group, Func<string, SourceOpener> Open)> _declaredSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _visibleTo;
     private readonly SourceOptions _options;
     private readonly TokenExchange? _exchange;
 
@@ -315,6 +316,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             _declaredSources[system] = (DeclaredGroup(system), lookupId => login(credential.User, _ => ValueTask.FromResult(password), SessionName(lookupId)));
         }
 
+        _visibleTo = _declaredSources.ToDictionary(s => s.Key, s => s.Value.Group, StringComparer.Ordinal);
         if (_tokenSources.Count > 0 || _mySqlTokenSources.Count > 0)
         {
             _exchange = new TokenExchange(httpClients.CreateClient(nameof(TokenExchange)), _options.TokenExchange);
@@ -365,7 +367,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             openers.Add(system, person.Groups.Contains(group, StringComparer.Ordinal) ? open(lookupId) : NothingVisibleSession.Open);
         }
 
-        return new PersonSessions(openers);
+        return new PersonSessions(openers, _visibleTo);
     }
 
     /// <summary>How a session names itself in the source's log: the server, and the lookup it reads for.</summary>

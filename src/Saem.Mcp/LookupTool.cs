@@ -138,13 +138,18 @@ internal sealed partial class LookupTool
         // a lookup, not discovered later as a source that failed.
         if (call?.Start is null || Unnamed(call.Start.Type) || call.Path is null || call.Read is null || call.Path.Any(Unnamed) || call.Read.Any(Unnamed))
         {
-            return Invalid("A lookup names 'start' (type, and key or where), 'path' (relations, possibly none) and 'read' (fields).");
+            return Invalid("A lookup names 'start' (type, and key, where or called), 'path' (relations, possibly none) and 'read' (fields).");
         }
 
         // A start named by a field's value names the field and the value it holds; one without either is not a start the lookup can run.
         if (call.Start.Where is { } where && (Unnamed(where.Field) || where.Value is null))
         {
             return Invalid("A 'start' named by a field's value gives the 'field' and the 'value' it holds: where: { field, value }.");
+        }
+
+        if (call.Start.Called is { } called && Unnamed(called))
+        {
+            return Invalid("A 'start' named by what it is called gives words of the name: called: \"…\".");
         }
 
         // No key, value or name in a lookup is as long as this: text of that length is not one, and is not carried to the sources (where it
@@ -244,6 +249,11 @@ internal sealed partial class LookupTool
             // With nothing declared every name is unknown: say that, so a caller does not take it for a misspelling.
             return Error(ontology.EntityTypes.Count == 0 ? NothingDeclared : e.Message);
         }
+        catch (UnsearchedSourceException e)
+        {
+            Record("invalid", errorType: "unsearched_source");
+            return Error(e.Message);
+        }
         catch (NoSourceLoginException e)
         {
             Record("invalid", errorType: "no_source_login");
@@ -329,7 +339,8 @@ internal sealed partial class LookupTool
             .Append("holds a value the projection could not put in the table — read the document. ")
             .Append("A source or a refusal with 'asOf' was read from a copy of that system: it is as of that time, not of now. ")
             .Append("An entry under 'stopped' is a record that was read and names no next entity in the field the relation follows: say it holds none, not that it could not be seen. ")
-            .Append("A start named by a field's value that several visible entities hold answers with those candidates instead; start again from one by its key.");
+            .Append("A start named by a field's value or by what it is called, that several visible entities answer to, answers with those candidates instead, each with fields to tell it by: pick by those — or show them to the person to pick from — and start again from one by its key. ")
+            .Append("When the question names an entity in a person's words, start with 'called' where the type says what it is called by; the answer's 'startedAt' gives the name in full: say it, so the person sees which one was read.");
         if (ontology.EntityTypes.Count == 0)
         {
             return text.Append("\n\n").Append(NothingDeclared).ToString();
@@ -341,6 +352,10 @@ internal sealed partial class LookupTool
         {
             text.Append("\n- ").Append(type.Name).Append(" (").Append(string.Join(", ", type.Fields.Keys.Order(StringComparer.Ordinal).Select(field =>
                 type.Kinds?.TryGetValue(field, out var kind) == true ? $"{field}: {JsonNamingPolicy.CamelCase.ConvertName(kind.ToString())}" : field))).Append(") — key: ").Append(type.Key);
+            if (type.Called is { } calledBy)
+            {
+                text.Append(" — called by: ").Append(string.Join(", ", calledBy));
+            }
         }
 
         if (ontology.Relations.Count > 0)
@@ -355,7 +370,7 @@ internal sealed partial class LookupTool
         if (ontology.Inverses.Count > 0)
         {
             text.Append("\n\nRelations walked backwards (each leads to every entity that names the one reached, ")
-                .Append("found among the relations built ahead of time for the groups the person is in, then read as the person; a step may lead to at most a bounded number of entities):");
+                .Append("found among the relations built ahead of time for the groups the person is in, then read as the person — or, for a person in none, asked of the source; a step may lead to at most a bounded number of entities):");
             foreach (var (inverse, relation) in ontology.Inverses.OrderBy(i => i.Key, StringComparer.Ordinal))
             {
                 text.Append("\n- ").Append(inverse).Append(": ").Append(relation.To).Append(" -> ").Append(relation.From)
@@ -388,8 +403,8 @@ internal sealed partial class LookupTool
                 ["start"] = new JsonObject
                 {
                     ["type"] = "object",
-                    ["description"] = "The entity the walk starts from: its declared type, and either its key in its source system or a declared field and the value it holds. "
-                        + "A value several visible entities hold answers with those candidates to start again from by key.",
+                    ["description"] = "The entity the walk starts from: its declared type, and one of its key in its source system, a declared field and the value it holds, or what a person calls it. "
+                        + "A value or a name several visible entities answer to gives those candidates to start again from by key.",
                     ["properties"] = new JsonObject
                     {
                         ["type"] = new JsonObject { ["type"] = "string", ["enum"] = Names(ontology.EntityTypes.Keys) },
@@ -400,7 +415,7 @@ internal sealed partial class LookupTool
                         },
                         ["where"] = new JsonObject
                         {
-                            ["description"] = "Only to find an entity by what one of its declared fields holds when its key is not known; the field must be one listed for the type, and the value what that field holds.",
+                            ["description"] = "Only to find an entity by the exact value one of its declared fields holds when its key is not known; the field must be one listed for the type, and the value what that field holds.",
                             ["type"] = "object",
                             ["properties"] = new JsonObject
                             {
@@ -410,11 +425,17 @@ internal sealed partial class LookupTool
                             ["required"] = new JsonArray("field", "value"),
                             ["additionalProperties"] = false,
                         },
+                        ["called"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "What the person calls the entity: words that stand together in one of the fields its type is 'called by', letter case aside. Part of a name is enough; give the person's own words, not a guess at the full name.",
+                        },
                     },
                     ["required"] = new JsonArray("type"),
                     ["oneOf"] = new JsonArray(
                         new JsonObject { ["required"] = new JsonArray("key") },
-                        new JsonObject { ["required"] = new JsonArray("where") }),
+                        new JsonObject { ["required"] = new JsonArray("where") },
+                        new JsonObject { ["required"] = new JsonArray("called") }),
                     ["additionalProperties"] = false,
                 },
                 ["path"] = new JsonObject
@@ -439,7 +460,7 @@ internal sealed partial class LookupTool
 
     private static bool Unnamed(string? name) => string.IsNullOrWhiteSpace(name);
 
-    /// <summary>The member of a start — its <c>key</c>, or its <c>where</c>'s <c>value</c> — that was written as something other than a string; null when neither was.</summary>
+    /// <summary>The member of a start — its <c>key</c>, its <c>called</c>, or its <c>where</c>'s <c>value</c> — that was written as something other than a string; null when neither was.</summary>
     private static string? NotAString(IDictionary<string, JsonElement>? arguments)
     {
         static bool Other(JsonElement value) => value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null or JsonValueKind.Undefined);
@@ -449,9 +470,12 @@ internal sealed partial class LookupTool
             return null;
         }
 
-        if (start.TryGetProperty("key", out var key) && Other(key))
+        foreach (var member in (string[])["key", "called"])
         {
-            return "key";
+            if (start.TryGetProperty(member, out var named) && Other(named))
+            {
+                return member;
+            }
         }
 
         return start.TryGetProperty("where", out var where) && where.ValueKind == JsonValueKind.Object && where.TryGetProperty("value", out var value) && Other(value)
@@ -468,6 +492,11 @@ internal sealed partial class LookupTool
         if (call.Start.Key is { } key)
         {
             yield return key;
+        }
+
+        if (call.Start.Called is { } called)
+        {
+            yield return called;
         }
 
         if (call.Start.Where is { } where)

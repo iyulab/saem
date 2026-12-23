@@ -16,7 +16,7 @@ public sealed class DeclaredSourceLookupTests : IAsyncLifetime
 
     private const string OntologyJson = """
         [
-          { "kind": "entityType", "name": "Note", "system": "log", "table": "notes", "key": "id", "fields": { "body": "body" } }
+          { "kind": "entityType", "name": "Note", "system": "log", "table": "notes", "key": "id", "fields": { "body": "body" }, "called": ["body"] }
         ]
         """;
 
@@ -71,12 +71,36 @@ public sealed class DeclaredSourceLookupTests : IAsyncLifetime
         Assert.NotEqual(true, answered.IsError);
         var answer = answered.StructuredContent!.Value;
         Assert.Equal("answered", answer.GetProperty("kind").GetString());
-        Assert.Equal(Secret, Assert.Single(answer.GetProperty("claims").EnumerateArray()).GetProperty("value").GetString());
+        var claim = Assert.Single(answer.GetProperty("claims").EnumerateArray());
+        Assert.Equal(Secret, claim.GetProperty("value").GetString());
+
+        // Read through the declared login: the answer says whom the source shows the same.
+        Assert.Equal("plant", claim.GetProperty("sources")[0].GetProperty("visibleTo").GetString());
 
         Assert.NotEqual(true, refused.IsError);
         var refusal = refused.StructuredContent!.Value;
         Assert.Equal("refused", refusal.GetProperty("kind").GetString());
         Assert.Equal("noVisibleResult", refusal.GetProperty("refusal").GetProperty("reason").GetString());
         Assert.DoesNotContain(Secret, refusal.GetRawText(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A start in a person's words reaches a member through the tool; an outsider's is refused like any other, whatever words it guesses.</summary>
+    [Fact]
+    public async Task Words_of_a_name_find_the_row_for_a_member_and_nothing_for_anyone_else()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var call = Call("1");
+        call["start"] = new Dictionary<string, object?> { ["type"] = "Note", ["called"] = "DECLARED-row" };
+
+        await using var member = await _server.ClientAsync(TestServer.Token("alice", groups: ["plant"]), ct);
+        var answered = (await member.CallToolAsync("lookup", call, cancellationToken: ct)).StructuredContent!.Value;
+        var listed = Assert.Single(await member.ListToolsAsync(cancellationToken: ct));
+        await using var outsider = await _server.ClientAsync(TestServer.Token("bob", groups: ["office"]), ct);
+        var refused = (await outsider.CallToolAsync("lookup", call, cancellationToken: ct)).StructuredContent!.Value;
+
+        Assert.Equal(Secret, answered.GetProperty("startedAt").GetProperty("fields")[0].GetProperty("value").GetString());
+        Assert.Contains("called by: body", listed.Description, StringComparison.Ordinal);
+        Assert.Equal("noVisibleResult", refused.GetProperty("refusal").GetProperty("reason").GetString());
+        Assert.DoesNotContain(Secret, refused.GetRawText(), StringComparison.Ordinal);
     }
 }

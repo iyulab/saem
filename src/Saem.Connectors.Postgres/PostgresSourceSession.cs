@@ -11,7 +11,7 @@ namespace Saem.Connectors.Postgres;
 /// is rolled back when the session ends. A write cannot happen here even if a grant would allow it —
 /// the transaction refuses it at the source.
 /// </summary>
-internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRowSecurity
+internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRowSecurity, ISearchedSource, IIntegerColumns
 {
     private readonly NpgsqlDataSource _dataSource;
     private readonly NpgsqlConnection _connection;
@@ -179,6 +179,31 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
     }
 
     /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
+        string table,
+        string keyColumn,
+        string column,
+        string words,
+        IReadOnlyList<string> columns,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+
+        await RefuseOwnedUnforcedTableAsync(table, cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(SelectSearched(table, keyColumn, column, columns, limit), _connection, _transaction);
+        command.Parameters.AddWithValue("words", words);
+        var rows = new List<SourceRow>();
+        await foreach (var row in RowsAsync(command, columns, cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<SourceRow> ScanAsync(
         string table,
         string keyColumn,
@@ -242,6 +267,10 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
             yield return new SourceRow(reader.GetString(0), values);
         }
     }
+
+    /// <inheritdoc />
+    public ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default) =>
+        IsIntegerColumnAsync(table, column, cancellationToken);
 
     /// <summary>
     /// Whether the column is <c>smallint</c>, <c>integer</c> or <c>bigint</c>, asked of the catalog once per column per session. An
@@ -328,6 +357,17 @@ internal sealed class PostgresSourceSession : ISourceSession, IChangedRows, IRow
         var select = string.Join(", ", columns.Select(Identifier));
         return $"SELECT {Identifier(keyColumn)}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} " +
             $"WHERE {Identifier(column)}::text = @value ORDER BY 1 LIMIT {limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>
+    /// <c>SELECT key::text, columns… FROM table WHERE strpos(lower(column::text), lower(@words)) &gt; 0 ORDER BY 1 LIMIT n</c> — the rows
+    /// whose field has the words in it. A position, not a pattern: <c>%</c> and <c>_</c> are what they are.
+    /// </summary>
+    internal static string SelectSearched(string table, string keyColumn, string column, IReadOnlyList<string> columns, int limit)
+    {
+        var select = string.Join(", ", columns.Select(Identifier));
+        return $"SELECT {Identifier(keyColumn)}::text{(columns.Count == 0 ? "" : ", " + select)} FROM {QualifiedTable(table)} " +
+            $"WHERE strpos(lower({Identifier(column)}::text), lower(@words)) > 0 ORDER BY 1 LIMIT {limit.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <summary><c>SELECT key::text, columns… FROM table ORDER BY 1</c> — every row, in key order as text.</summary>

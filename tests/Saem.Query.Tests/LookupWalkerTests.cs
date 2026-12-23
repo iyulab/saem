@@ -822,16 +822,138 @@ public class LookupWalkerTests
         Assert.Equal(["g-office", "g-plant"], Assert.Single(Assert.IsType<Answered>(answer).Claims).Paths.Select(p => p[^1].Partition));
     }
 
-    /// <summary>T-41: a person in no group with a partition is refused with that reason, and no source is read.</summary>
+    /// <summary>
+    /// For a person no partition was built for, a step walked backwards asks the source as the person for the rows that name the
+    /// entity: one read, whose rows are what the source shows this person now — so two people get two answers.
+    /// </summary>
     [Fact]
-    public async Task A_person_in_no_partition_is_refused_for_that_reason_before_any_source_is_read()
+    public async Task A_person_in_no_partition_walks_backwards_through_the_source_itself()
     {
         var sessions = new FakeSessions("alice");
 
-        var answer = await Back(sessions, NoMaterializedRelations.Instance, "Item", "I-100", ["ordered_by"], ["quantity"]);
+        var hers = Assert.IsType<Answered>(await Back(sessions, NoMaterializedRelations.Instance, "Item", "I-100", ["ordered_by"], ["quantity"]));
+        var his = Assert.IsType<Answered>(await Back(new FakeSessions("bob"), NoMaterializedRelations.Instance, "Item", "I-100", ["ordered_by"], ["quantity"]));
 
-        Assert.Equal(new Refusal(RefusalReason.NoMaterializedPartition, 1, "ordered_by", "mes"), Assert.IsType<Refused>(answer).Refusal);
-        Assert.Empty(sessions.Opened);
+        Assert.Equal(["WO-1", "WO-3"], hers.Claims.Select(c => c.Entity.Key));
+        Assert.Equal(["WO-1"], his.Claims.Select(c => c.Entity.Key));
+        Assert.Equal(["mes work_orders item_code=I-100 [qty] limit 51"], sessions.Reads);
+        Assert.Null(hers.Partitions);
+        var hop = Assert.Single(hers.Claims[0].Paths[0]);
+        Assert.Equal(("ordered_by", new EntityKey("Item", "I-100"), new EntityKey("WorkOrder", "WO-1"), null, "WO-1"), (hop.Relation, hop.From, hop.To, hop.Partition, hop.Source?.Record));
+    }
+
+    [Fact]
+    public async Task A_source_that_shows_nothing_leading_here_is_its_silence_and_one_that_shows_too_much_is_too_broad()
+    {
+        var silent = await Back(new FakeSessions("bob"), NoMaterializedRelations.Instance, "Item", "I-404", ["ordered_by"], ["quantity"]);
+        var narrow = new LookupWalker(new FixedCatalog(Ontology.Ontology.Create(Rig)), new FixedClock(ReadAt), maxCandidatesPerStep: 1);
+        var broad = await Assert.ThrowsAsync<TooBroadException>(() => Back(new FakeSessions("alice"), NoMaterializedRelations.Instance, "Item", "I-100", ["ordered_by"], ["quantity"], narrow));
+
+        Assert.Equal(new Refusal(RefusalReason.NoVisibleResult, 1, "ordered_by", "mes"), Assert.IsType<Refused>(silent).Refusal);
+        Assert.Equal((1, "ordered_by"), (broad.AtHop, broad.Relation));
+    }
+
+    /// <summary>
+    /// T-41: a number key may be spelled several ways, and a source compares the field as text: a row that spells it otherwise would
+    /// be missed without a word. Such a step stays the partitions' to answer, and a person in none is told that — unless the source
+    /// says the column holds integers.
+    /// </summary>
+    [Fact]
+    public async Task A_step_back_to_a_number_key_is_asked_of_the_source_only_where_the_column_holds_integers()
+    {
+        var sessions = new FakeSessions("alice");
+        var parts = new LookupWalker(new FixedCatalog(Ontology.Ontology.Create(
+        [
+            new EntityTypeDeclaration("Part", "mes", "parts", "part_no", new Dictionary<string, string> { ["name"] = "part_name" }) { KeyKind = KeyKind.Number },
+            new EntityTypeDeclaration("Job", "mes", "jobs", "job_no", new Dictionary<string, string> { ["part"] = "part_ref" }),
+            new EntityTypeDeclaration("Order", "mes", "work_orders", "wo_no", new Dictionary<string, string> { ["quantity"] = "qty" }),
+            new RelationDeclaration("makes", "Job", "part", "Part", Inverse: "made_by"),
+            new RelationDeclaration("counts", "Order", "quantity", "Part", Inverse: "counted_by"),
+        ])), new FixedClock(ReadAt));
+
+        var answer = await Back(sessions, NoMaterializedRelations.Instance, "Part", "7", ["made_by"], ["part"], parts);
+
+        Assert.Equal(new Refusal(RefusalReason.NoMaterializedPartition, 1, "made_by", "mes"), Assert.IsType<Refused>(answer).Refusal);
+        Assert.Empty(sessions.Reads);
+        Assert.Equal("WO-1", Assert.Single(Assert.IsType<Answered>(await Back(sessions, NoMaterializedRelations.Instance, "Part", "0050", ["counted_by"], ["quantity"], parts)).Claims).Entity.Key);
+    }
+
+    private static readonly LookupWalker Named = new(new FixedCatalog(Ontology.Ontology.Create(
+    [
+        new EntityTypeDeclaration("Material", "mes", "materials", "mat_no", new Dictionary<string, string> { ["no"] = "mat_no", ["name"] = "mat_name" }) { Called = ["name", "no"] },
+        new EntityTypeDeclaration("WorkOrder", "mes", "work_orders", "wo_no", new Dictionary<string, string> { ["item"] = "item_code", ["quantity"] = "qty" }),
+        new EntityTypeDeclaration("Item", "erp", "visible_items", "item_code", new Dictionary<string, string> { ["name"] = "item_name", ["supplier"] = "supplier_id" }) { Called = ["name"] },
+        new EntityTypeDeclaration("Supplier", "erp", "visible_suppliers", "supplier_id", new Dictionary<string, string> { ["name"] = "supplier_name" }),
+        new RelationDeclaration("supplied_by", "Item", "supplier", "Supplier"),
+    ])), new FixedClock(ReadAt));
+
+    private static Task<LookupAnswer> Call(ISourceSessions sessions, string type, string called, string[] path, string[] read, LookupWalker? walker = null) =>
+        (walker ?? Named).RunAsync(new LookupCall(new LookupStart(type, called: called), path, read), sessions, TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// People say part of a name, and a number in any case. One entity with the words in a field it is called by is walked from,
+    /// and the answer says in full whose name they were found in.
+    /// </summary>
+    [Theory]
+    [InlineData("old code")]
+    [InlineData("m-2")]
+    public async Task A_start_named_as_a_person_says_it_is_found_and_the_answer_names_it_in_full(string words)
+    {
+        var answer = Assert.IsType<Answered>(await Call(new FakeSessions("alice"), "Material", words, [], ["name"]));
+
+        Assert.Equal("M-2", Assert.Single(answer.Claims).Entity.Key);
+        Assert.Equal(new EntityKey("Material", "M-2"), answer.StartedAt!.Entity);
+        Assert.Equal([("name", "Bracket (old code)"), ("no", "M-2")], answer.StartedAt.Fields!.Select(f => (f.Field, f.Value.GetString())));
+    }
+
+    /// <summary>Several are offered with what tells them apart, each once whichever field the words were in; what the person may not see is not among them.</summary>
+    [Fact]
+    public async Task Words_several_entities_are_called_by_offer_them_with_their_names()
+    {
+        var offered = Assert.IsType<Candidates>(await Call(new FakeSessions("alice"), "Material", "BRACKET", [], ["name"]));
+        var his = Assert.IsType<Answered>(await Call(new FakeSessions("bob"), "Material", "BRACKET", [], ["name"]));
+
+        Assert.Equal(["M-1", "M-2"], offered.Entities.Select(e => e.Entity.Key));
+        Assert.Equal(["Bracket", "Bracket (old code)"], offered.Entities.Select(e => e.Fields![0].Value.GetString()));
+        Assert.Null(offered.StartedAt);
+        Assert.Equal("M-1", his.StartedAt!.Entity.Key);
+    }
+
+    /// <summary>Candidates carry the fields the lookup asked for when it asked about them, in the read that found them; with a path to walk, only their names.</summary>
+    [Fact]
+    public async Task Candidates_carry_what_was_asked_of_them_in_one_read()
+    {
+        var sessions = new FakeSessions("alice");
+
+        var offered = Assert.IsType<Candidates>(await Find(sessions, "WorkOrder", "item", "I-100", [], ["quantity"], Named));
+
+        Assert.Equal([50, 10], offered.Entities.Select(e => Assert.Single(e.Fields!).Value.GetInt32()));
+        Assert.Equal(["mes work_orders item_code=I-100 [qty] limit 51"], sessions.Reads);
+    }
+
+    [Fact]
+    public async Task A_start_named_by_what_it_is_called_walks_on_and_one_nothing_is_called_is_refused()
+    {
+        var walked = Assert.IsType<Answered>(await Call(new FakeSessions("alice"), "Item", "gask", ["supplied_by"], ["name"]));
+        var none = Assert.IsType<Refused>(await Call(new FakeSessions("bob"), "Material", "old code", [], ["name"]));
+
+        Assert.Equal("S-2", Assert.Single(walked.Claims).Entity.Key);
+        Assert.Equal("Gasket", Assert.Single(walked.StartedAt!.Fields!).Value.GetString());
+        Assert.Equal((RefusalReason.NoVisibleResult, 0), (none.Refusal.Reason, none.Refusal.AtHop));
+    }
+
+    /// <summary>A type that says nothing of what it is called, and a source that only compares whole values, are both said before anything is read.</summary>
+    [Fact]
+    public async Task A_name_is_not_looked_for_where_none_is_declared_or_the_source_cannot_look()
+    {
+        var sessions = new FakeSessions("alice");
+
+        var undeclared = await Assert.ThrowsAsync<UnknownTermException>(() => Call(sessions, "WorkOrder", "WO", [], ["quantity"]));
+        var unsearched = await Assert.ThrowsAsync<UnsearchedSourceException>(() => Call(new CopiedSessions(sessions, "mes", ReadAt), "Material", "bracket", [], ["name"]));
+
+        Assert.Contains("declares no field people call a 'WorkOrder' by", undeclared.Message, StringComparison.Ordinal);
+        Assert.Contains("'mes' only compares whole values", unsearched.Message, StringComparison.Ordinal);
+        Assert.Empty(sessions.Reads);
     }
 
     [Fact]
@@ -1058,8 +1180,25 @@ public class LookupWalkerTests
             return ValueTask.FromResult<ISourceSession>(new Session(this, system));
         }
 
-        private sealed class Session(FakeSessions owner, string system) : ISourceSession
+        private sealed class Session(FakeSessions owner, string system) : ISourceSession, ISearchedSource, IIntegerColumns
         {
+            public ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default) => ValueTask.FromResult(column == "qty");
+
+            public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default)
+            {
+                owner.Reads.Add($"{system} {table} {column}~{words} [{string.Join(",", columns)}] limit {limit}");
+                IReadOnlyList<SourceRow> rows =
+                [
+                    .. Rows
+                        .Where(r => r.System == system && r.Table == table && r.SeenBy.Contains(owner.Person)
+                            && (column == keyColumn ? r.Key : r.Values.GetValueOrDefault(column) as string)?.Contains(words, StringComparison.OrdinalIgnoreCase) == true)
+                        .OrderBy(r => r.Key, StringComparer.Ordinal)
+                        .Take(limit)
+                        .Select(r => new SourceRow(r.Key, columns.ToDictionary(c => c, c => JsonSerializer.SerializeToElement(c == keyColumn ? r.Key : r.Values[c])))),
+                ];
+                return ValueTask.FromResult(rows);
+            }
+
             public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, string keyColumn, string key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default)
             {
                 owner.Reads.Add($"{system} {table} {keyColumn}={key} [{string.Join(",", columns)}]");

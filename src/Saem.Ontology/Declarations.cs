@@ -72,6 +72,14 @@ public sealed record EntityTypeDeclaration(
     public IReadOnlyDictionary<string, FieldKind>? Kinds { get; init; }
 
     /// <summary>
+    /// The fields people call an entity by — a product's name, an order's number — in the order they are to be shown. A lookup may
+    /// start from words found in one of them, and where several entities answer it shows them, so a person can pick one. Omitted,
+    /// an entity is started from by its key or a field's exact value only.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Called { get; init; }
+
+    /// <summary>
     /// The column the source sets when a row changes — an <c>updated_at</c> it keeps itself. Declared, a pass may read
     /// only the rows changed since the last one instead of the whole table; omitted, every pass reads it whole. It says
     /// nothing a lookup answers: no claim cites it, and a pass that reads it never trusts it to see a row deleted.

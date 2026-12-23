@@ -49,6 +49,23 @@ public class SqliteSourceTests
         Assert.Equal(rows, (await session.ReadAsync(table, "id", key, [], Ct)).Count);
     }
 
+    /// <summary>Words are found inside a field, letter case aside, and nothing in them is a pattern.</summary>
+    [Theory]
+    [InlineData("a-", "10,7,8")]
+    [InlineData("A-1", "10")]
+    [InlineData("%", "")]
+    [InlineData("_", "")]
+    public async Task Words_are_found_inside_a_field(string words, string keys)
+    {
+        using var file = new SqliteFile(Orders);
+        await using var session = await OpenAsync(file);
+
+        var rows = await ((ISearchedSource)session).SearchAsync("orders", "id", "code", words, ["code"], 10, Ct);
+
+        Assert.Equal(keys, string.Join(',', rows.Select(r => r.Key)));
+        Assert.Single(await ((ISearchedSource)session).SearchAsync("orders", "id", "code", "A", [], 1, Ct));
+    }
+
     /// <summary>A key is found through the source's index, not by reading every row: what a lookup costs does not grow with the table.</summary>
     [Theory]
     [InlineData("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")]

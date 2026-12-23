@@ -109,6 +109,12 @@ public partial class ODataSourceTests
 
             return filter.Split(" and ").All(condition =>
             {
+                if (condition.StartsWith("contains(tolower(", StringComparison.Ordinal))
+                {
+                    var (column, sought) = (condition[17..condition.IndexOf(')', StringComparison.Ordinal)], Written(condition[(condition.IndexOf(',', StringComparison.Ordinal) + 1)..^1]));
+                    return ((string?)typeof(Order).GetProperty(column)!.GetValue(order))?.ToLowerInvariant().Contains(sought, StringComparison.Ordinal) == true;
+                }
+
                 var parts = condition.Split(' ', 3);
                 var held = typeof(Order).GetProperty(parts[0])!.GetValue(order);
                 if (parts[2] == "null")
@@ -160,6 +166,25 @@ public partial class ODataSourceTests
         shared.DefaultRequestHeaders.Authorization = new("Bearer", "shared");
         Assert.Throws<ArgumentException>(() => new ODataSource(shared, "/token"));
         Assert.Throws<ArgumentException>(() => new ODataSource(new HttpClient { BaseAddress = new Uri("http://plan.test/") }, "file:///token"));
+    }
+
+    /// <summary>Words are looked for inside a text column by the service, letter case aside; quotes in them stay inside the text, and a column that is not text is not searched.</summary>
+    [Fact]
+    public async Task Words_are_found_inside_a_text_column()
+    {
+        var service = new Service(new Order(7, "SO-7 Ann's"), new Order(8, "so-7 Bob"), new Order(9, "SO-9"), new Order(10, null));
+        var session = (ISearchedSource)await Opener(service)(Ct);
+
+        var rows = await session.SearchAsync("Orders", "Id", "No", "So-7", ["No"], 51, Ct);
+        var quoted = await session.SearchAsync("Orders", "Id", "No", "ann's", [], 51, Ct);
+
+        Assert.Equal(["7", "8"], rows.Select(r => r.Key));
+        Assert.Equal(["7"], quoted.Select(r => r.Key));
+        Assert.Contains("$filter=contains(tolower(No),'so-7')&", service.Asked[1], StringComparison.Ordinal);
+        Assert.Contains("contains(tolower(No),'ann''s')", service.Asked[2], StringComparison.Ordinal);
+        await Assert.ThrowsAsync<ODataSourceException>(async () => await session.SearchAsync("Orders", "Id", "Stage", "Do", [], 51, Ct));
+        Assert.True(await ((IIntegerColumns)session).HoldsIntegersAsync("Orders", "Id", Ct));
+        Assert.False(await ((IIntegerColumns)session).HoldsIntegersAsync("Orders", "No", Ct));
     }
 
     [Fact]

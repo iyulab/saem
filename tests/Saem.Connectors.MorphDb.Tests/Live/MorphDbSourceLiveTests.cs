@@ -120,6 +120,12 @@ public sealed class MorphDbSourceLiveTests : IAsyncLifetime
     public async Task A_find_by_a_field_answers_only_the_rows_the_person_may_see()
     {
         var ct = TestContext.Current.CancellationToken;
+        async Task<IReadOnlyList<SourceRow>> SearchAsAsync(string person, string words)
+        {
+            await using var session = await new MorphDbSource(_http, _project).As(c => TokenForMorphDbAsync(person, c))(ct);
+            return await ((ISearchedSource)session).SearchAsync(_table, "fb_doc_id", "result", words, ["inspector"], 10, ct);
+        }
+
         async Task<IReadOnlyList<SourceRow>> FindAsAsync(string person, string result)
         {
             await using var session = await new MorphDbSource(_http, _project).As(c => TokenForMorphDbAsync(person, c))(ct);
@@ -127,6 +133,9 @@ public sealed class MorphDbSourceLiveTests : IAsyncLifetime
         }
 
         Assert.Equal(["doc-1"], (await FindAsAsync("alice", "pass")).Select(r => r.Key));
+        Assert.Equal(["doc-1"], (await SearchAsAsync("alice", "PAS")).Select(r => r.Key));
+        Assert.Empty(await SearchAsAsync("alice", "p%s"));
+        Assert.Empty(await SearchAsAsync("bob", "pas"));
         Assert.Empty(await FindAsAsync("bob", "pass"));
         Assert.Equal(["doc-2"], (await FindAsAsync("bob", "fail")).Select(r => r.Key));
     }

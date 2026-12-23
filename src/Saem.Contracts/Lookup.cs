@@ -15,7 +15,7 @@ public sealed record EntityKey(string Type, string Key);
 /// walk ends at. Every term is the ontology's — the caller composes the question; saem runs it against
 /// the source systems with the credentials of the person the caller acts for, and does not interpret it.
 /// </summary>
-/// <param name="Start">The entity the walk starts from — by its key, or by a field's value.</param>
+/// <param name="Start">The entity the walk starts from — by its key, by a field's value, or by what it is called.</param>
 /// <param name="Path">The relations to follow, in order; empty reads the start entity itself.</param>
 /// <param name="Read">The fields to read on the entity the walk ends at.</param>
 /// <remarks>
@@ -27,40 +27,49 @@ public sealed record EntityKey(string Type, string Key);
 public sealed record LookupCall(LookupStart Start, IReadOnlyList<string> Path, IReadOnlyList<string> Read);
 
 /// <summary>
-/// Where a walk starts: an entity of a declared type, named either by its key or by the value of one of its
-/// declared fields. A field may hold the same value on several entities; then the lookup answers with the
+/// Where a walk starts: an entity of a declared type, named by its key, by the value of one of its declared fields, or by
+/// what a person calls it. Several entities may answer to a value or a name; then the lookup answers with the
 /// <see cref="Candidates"/> the person can see, and the caller starts again from one of them by key.
 /// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record LookupStart
 {
     /// <param name="type">The entity type, as the ontology declares it.</param>
-    /// <param name="key">The entity's key in its source system; given when <paramref name="where"/> is not.</param>
-    /// <param name="where">A declared field and the value it holds; given when <paramref name="key"/> is not.</param>
+    /// <param name="key">The entity's key in its source system.</param>
+    /// <param name="where">A declared field and the value it holds.</param>
+    /// <param name="called">Words that are in one of the fields the type declares people call its entities by.</param>
     [JsonConstructor]
-    public LookupStart(string type, string? key = null, FieldMatch? where = null)
+    public LookupStart(string type, string? key = null, FieldMatch? where = null, string? called = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(type);
-        if ((key is null) == (where is null))
+        if ((key is null ? 0 : 1) + (where is null ? 0 : 1) + (called is null ? 0 : 1) != 1)
         {
-            throw new ArgumentException("A start names its entity by a key or by a field's value — exactly one of the two.", nameof(key));
+            throw new ArgumentException("A start names its entity by a key, by a field's value or by what it is called — exactly one of the three.", nameof(key));
         }
 
         Type = type;
         Key = key;
         Where = where;
+        Called = called;
     }
 
     /// <summary>The entity type.</summary>
     public string Type { get; }
 
-    /// <summary>The entity's key, or null when it is named by <see cref="Where"/>.</summary>
+    /// <summary>The entity's key, or null when it is named otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Key { get; }
 
-    /// <summary>The field and value the entity is named by, or null when it is named by <see cref="Key"/>.</summary>
+    /// <summary>The field and value the entity is named by, or null when it is named otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FieldMatch? Where { get; }
+
+    /// <summary>
+    /// What a person calls the entity: words that stand, together and in whatever letter case, in one of the fields its type
+    /// declares people call it by. Null when it is named otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Called { get; }
 
     /// <summary>A start at a known entity.</summary>
     public static implicit operator LookupStart(EntityKey entity)
@@ -127,6 +136,14 @@ public abstract record LookupAnswer
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<StoppedWalk>? Stopped { get; init; }
+
+    /// <summary>
+    /// The entity the walk started at, where the start was named by what it is called: the words asked with were only found in its
+    /// name, so the answer says whose name that is, for the asker to see whether it is the one they meant. Null for a start
+    /// named exactly.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Candidate? StartedAt { get; init; }
 }
 
 /// <summary>
@@ -294,7 +311,7 @@ public enum UnreadReason
 public sealed record Refused(Refusal Refusal) : LookupAnswer;
 
 /// <summary>
-/// A start named by a field's value that more than one entity visible to the person holds: the walk did
+/// A start named by a field's value, or by what the entity is called, that more than one entity visible to the person answers to: the walk did
 /// not start, and these are the entities to start from by key. Only rows the person's own read returned.
 /// </summary>
 public sealed record Candidates : LookupAnswer
@@ -315,10 +332,32 @@ public sealed record Candidates : LookupAnswer
     public IReadOnlyList<Candidate> Entities { get; }
 }
 
-/// <summary>An entity a start's field value matched: its key, and the record that names it.</summary>
+/// <summary>An entity a start's field value or name matched: its key, and the record that names it.</summary>
 /// <param name="Entity">The entity — its type and the key to start from.</param>
-/// <param name="Source">The record it was read from, cited as its type declares (the name a person recognises it by).</param>
-public sealed record Candidate(EntityKey Entity, SourceRecord Source);
+/// <param name="Source">The record it was read from, cited as its type declares.</param>
+public sealed record Candidate(EntityKey Entity, SourceRecord Source)
+{
+    /// <summary>
+    /// What tells this entity from the others: the fields its type declares people call it by, and — where the lookup's path is
+    /// empty, so these are the entities it asked about — the fields it asked to read. As that record holds them; null when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CandidateField>? Fields { get; init; }
+}
+
+/// <summary>A field of a candidate and what its record holds in it.</summary>
+/// <param name="Field">The field.</param>
+/// <param name="Value">The value as the source system holds it; <see cref="JsonValueKind.Null"/> when the field is empty.</param>
+public sealed record CandidateField(string Field, JsonElement Value)
+{
+    /// <inheritdoc cref="Claim.FieldKind"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FieldKind? FieldKind { get; init; }
+
+    /// <summary>Why the empty value is not the field's, where it is not (<see cref="UnreadReason"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UnreadReason? Unread { get; init; }
+}
 
 /// <summary>
 /// One fact: a field of an entity and its value, with the source records the value was read from and
@@ -432,6 +471,14 @@ public sealed record SourceRecord(string System, string Table, string Record)
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? AsOf { get; init; }
+
+    /// <summary>
+    /// Where the source cannot tell people apart and is declared visible to one group whole: that group. The record was read
+    /// through the declared login, not the person's own, and every member of the group is shown the same — so it can be passed on
+    /// among them. Null when the source was read as the person, and what it showed is theirs alone.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VisibleTo { get; init; }
 
     /// <summary>
     /// Where the table is a projection of documents kept elsewhere (a form's records), and that projection is
@@ -560,7 +607,9 @@ public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, 
     public string Statement => Reason switch
     {
         RefusalReason.NoVisibleResult =>
-            "The source returned no rows to this person. Whether no such rows exist or they are not visible to this person, saem cannot tell.",
+            AtHop == 0
+                ? "The source returned no rows to this person for the start as it was named. A key or a field's value names only what is spelled exactly so. Whether no such rows exist or they are not visible to this person, saem cannot tell."
+                : "The source returned no rows to this person. Whether no such rows exist or they are not visible to this person, saem cannot tell.",
         RefusalReason.NoMaterializedPartition =>
             "This relation is answered from relations built ahead of time for the groups a person is in, and this person is in none that has them. Nothing is said about whether such entities exist.",
         RefusalReason.NoMaterializedEdge =>

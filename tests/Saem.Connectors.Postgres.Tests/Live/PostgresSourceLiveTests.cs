@@ -66,6 +66,13 @@ public class PostgresSourceLiveTests
             Assert.Equal("50", Assert.Single(await alice.ReadAsync("work_orders", "qty", "50", ["note"], ct)).Key);
             Assert.Empty(await alice.ReadAsync("work_orders", "qty", "50.0", [], ct));
 
+            Assert.True(await ((IIntegerColumns)alice).HoldsIntegersAsync("work_orders", "qty", ct));
+            Assert.False(await ((IIntegerColumns)alice).HoldsIntegersAsync("work_orders", "item_code", ct));
+
+            // Words inside a field, letter case aside; a pattern's characters are themselves.
+            Assert.Equal(["WO-1", "WO-3"], (await ((ISearchedSource)alice).SearchAsync("work_orders", "wo_no", "item_code", "i-1", [], 10, ct)).Select(r => r.Key));
+            Assert.Empty(await ((ISearchedSource)alice).SearchAsync("work_orders", "wo_no", "item_code", "I_1", [], 10, ct));
+
             // The session still reads after the keys that were not numbers.
             Assert.Equal(["WO-1", "WO-3"], (await alice.FindAsync("work_orders", "wo_no", "item_code", "I-100", [], 10, ct)).Select(r => r.Key));
         }

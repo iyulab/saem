@@ -8,7 +8,7 @@ namespace Saem.Mcp;
 /// nothing — no row, by key, by field or whole. Nothing is read from the source. A lookup that reaches it is refused as one
 /// is when a source shows a person no row of theirs, which says no more than that.
 /// </summary>
-internal sealed class NothingVisibleSession : ISourceSession
+internal sealed class NothingVisibleSession : ISourceSession, ISearchedSource
 {
     private static readonly NothingVisibleSession Instance = new();
 
@@ -19,6 +19,9 @@ internal sealed class NothingVisibleSession : ISourceSession
         ValueTask.FromResult<IReadOnlyList<SourceRow>>([]);
 
     public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<IReadOnlyList<SourceRow>>([]);
+
+    public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult<IReadOnlyList<SourceRow>>([]);
 
     public async IAsyncEnumerable<SourceRow> ScanAsync(string table, string keyColumn, IReadOnlyList<string> columns, [EnumeratorCancellation] CancellationToken cancellationToken = default)

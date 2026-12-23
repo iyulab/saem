@@ -90,7 +90,7 @@ internal static class CheckRun
         {
             var subject = finding.Relation is null ? finding.Type : $"{finding.Type}.{finding.Relation}";
             var cited = finding.Records.Count > 0 ? $" — e.g. {string.Join(", ", finding.Records)}" : "";
-            await output.WriteLineAsync($"{(!finding.IsViolation ? (finding.Kind == "openTable" ? "  note" : "  ok  ") : "  FAIL")} {subject} [{finding.Kind}] {finding.What}{cited}").ConfigureAwait(false);
+            await output.WriteLineAsync($"{(!finding.IsViolation ? (finding.Kind is "openTable" or "unsearched" ? "  note" : "  ok  ") : "  FAIL")} {subject} [{finding.Kind}] {finding.What}{cited}").ConfigureAwait(false);
         }
 
         var violations = findings.Violations.Count;

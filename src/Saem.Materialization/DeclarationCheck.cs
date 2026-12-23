@@ -129,6 +129,11 @@ public sealed class DeclarationCheck(Ontology.Ontology ontology)
                 AddIf(findings, type.Name, "notInteger", $"keys of '{type.Key}' spell no integer, though the type declares keyKind number", notInteger);
                 findings.Add(new CheckFinding(type.Name, null, "read", $"{rows} row(s) read", rows, []));
 
+                if (type.Called is { } called && open.TryGetValue(type.System, out var asked) && asked is not ISearchedSource)
+                {
+                    findings.Add(new CheckFinding(type.Name, null, "unsearched", $"'{type.System}' only compares whole values, so no lookup starts from what a '{type.Name}' is called; its candidates still show {string.Join(", ", called)}", 0, []));
+                }
+
                 if (open.TryGetValue(type.System, out var read) && read is IRowSecurity security && await security.IsEnabledAsync(type.Table, cancellationToken).ConfigureAwait(false) == false)
                 {
                     findings.Add(new CheckFinding(type.Name, null, "openTable", $"'{type.System}'.'{type.Table}' has no row-level security — every login the source takes reads every row, whatever the person's own rules would have narrowed", 0, []));
@@ -218,14 +223,14 @@ public sealed record CheckDifference(string Type, string? Relation, string Kind,
 /// <summary>One finding of a check.</summary>
 /// <param name="Type">The entity type it is about.</param>
 /// <param name="Relation">The relation it is about, or null when it is about the type's own table.</param>
-/// <param name="Kind">What was found: <c>read</c> and <c>resolved</c> are counts, <c>openTable</c> is a notice about the source, not about a declaration; the rest are violations.</param>
+/// <param name="Kind">What was found: <c>read</c> and <c>resolved</c> are counts, <c>openTable</c> and <c>unsearched</c> are notices about the source, not about a declaration; the rest are violations.</param>
 /// <param name="What">The finding, in words.</param>
 /// <param name="Count">How many rows or values it is about.</param>
 /// <param name="Records">Up to <see cref="DeclarationCheck.SampleSize"/> of the records it is about, by key.</param>
 public sealed record CheckFinding(string Type, string? Relation, string Kind, string What, int Count, IReadOnlyList<string> Records)
 {
-    /// <summary>Whether it says a declaration does not hold — every kind but the counts <c>read</c> and <c>resolved</c> and the notice <c>openTable</c>.</summary>
+    /// <summary>Whether it says a declaration does not hold — every kind but the counts <c>read</c> and <c>resolved</c> and the notices <c>openTable</c> and <c>unsearched</c>.</summary>
     public bool IsViolation => IsViolationKind(Kind);
 
-    internal static bool IsViolationKind(string kind) => kind is not ("read" or "resolved" or "openTable");
+    internal static bool IsViolationKind(string kind) => kind is not ("read" or "resolved" or "openTable" or "unsearched");
 }

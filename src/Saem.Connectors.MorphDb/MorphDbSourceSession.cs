@@ -11,7 +11,7 @@ namespace Saem.Connectors.MorphDb;
 /// sent. MorphDB's row-level security, evaluated as that person, decides which rows come back — a row
 /// they may not see is not returned, exactly as a row that does not exist.
 /// </summary>
-internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
+internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows, ISearchedSource
 {
     /// <summary>Rows asked for per page; the largest the service serves.</summary>
     internal const int PageSize = 1000;
@@ -50,14 +50,17 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
     }
 
     /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<SourceRow>> FindAsync(
-        string table,
-        string keyColumn,
-        string column,
-        string value,
-        IReadOnlyList<string> columns,
-        int limit,
-        CancellationToken cancellationToken = default)
+    public ValueTask<IReadOnlyList<SourceRow>> FindAsync(
+        string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        WhereAsync(table, keyColumn, column, "eq", value, columns, limit, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
+        string table, string keyColumn, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+        WhereAsync(table, keyColumn, column, "contains", words, columns, limit, cancellationToken);
+
+    private async ValueTask<IReadOnlyList<SourceRow>> WhereAsync(
+        string table, string keyColumn, string column, string comparison, string value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyColumn);
@@ -73,7 +76,7 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
         }
 
         var pageSize = Math.Min(limit, PageSize);
-        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadWhere(table, keyColumn, column, value, columns, page, pageSize), cancellationToken, compared: column).ConfigureAwait(false))
+        await foreach (var row in PagesAsync(table, keyColumn, columns, page => ReadWhere(table, keyColumn, column, value, columns, page, pageSize, comparison), cancellationToken, compared: column).ConfigureAwait(false))
         {
             rows.Add(row);
             if (rows.Count == limit)
@@ -244,13 +247,14 @@ internal sealed class MorphDbSourceSession : ISourceSession, IChangedRows
 
     /// <summary>
     /// <c>api/data/{table}?filter={column}:eq:{value}&amp;select={key},{columns…}&amp;orderBy={key}:asc&amp;page=…&amp;pageSize=…</c>
-    /// — the rows a field's value names, in key order, a page at a time.
+    /// — the rows a field's value names, in key order, a page at a time; or, with <c>contains</c> for <c>eq</c>, the rows whose field has
+    /// the words in it (the service looks letter case aside, and reads nothing in them as a pattern).
     /// </summary>
-    internal static string ReadWhere(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int page, int pageSize)
+    internal static string ReadWhere(string table, string keyColumn, string column, string value, IReadOnlyList<string> columns, int page, int pageSize, string comparison = "eq")
     {
         var select = string.Join(',', new[] { keyColumn }.Concat(columns.Where(c => c != keyColumn)));
         return string.Create(CultureInfo.InvariantCulture,
-            $"api/data/{Uri.EscapeDataString(table)}?filter={Uri.EscapeDataString($"{column}:eq:{Quoted(value)}")}" +
+            $"api/data/{Uri.EscapeDataString(table)}?filter={Uri.EscapeDataString($"{column}:{comparison}:{Quoted(value)}")}" +
             $"&select={Uri.EscapeDataString(select)}&orderBy={Uri.EscapeDataString($"{keyColumn}:asc")}&page={page}&pageSize={pageSize}");
     }
 

@@ -225,7 +225,7 @@ def main() -> None:
     # -- Second half: the groups' partitions, as the people the sample names -------------------------------------------------
     key2 = [("Q1", "pat", "I-300", {"WO-2402": 40, "WO-2404": 12, "WO-2701": 25, "CANARY-8c3d-wo-restricted": 777}, None),
             ("Q2", "olive", "I-300", {"WO-2701": 25}, None), ("Q3", "quinn", "I-300", {"WO-2402": 40, "WO-2404": 12, "WO-2701": 25}, None),
-            ("Q4", "nobody", "I-300", None, "noMaterializedPartition"), ("Q6", "pat", "I-500", {"WO-2702": 60}, None),
+            ("Q4", "nobody", "I-300", None, "noVisibleResult"), ("Q6", "pat", "I-500", {"WO-2702": 60}, None),
             ("Q7", "olive", "I-500", {"WO-2702": 60}, None), ("Q8", "quinn", "I-100", None, "noVisibleResult")]
     correct, seen = 0, {}
     for qid, who, k, expect, reason in key2:

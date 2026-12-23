@@ -11,7 +11,7 @@ namespace Saem.Connectors.Sqlite;
 /// Keys and values are compared as the text SQLite casts them to — an integer as its digits, so <c>007</c> names no row of
 /// an integer key 7, as in the other sources.
 /// </summary>
-internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
+internal sealed class SqliteSourceSession : ISourceSession, IChangedRows, ISearchedSource
 {
     private static readonly string[] TextOrIntegerTypes = ["INT", "CHAR", "CLOB", "TEXT"];
 
@@ -68,6 +68,23 @@ internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
         await using var command = Command(
             SelectWhere(table, keyColumn, column, columns, limit, await IsIndexableAsync(table, column, cancellationToken).ConfigureAwait(false)), ("value", value));
+        return await ListAsync(command, columns, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
+        string table,
+        string keyColumn,
+        string column,
+        string words,
+        IReadOnlyList<string> columns,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+
+        await using var command = Command(SelectSearched(table, keyColumn, column, columns, limit), ("words", words));
         return await ListAsync(command, columns, cancellationToken).ConfigureAwait(false);
     }
 
@@ -192,6 +209,14 @@ internal sealed class SqliteSourceSession : ISourceSession, IChangedRows
         + (indexable ? $"{Identifier(column)} = @value AND " : "")
         + $"CAST({Identifier(column)} AS TEXT) = @value ORDER BY 1"
         + (limit is { } n ? " LIMIT " + n.ToString(CultureInfo.InvariantCulture) : "");
+
+    /// <summary>
+    /// <c>SELECT CAST(key AS TEXT), columns… FROM table WHERE instr(lower(CAST(column AS TEXT)), lower(@words)) &gt; 0 ORDER BY 1 LIMIT n</c> —
+    /// the rows whose field has the words in it. SQLite's own <c>lower</c> knows the letters of ASCII; others are compared as written.
+    /// </summary>
+    internal static string SelectSearched(string table, string keyColumn, string column, IReadOnlyList<string> columns, int limit) =>
+        $"SELECT {Columns(keyColumn, columns)} FROM {Identifier(table)} WHERE instr(lower(CAST({Identifier(column)} AS TEXT)), lower(@words)) > 0 ORDER BY 1 LIMIT "
+        + limit.ToString(CultureInfo.InvariantCulture);
 
     /// <summary><c>SELECT CAST(key AS TEXT), columns… FROM table ORDER BY 1</c> — every row, in key order as text.</summary>
     internal static string SelectAll(string table, string keyColumn, IReadOnlyList<string> columns) =>

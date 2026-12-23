@@ -110,6 +110,27 @@ public sealed class Ontology
                 continue;
             }
 
+            if (type.Called is { } called)
+            {
+                if (called.Count == 0 || called.Distinct(StringComparer.Ordinal).Count() < called.Count)
+                {
+                    problems.Add($"Entity type '{type.Name}' declares that it is called by no field, or by one field twice.");
+                    continue;
+                }
+
+                if (called.Where(field => field is null || !type.Fields.ContainsKey(field)).ToList() is { Count: > 0 } unknown)
+                {
+                    problems.Add($"Entity type '{type.Name}' is called by {string.Join(", ", unknown.Select(f => $"'{f}'"))}, which is not one of its fields.");
+                    continue;
+                }
+
+                if (called.Where(field => type.Kinds?.TryGetValue(field, out var kind) == true && kind is FieldKind.Number or FieldKind.Date).ToList() is { Count: > 0 } unspoken)
+                {
+                    problems.Add($"Entity type '{type.Name}' is called by {string.Join(", ", unspoken.Select(f => $"'{f}'"))}, which holds a number or a date: words are looked for in it, so it holds text.");
+                    continue;
+                }
+            }
+
             if (!types.TryAdd(type.Name, type))
             {
                 problems.Add($"Entity type '{type.Name}' is declared more than once.");
@@ -496,6 +517,11 @@ public sealed class Ontology
         if (call.Start.Where is { } where && !start.Fields.ContainsKey(where.Field))
         {
             problems.Add($"The start names '{start.Name}' by '{where.Field}', which is not a field of '{start.Name}'.");
+        }
+
+        if (call.Start.Called is not null && start.Called is null)
+        {
+            problems.Add($"The start names '{start.Name}' by what it is called, and the ontology declares no field people call a '{start.Name}' by: start by its key, or by a field's exact value (where).");
         }
 
         var steps = new List<LookupStep>();

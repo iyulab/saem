@@ -132,6 +132,13 @@ public sealed class TooBroadException : Exception
             AtHop = 0,
         };
 
+    /// <summary>Creates the exception for a start named by what it is called, which more than <paramref name="limit"/> entities are.</summary>
+    public static TooBroadException ByName(string type, int limit) =>
+        new($"More than {limit} entities of '{type}' have those words in what they are called, so none is offered. Narrow the lookup: more of the name, or a key.")
+        {
+            AtHop = 0,
+        };
+
     /// <summary>The step that was too broad: 0 for the start, n for the n-th relation of the path.</summary>
     public int AtHop { get; private init; }
 

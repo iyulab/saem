@@ -287,6 +287,8 @@ public class LookupAnswerJsonTests
     [Fact]
     public void A_call_reads_back_with_either_start_and_refuses_both()
     {
+        var called = new LookupCall(new LookupStart("Supplier", called: "acme"), [], ["name"]);
+        Assert.Equal(called.Start, JsonSerializer.Deserialize(JsonSerializer.Serialize(called, ContractJson.Default.LookupCall), ContractJson.Default.LookupCall)!.Start);
         var byValue = new LookupCall(new LookupStart("Supplier", where: new FieldMatch("name", "Acme")), [], ["name"]);
 
         var json = JsonSerializer.Serialize(byValue, ContractJson.Default.LookupCall);

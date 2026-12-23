@@ -102,9 +102,9 @@ public sealed class LookupInteractionAccuracyTests
         Assert.DoesNotContain("CANARY", everything, StringComparison.Ordinal);
     }
 
-    /// <summary>A walk whose first step is backwards reads nothing before it asks the partitions: its start is named, not read.</summary>
+    /// <summary>A walk whose first step is backwards lists the entities the source showed leading there: its start is named, not read.</summary>
     [Fact]
-    public async Task A_walk_that_read_nothing_lists_no_record_as_read()
+    public async Task A_walk_backwards_lists_what_was_read_and_not_the_entity_it_started_from()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await TestServer.StartAsync(OntologyJson, Alice(), Audit);
@@ -113,8 +113,8 @@ public sealed class LookupInteractionAccuracyTests
         await alice.CallToolAsync("lookup", Call("Item", "I-200", ["producedBy"], ["note"]), cancellationToken: ct);
 
         var interaction = Interaction(Assert.Single(Interactions(server)));
-        Assert.Equal("refused", interaction.GetProperty("outcome").GetString());
-        Assert.Equal(0, interaction.GetProperty("accessed").GetArrayLength());
+        Assert.Equal("answered", interaction.GetProperty("outcome").GetString());
+        Assert.Equal("WorkOrder", Assert.Single(interaction.GetProperty("accessed").EnumerateArray()).GetProperty("type").GetString());
     }
 
     /// <summary>A source that fails halfway leaves the record it had returned in the log, and the one it failed on named as failed.</summary>

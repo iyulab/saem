@@ -25,6 +25,10 @@ public static class ContractSchema
             "answeredFor": { "$ref": "#/$defs/viewer" },
             "catalogVersion": { "type": "string" },
             "partitions": { "type": "array", "items": { "$ref": "#/$defs/partitionRead" } },
+            "startedAt": {
+              "$ref": "#/$defs/candidate",
+              "description": "The entity the walk started at, where the start was named by what it is called: its key and its name in full."
+            },
             "stopped": {
               "type": "array",
               "minItems": 1,
@@ -88,6 +92,10 @@ public static class ContractSchema
                   "type": "string",
                   "format": "date-time",
                   "description": "Present when the record was read from a copy collected from the source: the value is as of this time, not readAt."
+                },
+                "visibleTo": {
+                  "type": "string",
+                  "description": "Present when the source is declared visible to this group whole: every member is shown the same."
                 },
                 "projection": { "$ref": "#/$defs/sourceProjection" }
               }
@@ -167,7 +175,21 @@ public static class ContractSchema
               "required": ["entity", "source"],
               "properties": {
                 "entity": { "$ref": "#/$defs/entityKey" },
-                "source": { "$ref": "#/$defs/sourceRecord" }
+                "source": { "$ref": "#/$defs/sourceRecord" },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["field", "value"],
+                    "properties": {
+                      "field": { "type": "string" },
+                      "value": {},
+                      "fieldKind": { "enum": ["text", "freeText", "number", "date", "key"] },
+                      "unread": { "enum": ["skippedAtProjection"] }
+                    }
+                  }
+                }
               }
             },
             "sourceProjection": { "enum": ["notProjected", "stale", "unverified", "incomplete"] },

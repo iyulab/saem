@@ -11,6 +11,12 @@ public interface ISourceSessions
 {
     /// <summary>Opens a session to <paramref name="system"/> as the person.</summary>
     ValueTask<ISourceSession> OpenAsync(string system, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The group <paramref name="system"/> is declared visible to whole, where it cannot tell people apart and is read through a
+    /// login that is not the person's; null where it is read as the person.
+    /// </summary>
+    string? VisibleTo(string system) => null;
 }
 
 /// <summary>
@@ -65,6 +71,47 @@ public interface ISourceSession : IAsyncDisposable
         string keyColumn,
         IReadOnlyList<string> columns,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// A session whose source can look for words inside a column — how an entity is found by what a person calls it, which is
+/// seldom the whole of its name. A source that only compares whole values does not implement it.
+/// </summary>
+public interface ISearchedSource
+{
+    /// <summary>
+    /// Reads the rows of <paramref name="table"/> whose <paramref name="column"/> has <paramref name="words"/> in it, as they are
+    /// written and letter case aside, as <see cref="ISourceSession.FindAsync"/> reads the ones that hold a value. Nothing in
+    /// <paramref name="words"/> is a pattern.
+    /// </summary>
+    ValueTask<IReadOnlyList<SourceRow>> SearchAsync(
+        string table,
+        string keyColumn,
+        string column,
+        string words,
+        IReadOnlyList<string> columns,
+        int limit,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// A session whose source can say that a column holds integers and nothing else. Such a column spells each number one way, so
+/// comparing it with a number's plain spelling finds every row that holds the number; a text column may hold <c>0007</c> for 7.
+/// </summary>
+public interface IIntegerColumns
+{
+    /// <summary>Whether every value of <paramref name="column"/> is an integer by the column's type; false when the source does not say so.</summary>
+    ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A lookup starts from what an entity is called, in a source that cannot look for words. Nothing was read.</summary>
+public sealed class UnsearchedSourceException : InvalidOperationException
+{
+    /// <summary>Creates the exception for <paramref name="type"/>, which stands on <paramref name="system"/>.</summary>
+    public UnsearchedSourceException(string type, string system)
+        : base($"A '{type}' cannot be started from by what it is called: its source system '{system}' only compares whole values. Start by its key, or by a field's exact value (where). Nothing was read.")
+    {
+    }
 }
 
 /// <summary>

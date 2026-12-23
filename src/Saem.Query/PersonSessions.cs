@@ -20,13 +20,20 @@ public delegate ValueTask<ISourceSession> SourceOpener(CancellationToken cancell
 public sealed class PersonSessions : ISourceSessions
 {
     private readonly IReadOnlyDictionary<string, SourceOpener> _openers;
+    private readonly IReadOnlyDictionary<string, string> _visibleTo;
 
     /// <summary>Sessions through <paramref name="openers"/>, by the system name the ontology declares.</summary>
-    public PersonSessions(IReadOnlyDictionary<string, SourceOpener> openers)
+    /// <param name="openers">Each system's opener.</param>
+    /// <param name="visibleTo">The systems declared visible to a group whole, each with its group; omitted, none is.</param>
+    public PersonSessions(IReadOnlyDictionary<string, SourceOpener> openers, IReadOnlyDictionary<string, string>? visibleTo = null)
     {
         ArgumentNullException.ThrowIfNull(openers);
         _openers = openers;
+        _visibleTo = visibleTo ?? new Dictionary<string, string>();
     }
+
+    /// <inheritdoc />
+    public string? VisibleTo(string system) => _visibleTo.GetValueOrDefault(system);
 
     /// <inheritdoc />
     /// <exception cref="NoSourceLoginException">No opener was given for <paramref name="system"/>.</exception>

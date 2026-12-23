@@ -212,6 +212,9 @@ of value its key is (`keyKind`: `text`, the default, or `number`) and what kind 
 (`kinds`: `text`, `freeText`, `number`, `date`, `key`). A number key is compared as the integer it
 spells wherever keys meet — a lookup's start, a field followed to the next entity, a relation walked
 backwards, the edges built for groups — so a reference written `0007` reaches the entity keyed `7`. A
+type may also say which of its fields people call its entities by (`called`: a product's name, an order's
+number — text, in the order they are to be shown): a lookup then starts from part of a name (below), and
+candidates are shown by it. A
 claim carries its field's declared kind (`fieldKind`), and the tool's description lists the kinds: a
 `freeText` value is whatever a person typed, so a consumer can hold it apart from instructions. A lookup is checked
 against the declarations before any source is asked: a type, relation or field the ontology does
@@ -231,6 +234,15 @@ every lookup. The walk itself (`Saem.Query`) reads one source row at a time thro
 as the person the lookup is for, follows each relation by the value it read, and builds the answer
 from those reads alone — where a read returns nothing, the lookup is refused at that hop, naming the
 relation and the system.
+
+A lookup starts from a `key`, from the exact value of a field (`where`), or from what a person calls the entity
+(`called`): words that stand together, letter case aside, in one of the fields its type is `called` by. One
+entity answering is walked from, and the answer's `startedAt` gives its key and its name in full, since only part
+of it was asked with. Several are `candidates`, each with the fields that tell it from the others — what it is called
+and, when the path is empty, the fields the lookup asked to read — from the same read that found them, so a caller
+can pick without asking again for each. The source does the looking and reads nothing in the words as a pattern
+(PostgreSQL, MySQL, SQLite, MorphDB and OData sources can; a collected copy only compares whole values, which
+`saem-materialize check` notes as `unsearched` and a lookup says). SQLite sets letter case aside for ASCII letters only.
 
 A record the person did read may name no next entity: the field a relation is followed by is empty. That is a
 fact of the record, not a source's silence, so it is said apart. Where no way of the walk leads on, the refusal is
@@ -295,11 +307,17 @@ names the identity and says who settled the pair (`identity`: `automatic` or `co
 the grounds. An identity's name is a step's name, so it may not be a relation's or an inverse's.
 
 A relation may also declare an `inverse` — its name walked backwards, from an entity to every entity
-that leads to it (`owl:inverseOf`). No single read finds every row that names an entity, so a backward
+that leads to it (`owl:inverseOf`). For a person in no group the deployment keeps edges for, the source is asked
+directly, as that person, for the rows whose field names the entity: one read per entity reached, bounded like any
+step, of the source as it is now. Each such read compares one column over a whole table, so a deployment whose
+tables are large and not indexed by it builds the edges ahead of time instead. For a person in such a group a backward
 step — anywhere in a path — asks the edges materialized for the person's groups (below) which
 entities lead there, then reads each of them as the person and keeps only the ones the source shows and
 still says lead there: the edges find candidates, the answer is still the person's own reads. Each
-group's partition is answered on its own and the hop names it. A person in no group the deployment keeps
+group's partition is answered on its own and the hop names it. Two steps only a partition answers: crossing an
+identity, and walking back to a type whose key is a `number` through a column the source does not say holds integers —
+it is compared as text, so a row that spells the number otherwise would be missed (PostgreSQL, MySQL and OData sources
+say it by the column's type). There a person in no group the deployment keeps
 edges for is refused for that reason (`noMaterializedPartition`), and no source is read. A person whose groups keep edges, but
 none of whose copies holds one leading to the entity, is refused with `noMaterializedEdge` — also with no source read, and saying so:
 a copy that has not been refreshed yet cannot be told from one with nothing to say, and neither is the source's silence
@@ -677,7 +695,8 @@ A source that cannot tell one person from another — one login reads everything
 SQLite file, or an application key, as with a collected copy, or one account, as with an application read over OData — has no rules of the person's for saem to read through. Such a source is attached only by a
 declaration from whoever answers for its data: the one group that may see it whole (`Sources:Declared:<system>`,
 its `Group` and, for a PostgreSQL or MySQL source, the one `Login` it is read with; a SQLite file under `Sqlite`
-a copy under `CollectedCopies` and an application under `OData` take none). A member of that group (the token's `groups` claim) reads it through that login; anyone else is shown
+a copy under `CollectedCopies` and an application under `OData` take none). A member of that group (the token's `groups` claim) reads it through that login — and every record so read names the
+group (`visibleTo`), so a consumer knows who else is shown the same; anyone else is shown
 nothing of it, and a lookup that reaches it is refused as `noVisibleResult`, as when a source shows a person no row
 of theirs. There is no default group, and a source that does tell people apart — a token source, or one with
 logins per person — cannot be declared: the server refuses to start rather than blur what the source would

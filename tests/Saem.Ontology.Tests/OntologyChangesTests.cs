@@ -33,6 +33,35 @@ public sealed class OntologyChangesTests
             [.. OntologyChanges.Between(Ontology.Create([hinted, .. rest]), Before).Select(c => $"{c.Kind} {c.Declaration}: {c.Change}")]);
     }
 
+    /// <summary>One more field people call a thing by takes no start away; one fewer can leave a name that found it finding nothing.</summary>
+    [Fact]
+    public void Calling_a_type_by_a_field_adds_and_no_longer_calling_it_so_breaks()
+    {
+        var called = OntologyTests.Item with { Called = ["name"] };
+        var rest = new Declaration[] { OntologyTests.WorkOrder, OntologyTests.Supplier, OntologyTests.OrdersItem with { Inverse = "ordered_by" }, OntologyTests.SuppliedBy };
+
+        Assert.Equal(["Additive entityType Item: is called by name"], Changes([called, .. rest]));
+        Assert.Equal(["Breaking entityType Item: is no longer called by any field"],
+            [.. OntologyChanges.Between(Ontology.Create([called, .. rest]), Before).Select(c => $"{c.Kind} {c.Declaration}: {c.Change}")]);
+    }
+
+    /// <summary>What a type is called by is looked for in text it has: a field it does not declare, one said twice, none, or a number is refused.</summary>
+    [Theory]
+    [InlineData("nickname", "not one of its fields")]
+    [InlineData("name,name", "one field twice")]
+    [InlineData("", "called by no field")]
+    [InlineData("weight", "holds a number or a date")]
+    public void A_type_is_called_by_its_own_text_fields(string called, string problem)
+    {
+        var type = new EntityTypeDeclaration("Thing", "mes", "things", "no", new Dictionary<string, string> { ["name"] = "name", ["weight"] = "weight" })
+        {
+            Kinds = new Dictionary<string, FieldKind> { ["weight"] = FieldKind.Number },
+            Called = called.Split(',', StringSplitOptions.RemoveEmptyEntries),
+        };
+
+        Assert.Contains(problem, Assert.Throws<OntologyDeclarationException>(() => Ontology.Create([type])).Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_same_declarations_in_another_order_are_no_change()
     {

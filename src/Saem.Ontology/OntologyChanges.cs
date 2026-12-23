@@ -98,6 +98,13 @@ public static class OntologyChanges
             add(ChangeKind.Breaking, $"cites its records by {Record(now)} instead of {Record(was)}");
         }
 
+        if (!(was.Called ?? []).SequenceEqual(now.Called ?? []))
+        {
+            // More ways to name a start take none away; a field no longer looked in is a name that finds nothing.
+            var lost = (was.Called ?? []).Except(now.Called ?? [], StringComparer.Ordinal).Any();
+            add(lost ? ChangeKind.Breaking : ChangeKind.Additive, now.Called is { } called ? $"is called by {string.Join(", ", called)}" : "is no longer called by any field");
+        }
+
         foreach (var field in was.Fields.Keys.Union(now.Fields.Keys).Order(StringComparer.Ordinal))
         {
             switch (was.Fields.TryGetValue(field, out var column), now.Fields.TryGetValue(field, out var moved))

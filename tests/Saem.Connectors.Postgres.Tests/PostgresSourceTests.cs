@@ -107,5 +107,8 @@ public class PostgresSourceTests
         Assert.Equal(
             """SELECT "id"::text, "n" FROM "t" WHERE "qty" = @value ORDER BY 1 LIMIT 51""",
             PostgresSourceSession.SelectWhereInteger("t", "id", "qty", ["n"], 51));
+        Assert.Equal(
+            "SELECT \"id\"::text, \"n\" FROM \"t\" WHERE strpos(lower(\"name\"::text), lower(@words)) > 0 ORDER BY 1 LIMIT 51",
+            PostgresSourceSession.SelectSearched("t", "id", "name", ["n"], 51));
     }
 }

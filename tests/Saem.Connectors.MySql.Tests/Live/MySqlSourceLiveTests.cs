@@ -109,6 +109,8 @@ public class MySqlSourceLiveTests
             Assert.Equal("stamped", byStamp.Column);
             Assert.DoesNotContain("soon", byKey.ToString());
             Assert.Empty(await alice.FindAsync(table, "day", "n", "seven", ["n"], 10, ct));
+            Assert.True(await ((IIntegerColumns)alice).HoldsIntegersAsync(table, "n", ct));
+            Assert.False(await ((IIntegerColumns)alice).HoldsIntegersAsync(table, "day", ct));
             Assert.Empty(await alice.FindAsync(table, "day", "at", "soon", ["n"], 10, ct));
             Assert.Equal("2026-01-02", Assert.Single(await alice.ReadAsync(table, "day", "2026-01-02", ["n"], ct)).Key);
         }
@@ -154,6 +156,11 @@ public class MySqlSourceLiveTests
         await using var bob = await Erp.As("bob_pw", _ => ValueTask.FromResult(Secret("bob")))(ct);
         Assert.Empty(await bob.FindAsync("visible_suppliers", "supplier_id", "supplier_name", Canary, ["supplier_name"], 10, ct));
         Assert.Equal(["S-1"], (await bob.FindAsync("visible_suppliers", "supplier_id", "supplier_name", "Hanbit Parts", [], 10, ct)).Select(r => r.Key));
+
+        // Words inside a field, letter case aside; a pattern's characters are themselves, and what bob may not see is not found by its name.
+        Assert.Equal(["S-1"], (await ((ISearchedSource)bob).SearchAsync("visible_suppliers", "supplier_id", "supplier_name", "hanbit", [], 10, ct)).Select(r => r.Key));
+        Assert.Empty(await ((ISearchedSource)bob).SearchAsync("visible_suppliers", "supplier_id", "supplier_name", "Han%", [], 10, ct));
+        Assert.Empty(await ((ISearchedSource)bob).SearchAsync("visible_suppliers", "supplier_id", "supplier_name", Canary[..^1], [], 10, ct));
     }
 
     [Fact]

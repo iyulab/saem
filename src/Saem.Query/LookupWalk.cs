@@ -29,49 +29,61 @@ internal sealed class LookupWalk(
     public async Task<LookupAnswer> RunAsync(LookupCall call)
     {
         var at = plan.Start;
-        string key;
-        if (call.Start.Where is { } where)
+        if (call.Start.Key is { } named)
         {
-            // Named by a field's value: one visible match is walked from; several are offered to choose from.
-            var found = await FindAsync(at, where, maxCandidatesPerStep + 1).ConfigureAwait(false);
-            if (found.Count == 0)
-            {
-                return Refuse(0, null, at.System, await StateAsync(at).ConfigureAwait(false), AsOf(at));
-            }
-
-            if (found.Count > maxCandidatesPerStep)
-            {
-                throw TooBroadException.AtStart(at.Name, where.Field, maxCandidatesPerStep);
-            }
-
-            // Rows that share a key are not entities to choose between: by key, each would be read as the other.
-            if (found.Select(row => at.Normalize(row.Key)).Distinct(StringComparer.Ordinal).Count() < found.Count)
-            {
-                throw new AmbiguousKeyException(at.Name, at.Key);
-            }
-
-            if (found.Count > 1)
-            {
-                var readAt = time.GetUtcNow();
-                foreach (var row in found)
-                {
-                    trace?.Add(at.Name, row.Key, ReadStatus.Read);
-                }
-
-                var projection = await StateAsync(at).ConfigureAwait(false);
-                return new Candidates([.. found.Select(row => new Candidate(
-                    new EntityKey(at.Name, row.Key), new SourceRecord(at.System, at.Table, RecordOf(at, row)) { ReadAt = readAt, AsOf = AsOf(at), Projection = projection }))]);
-            }
-
-            key = at.Normalize(found[0].Key);
-            trace?.Add(at.Name, key, ReadStatus.Read);
-        }
-        else
-        {
-            key = at.Normalize(call.Start.Key!);
+            return await StepsAsync(at, at.Normalize(named)).ConfigureAwait(false);
         }
 
-        return await StepsAsync(at, key).ConfigureAwait(false);
+        // Named by a field's value or by what it is called: one visible match is walked from; several are offered to choose from.
+        var shown = (at.Called ?? []).Concat(plan.Steps.Count == 0 ? plan.Read : []).Distinct(StringComparer.Ordinal).ToList();
+        var found = call.Start.Where is { } where
+            ? await FindAsync(0, at, where.Field, where.Value, shown, maxCandidatesPerStep + 1).ConfigureAwait(false)
+            : await SearchAsync(at, call.Start.Called!, shown).ConfigureAwait(false);
+        if (found.Count == 0)
+        {
+            return Refuse(0, null, at.System, await StateAsync(at).ConfigureAwait(false), AsOf(at));
+        }
+
+        if (found.Count > maxCandidatesPerStep)
+        {
+            throw call.Start.Where is { } broad ? TooBroadException.AtStart(at.Name, broad.Field, maxCandidatesPerStep) : TooBroadException.ByName(at.Name, maxCandidatesPerStep);
+        }
+
+        foreach (var row in found)
+        {
+            trace?.Add(at.Name, at.Normalize(row.Key), ReadStatus.Read);
+        }
+
+        if (found.Count > 1)
+        {
+            return new Candidates(await OfferedAsync(at, found, shown).ConfigureAwait(false));
+        }
+
+        var startedAt = call.Start.Called is null ? null : (await OfferedAsync(at, found, at.Called!).ConfigureAwait(false))[0];
+        return await StepsAsync(at, at.Normalize(found[0].Key)).ConfigureAwait(false) with { StartedAt = startedAt };
+    }
+
+    /// <summary>The entities <paramref name="rows"/> are, each with what its record holds in the fields that tell it from the others.</summary>
+    private async Task<IReadOnlyList<Candidate>> OfferedAsync(EntityTypeDeclaration type, IReadOnlyList<SourceRow> rows, IReadOnlyList<string> fields)
+    {
+        var projection = await StateAsync(type).ConfigureAwait(false);
+        var skipped = rows.Any(row => fields.Any(f => IsEmpty(row.Values[type.Fields[f]]))) ? await SkippedAsync(type).ConfigureAwait(false) : SkippedFields.None;
+        return
+        [
+            .. rows.Select(row => new Candidate(new EntityKey(type.Name, row.Key), Read(type, row) with { Projection = projection })
+            {
+                Fields = fields.Count == 0
+                    ? null
+                    :
+                    [
+                        .. fields.Select(field => new CandidateField(field, row.Values[type.Fields[field]])
+                        {
+                            FieldKind = KindOf(type, field),
+                            Unread = LeftOut(type, row, type.Fields[field], skipped) ? UnreadReason.SkippedAtProjection : null,
+                        }),
+                    ],
+            }),
+        ];
     }
 
     public async ValueTask DisposeAsync()
@@ -116,6 +128,19 @@ internal sealed class LookupWalk(
         for (var hop = 0; ; hop++)
         {
             var step = hop < plan.Steps.Count ? plan.Steps[hop] : null;
+            if (step is { Backwards: true } && relations.Partitions.Count == 0 && await FindsEveryRowAsync(step.Relation!, at, hop + 1).ConfigureAwait(false))
+            {
+                var from = ontology.EntityTypes[step.Reaches];
+                frontier = await LeadingHereAsync(step, at, from, frontier, hop + 1, Needed(plan, hop + 1)).ConfigureAwait(false);
+                if (frontier.Count == 0)
+                {
+                    return With(Refuse(hop + 1, step.Name, from.System, await StateAsync(from).ConfigureAwait(false), AsOf(from)));
+                }
+
+                at = from;
+                continue;
+            }
+
             if (step is { Backwards: true } or { Identity: not null })
             {
                 var reached = ontology.EntityTypes[step.Reaches];
@@ -169,7 +194,7 @@ internal sealed class LookupWalk(
                 var unread = new List<UnreadField>();
                 foreach (var (branch, row) in survivors)
                 {
-                    Answer(at, row, time.GetUtcNow(), AsOf(at), projection.Behind, skipped, plan.Read, branch.Hops, claims, unread);
+                    Answer(at, row, projection.Behind, skipped, branch.Hops, claims, unread);
                 }
 
                 return With(new Answered(OneClaimPerFact(claims), OneEntryPerField(unread)));
@@ -219,6 +244,54 @@ internal sealed class LookupWalk(
         hop >= plan.Steps.Count ? plan.Read
         : plan.Steps[hop] is { Relation: { } relation, Backwards: false } ? [relation.Via]
         : [];
+
+    /// <summary>
+    /// Whether comparing the relation's field with a key of <paramref name="to"/> finds every row that names it. A number key may be
+    /// spelled several ways and a source compares text as written, so a row that spells it otherwise would be missed in silence —
+    /// unless the source says the field's column holds integers, which are spelled one way.
+    /// </summary>
+    private async Task<bool> FindsEveryRowAsync(RelationDeclaration relation, EntityTypeDeclaration to, int atHop)
+    {
+        if (to.KeyKind != KeyKind.Number)
+        {
+            return true;
+        }
+
+        var from = ontology.EntityTypes[relation.From];
+        trace?.Wait(from.System, atHop);
+        var holds = await SessionAsync(from.System).ConfigureAwait(false) is IIntegerColumns typed
+            && await typed.HoldsIntegersAsync(from.Table, from.Fields[relation.Via], cancellationToken).ConfigureAwait(false);
+        trace?.Came();
+        return holds;
+    }
+
+    /// <summary>
+    /// A step walked backwards for a person no partition was built for: the source of <paramref name="from"/> is asked, as the person,
+    /// for the rows whose field names each branch's entity — the read a start named by that field's value makes. What it shows is
+    /// what the person may see, now, and no group knows of more.
+    /// </summary>
+    private async Task<IReadOnlyList<Branch>> LeadingHereAsync(
+        LookupStep step, EntityTypeDeclaration leaves, EntityTypeDeclaration from, IReadOnlyList<Branch> frontier, int atHop, IReadOnlyList<string> needed)
+    {
+        var next = new List<Branch>();
+        foreach (var branch in frontier)
+        {
+            var rows = await FindAsync(atHop, from, step.Relation!.Via, branch.Key, needed, maxCandidatesPerStep - next.Count + 1).ConfigureAwait(false);
+            if (next.Count + rows.Count > maxCandidatesPerStep)
+            {
+                throw new TooBroadException(atHop, step.Name, maxCandidatesPerStep);
+            }
+
+            foreach (var row in rows)
+            {
+                var key = from.Normalize(row.Key);
+                trace?.Add(from.Name, key, ReadStatus.Read);
+                next.Add(new Branch(key, [.. branch.Hops, new Hop(step.Name, new EntityKey(leaves.Name, branch.Key), new EntityKey(from.Name, row.Key)) { Source = Read(from, row) }], row));
+            }
+        }
+
+        return next;
+    }
 
     /// <summary>
     /// A step taken through the partitions, for every branch. Walked backwards: in each partition, the entities whose
@@ -340,18 +413,50 @@ internal sealed class LookupWalk(
         return (next, false);
     }
 
-    /// <summary>The rows of <paramref name="type"/> whose field holds the value, with the record columns — at most <paramref name="limit"/>.</summary>
-    private async Task<IReadOnlyList<SourceRow>> FindAsync(
-        EntityTypeDeclaration type,
-        FieldMatch where,
-        int limit)
+    /// <summary>The rows of <paramref name="type"/> whose field holds the value, with the record columns and <paramref name="fields"/> — at most <paramref name="limit"/>.</summary>
+    private Task<IReadOnlyList<SourceRow>> FindAsync(int atHop, EntityTypeDeclaration type, string field, string value, IReadOnlyList<string> fields, int limit) =>
+        EntitiesAsync(atHop, type, session => session.FindAsync(type.Table, type.Key, type.Fields[field], value, Columns(type, fields), limit, cancellationToken));
+
+    /// <summary>
+    /// The rows of <paramref name="type"/> that have the words in a field it is called by, each once whichever of them it is —
+    /// more than the limit of candidates when there are.
+    /// </summary>
+    private async Task<IReadOnlyList<SourceRow>> SearchAsync(EntityTypeDeclaration type, string words, IReadOnlyList<string> fields)
     {
-        trace?.Wait(type.System, 0);
-        var session = await SessionAsync(type.System).ConfigureAwait(false);
-        var rows = await session.FindAsync(type.Table, type.Key, type.Fields[where.Field], where.Value, [.. type.Record ?? []], limit, cancellationToken).ConfigureAwait(false);
-        trace?.Came();
-        return rows;
+        var found = new Dictionary<string, SourceRow>(StringComparer.Ordinal);
+        foreach (var field in type.Called!)
+        {
+            var rows = await EntitiesAsync(0, type, session => session is ISearchedSource searched
+                ? searched.SearchAsync(type.Table, type.Key, type.Fields[field], words, Columns(type, fields), maxCandidatesPerStep + 1, cancellationToken)
+                : throw new UnsearchedSourceException(type.Name, type.System)).ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                found.TryAdd(type.Normalize(row.Key), row);
+            }
+
+            if (found.Count > maxCandidatesPerStep)
+            {
+                break;
+            }
+        }
+
+        return [.. found.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Value)];
     }
+
+    /// <summary>Rows read as entities of <paramref name="type"/>: rows that share a key are none — by key, each would be read as the other.</summary>
+    private async Task<IReadOnlyList<SourceRow>> EntitiesAsync(int atHop, EntityTypeDeclaration type, Func<ISourceSession, ValueTask<IReadOnlyList<SourceRow>>> read)
+    {
+        trace?.Wait(type.System, atHop);
+        var rows = await read(await SessionAsync(type.System).ConfigureAwait(false)).ConfigureAwait(false);
+        trace?.Came();
+        return rows.Select(row => type.Normalize(row.Key)).Distinct(StringComparer.Ordinal).Count() == rows.Count
+            ? rows
+            : throw new AmbiguousKeyException(type.Name, type.Key);
+    }
+
+    /// <summary>The columns of <paramref name="fields"/> and, beside them, the record's: the answer cites the record a row is.</summary>
+    private static List<string> Columns(EntityTypeDeclaration type, IReadOnlyList<string> fields) =>
+        [.. fields.Select(f => type.Fields[f]).Concat(type.Record ?? []).Distinct(StringComparer.Ordinal)];
 
     private async Task<ISourceSession> SessionAsync(string system)
     {
@@ -374,8 +479,7 @@ internal sealed class LookupWalk(
         trace?.Wait(type.System, atHop);
         var session = await SessionAsync(type.System).ConfigureAwait(false);
 
-        // The record columns are read beside the asked ones: the answer cites the record a row is.
-        var columns = fields.Select(f => type.Fields[f]).Concat(type.Record ?? []).Distinct(StringComparer.Ordinal).ToList();
+        var columns = Columns(type, fields);
         IReadOnlyList<SourceRow> rows;
         trace?.Ask(type.Name, key);
         try
@@ -433,16 +537,13 @@ internal sealed class LookupWalk(
     /// not put the document's value there (the row cites that document, and the projection lists the column as left out for it),
     /// which is no fact about the field and is said as read and not stated.
     /// </summary>
-    /// <param name="readAt">When the row came back from its source — taken as each read returns, so a walk that
-    /// crosses systems says when each one was read.</param>
-    /// <param name="asOf">Up to when what was read is current, where it is a copy of the source; null for the source itself.</param>
-    private static void Answer(
-        EntityTypeDeclaration type, SourceRow row, DateTimeOffset readAt, DateTimeOffset? asOf, SourceProjection? projection, SkippedFields skipped,
-        IReadOnlyList<string> read, IReadOnlyList<Hop> hops, List<Claim> claims, List<UnreadField> unread)
+    private void Answer(
+        EntityTypeDeclaration type, SourceRow row, SourceProjection? projection, SkippedFields skipped,
+        IReadOnlyList<Hop> hops, List<Claim> claims, List<UnreadField> unread)
     {
         var entity = new EntityKey(type.Name, row.Key);
-        var source = new SourceRecord(type.System, type.Table, RecordOf(type, row)) { ReadAt = readAt, AsOf = asOf, Projection = projection };
-        foreach (var field in read)
+        var source = Read(type, row) with { Projection = projection };
+        foreach (var field in plan.Read)
         {
             var column = type.Fields[field];
             var value = row.Values[column];
@@ -454,7 +555,7 @@ internal sealed class LookupWalk(
 
             claims.Add(new Claim(entity, field, value, [source], [[.. hops]])
             {
-                FieldKind = type.Kinds?.TryGetValue(field, out var kind) == true ? kind : null,
+                FieldKind = KindOf(type, field),
             });
         }
     }
@@ -471,6 +572,9 @@ internal sealed class LookupWalk(
     /// <summary>Whether <paramref name="column"/> is empty because the projection could not put the document's value there.</summary>
     private static bool LeftOut(EntityTypeDeclaration type, SourceRow row, string column, SkippedFields skipped) =>
         IsEmpty(row.Values[column]) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => Text(row.Values[c]) is { } document && skipped.Holds(document, column));
+
+    private static FieldKind? KindOf(EntityTypeDeclaration type, string field) =>
+        type.Kinds?.TryGetValue(field, out var kind) == true ? kind : null;
 
     private static bool IsEmpty(JsonElement value) => value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
 
@@ -525,7 +629,7 @@ internal sealed class LookupWalk(
 
     /// <summary>The record <paramref name="row"/> is, as read from its source just now.</summary>
     private SourceRecord Read(EntityTypeDeclaration type, SourceRow row) =>
-        new(type.System, type.Table, RecordOf(type, row)) { ReadAt = time.GetUtcNow(), AsOf = AsOf(type) };
+        new(type.System, type.Table, RecordOf(type, row)) { ReadAt = time.GetUtcNow(), AsOf = AsOf(type), VisibleTo = sessions.VisibleTo(type.System) };
 
     /// <summary>Up to when what was read of <paramref name="type"/>'s table is current, where its session reads a copy; null for a source read itself.</summary>
     private DateTimeOffset? AsOf(EntityTypeDeclaration type) =>

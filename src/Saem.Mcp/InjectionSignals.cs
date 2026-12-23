@@ -46,29 +46,42 @@ internal static partial class InjectionSignals
 
     /// <summary>
     /// The signals of every claim whose value carries text — a string, or strings nested in an array or an object (a multi-choice
-    /// field, a free-form one), property names included — as <c>[{ claim, signals }]</c> by claim index; null when no claim
-    /// carries any — so a clean answer carries no <c>_meta</c> entry at all.
+    /// field, a free-form one), property names included — as <c>[{ claim, signals }]</c> by claim index, and of every candidate and the
+    /// entity a start was found as, <c>[{ candidate, field, signals }]</c> and <c>[{ startedAt, signals }]</c>, whose names are as much a
+    /// source's text; null when none carries any — so a clean answer carries no <c>_meta</c> entry at all.
     /// </summary>
     public static JsonArray? For(LookupAnswer answer)
     {
-        if (answer is not Answered answered)
-        {
-            return null;
-        }
-
         var marked = new JsonArray();
-        for (var i = 0; i < answered.Claims.Count; i++)
+        void Mark(JsonElement value, JsonObject where)
         {
             var signals = new HashSet<string>(StringComparer.Ordinal);
-            Collect(answered.Claims[i].Value, signals, depth: 0);
+            Collect(value, signals, depth: 0);
             if (signals.Count > 0)
             {
-                marked.Add(new JsonObject
-                {
-                    ["claim"] = i,
-                    ["signals"] = new JsonArray([.. Named.Where(signals.Contains).Select(s => (JsonNode)s)]),
-                });
+                where["signals"] = new JsonArray([.. Named.Where(signals.Contains).Select(s => (JsonNode)s)]);
+                marked.Add(where);
             }
+        }
+
+        var claims = (answer as Answered)?.Claims ?? [];
+        for (var i = 0; i < claims.Count; i++)
+        {
+            Mark(claims[i].Value, new JsonObject { ["claim"] = i });
+        }
+
+        var candidates = (answer as Candidates)?.Entities ?? [];
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            foreach (var field in candidates[i].Fields ?? [])
+            {
+                Mark(field.Value, new JsonObject { ["candidate"] = i, ["field"] = field.Field });
+            }
+        }
+
+        foreach (var field in answer.StartedAt?.Fields ?? [])
+        {
+            Mark(field.Value, new JsonObject { ["startedAt"] = field.Field });
         }
 
         return marked.Count > 0 ? marked : null;
