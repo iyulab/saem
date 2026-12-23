@@ -304,8 +304,19 @@ group's store — rates only, no record value; every pass scores with that fit, 
 from pass to pass, and leaves the identity out, saying so, while no fit is kept or the rule has changed
 since. Between two types, two rows of one type are never paired. A rule-settled identity's things are what
 its match pairs join, and a pass says how many pairs it left undecided between the thresholds; for one a person settles, every pair scored a match or undecided is a candidate for
-that person. Every pair of the two types is compared, so a type of many thousands of rows is slow to
-score. The groups a lookup can start from are not built yet.
+that person. Every pair of the two types is compared, and the pass says how many; past twenty million pairs a
+fit or a pass compares none and says why. For types that large the rule declares `blocks` — alternatives,
+each a set of its compared field pairs — and only the pairs that hold the same values on every field of one block are scored:
+
+```json
+"blocks": [ [ { "first": "bizNo", "second": "regNo" } ], [ { "first": "name", "second": "name" }, { "first": "city", "second": "town" } ] ]
+```
+
+What the blocks do not reach is never scored, and nothing can say it was missed: a true pair whose number and name were both
+typed differently stays two things in silence. So use at least two blocks that would not fail together. Two also let the
+fit see each field — how often one thing's records agree on a field is fitted on the pairs of a block that does not name it, and how often two
+things' do on pairs drawn from all, so choosing pairs that agree does not make agreement look common. The fit names any field it had to assume.
+The groups a lookup can start from are not built yet.
 
 A path crosses an identity by its name, from either of its types to the other (or to the same type, for
 duplicates): the step asks the identities filed for the person's groups which entities are one thing with

@@ -19,11 +19,12 @@ internal static class FitRun
           --identity <name>              The declared identity by a linkage rule to fit.
 
         Both of the identity's types are read whole, as the group's account, the compared columns only. How often each
-        compared field agrees on pairs that are one thing and on pairs that are two is fitted over every pair (two
-        rows of one type are never a pair when the identity joins two), and kept in the group's store — rates only,
+        compared field agrees on pairs that are one thing and on pairs that are two is fitted over every pair the rule
+        scores (two rows of one type are never a pair when the identity joins two), and kept in the group's store — rates only,
         no value any record holds. A pass scores the identity with the kept fit and leaves it out, saying so, while
         none is kept or the rule has changed since. A fit the records could not support (too few pairs to tell a
-        match from a non-match) is not kept: exit status 1.
+        match from a non-match) is not kept: exit status 1. Too many pairs to compare in one run is an error that says
+        how many; blocks declared on the rule narrow them.
         """;
 
     /// <summary>Splits <c>--identity</c> from the pass's arguments.</summary>
@@ -67,8 +68,15 @@ internal static class FitRun
         await store.KeepFitAsync(ontology, fit, cancellationToken).ConfigureAwait(false);
         var converged = parameters.Status == EstimationStatus.Converged ? "converged" : "did not converge within the rounds allowed — kept, check its scores";
         await output.WriteLineAsync(
-            $"group {group}: '{identity}' fitted on {fit.Records} entities — {converged}; " +
+            $"group {group}: '{identity}' fitted on {fit.Records} entities, {fit.Pairs} pair(s) — {converged}; " +
             $"a pair is one thing a priori with probability {parameters.MatchPrior:0.####}. Kept for the next pass.", cancellationToken).ConfigureAwait(false);
+        if (fit.Assumed is { Count: > 0 } assumed)
+        {
+            await output.WriteLineAsync(
+                $"group {group}: the pairs the blocks reach cannot show how often one thing's records agree on {string.Join(", ", assumed.Select(f => $"'{f}'"))} — taken as {IdentityLinker.AssumedAgreement:0.00}. " +
+                "A block that leaves such a field and at least one more free lets it be fitted.", cancellationToken).ConfigureAwait(false);
+        }
+
         return true;
     }
 }

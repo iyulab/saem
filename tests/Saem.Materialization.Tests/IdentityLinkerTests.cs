@@ -71,10 +71,10 @@ public sealed class IdentityLinkerTests
         var ontology = With(IdentityDecision.Automatic);
         var fit = await FitAsync(ontology);
         var skipped = new List<LinkageSkip>();
-        var undecided = new List<UndecidedPairs>();
+        var scored = new List<ScoredPairs>();
 
         var clusters = await new IdentityLinker(ontology, Iris)
-            .ScoreAsync(Sources(), new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, skipped.Add, null, undecided.Add, TestContext.Current.CancellationToken)
+            .ScoreAsync(Sources(), new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, skipped.Add, null, scored.Add, TestContext.Current.CancellationToken)
             .ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(skipped);
@@ -82,8 +82,8 @@ public sealed class IdentityLinkerTests
         var given = await new IdentityLinker(With(IdentityDecision.Confirmed), Iris)
             .ScoreAsync(Sources(), new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, cancellationToken: TestContext.Current.CancellationToken)
             .ToListAsync(TestContext.Current.CancellationToken);
-        Assert.Equal([new UndecidedPairs("same_supplier", given.Count(c => c.Grounds![0].Score < 4))], undecided);
-        Assert.True(undecided[0].Pairs >= 1);
+        Assert.Equal([new ScoredPairs("same_supplier", 144, given.Count(c => c.Grounds![0].Score < 4))], scored);
+        Assert.True(scored[0].Undecided >= 1);
         Assert.Equal(24, fit.Records);
         // S-6 and S-9's vendors are spelt past the name's threshold: the number alone leaves them undecided, so a rule
         // that settles alone joins neither.
@@ -170,5 +170,101 @@ public sealed class IdentityLinkerTests
             [Supplier, Vendor, new IdentityDeclaration("same", "Supplier", "Vendor", IdentityDecision.Automatic) { Match = [new FieldPair("bizNo", "regNo")] }]);
         await Assert.ThrowsAsync<ArgumentException>(() =>
             new IdentityLinker(byFields, Iris).FitAsync(sources, "same", Now, TestContext.Current.CancellationToken));
+    }
+
+    private static readonly IReadOnlyList<FieldPair> ByNumber = [new("bizNo", "regNo")];
+
+    private static readonly IReadOnlyList<FieldPair> ByName = [new("name", "name")];
+
+    private static Task<List<IdentityCluster>> ScoreAsync(Ontology.Ontology ontology, Sessions sources, LinkageFit fit, Action<ScoredPairs>? scored = null) =>
+        new IdentityLinker(ontology, Iris)
+            .ScoreAsync(sources, new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, null, null, scored, TestContext.Current.CancellationToken)
+            .ToListAsync(TestContext.Current.CancellationToken).AsTask();
+
+    private static Ontology.Ontology WithCity(params IReadOnlyList<FieldPair>[] blocks) => Ontology.Ontology.Create(
+        [
+            Supplier with { Fields = new Dictionary<string, string>(Supplier.Fields) { ["city"] = "sup_city" } },
+            Vendor with { Fields = new Dictionary<string, string>(Vendor.Fields) { ["town"] = "town" } },
+            Names with { Compare = [.. Names.Compare, new LinkageComparison("city", "town")], Blocks = blocks.Length == 0 ? null : blocks },
+            Same(IdentityDecision.Automatic),
+        ]);
+
+    // Four hundred companies kept in both systems, some misspelt and some with a number typed wrong, and as many again on each side alone.
+    private static Sessions Many()
+    {
+        static string Name(int n) => $"{Companies[n % 12]} {(char)('A' + n / 12 % 26)}{(char)('A' + n / 312)}{n * 7919 % 1000:000}";
+        return new(new()
+        {
+            ["mes/suppliers"] = [.. Enumerable.Range(0, 800).Select(n => Row($"S-{n}", ("sup_name", Name(n)), ("biz_no", $"{n:0000}-1"), ("sup_city", $"City {n % 11}")))],
+            ["erp/vendors"] =
+            [
+                .. Enumerable.Range(0, 400).Select(n => Row($"V-{n}",
+                    ("vendor_name", n % 5 == 0 ? Name(n) + " Co" : Name(n)),
+                    ("reg_no", n % 9 == 1 ? $"{n:0000}-7" : $"{n:0000}-1"),
+                    ("town", n % 7 == 3 ? "elsewhere" : $"City {n % 11}"))),
+                .. Enumerable.Range(800, 400).Select(n => Row($"V-{n}", ("vendor_name", Name(n)), ("reg_no", $"{n:0000}-1"), ("town", $"City {n % 11}"))),
+            ],
+        });
+    }
+
+    [Fact]
+    public async Task Blocks_score_only_the_pairs_they_reach_and_join_no_two_things()
+    {
+        var every = WithCity();
+        var blocked = WithCity(ByNumber, ByName);
+        var everyFit = await new IdentityLinker(every, Iris).FitAsync(Many(), "same_supplier", Now, TestContext.Current.CancellationToken);
+        var blockedFit = await new IdentityLinker(blocked, Iris).FitAsync(Many(), "same_supplier", Now, TestContext.Current.CancellationToken);
+        var scored = new List<ScoredPairs>();
+
+        Assert.Equal(800 * 800, everyFit.Pairs);
+        Assert.Equal(400 - 45 + 320, blockedFit.Pairs);
+        Assert.Empty(blockedFit.Assumed!);
+        Assert.NotEqual(everyFit.Rule, blockedFit.Rule);
+        var found = await ScoreAsync(blocked, Many(), blockedFit, scored.Add);
+        Assert.Equal(400 - 9, Assert.Single(scored).Scored);
+
+        // Each rate comes from the block that leaves the field free: about one number in nine was typed wrong, one name in five added to.
+        Assert.InRange(blockedFit.Parameters.MLevelProbabilities["bizNo=regNo"][^1], 0.8, 0.95);
+        Assert.True(blockedFit.Parameters.ULevelProbabilities["bizNo=regNo"][^1] < 0.01, "two companies' numbers do not agree by chance, however the pairs scored were chosen");
+
+        // Every company whose number agrees is found and nothing else is joined. One whose number was typed wrong is reached by its
+        // name but left undecided: so many names here start alike that a name and a city are not enough.
+        Assert.Equal(
+            Enumerable.Range(0, 400).Where(n => n % 9 != 1).Select(n => $"{S(n)} {V(n)}").Order(StringComparer.Ordinal),
+            found.Select(c => string.Join(' ', c.Members)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_field_the_blocks_cannot_show_is_taken_and_told_not_fitted()
+    {
+        var ontology = With(IdentityDecision.Automatic, Names with { Blocks = [ByNumber] });
+        var fit = await FitAsync(ontology);
+
+        Assert.Equal(10, fit.Pairs);
+        // The name is left free alone: one field cannot tell one thing misspelt from two things.
+        Assert.Equal(["bizNo=regNo", "name=name"], fit.Assumed!);
+        Assert.Equal(IdentityLinker.AssumedAgreement, fit.Parameters.MLevelProbabilities["bizNo=regNo"][^1], 9);
+
+        // The vendor that shares only a supplier's name is no longer a pair at all.
+        Assert.DoesNotContain(await ScoreAsync(ontology, Sources(), fit), c => c.Members.Contains(V(10)));
+    }
+
+    [Fact]
+    public async Task Too_many_pairs_are_refused_before_the_first_is_compared()
+    {
+        var every = With(IdentityDecision.Automatic);
+        var fit = await FitAsync(every);
+        var small = new IdentityLinker(every, Iris) { MaxPairs = 143 };
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => small.FitAsync(Sources(), "same_supplier", Now, TestContext.Current.CancellationToken));
+        Assert.Contains("144", refused.Message, StringComparison.Ordinal);
+
+        var skipped = new List<LinkageSkip>();
+        Assert.Empty(await small.ScoreAsync(Sources(), new Dictionary<string, LinkageFit> { ["same_supplier"] = fit }, skipped.Add, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("declare blocks on 'supplier-names'", Assert.Single(skipped).Reason, StringComparison.Ordinal);
+
+        // The same limit holds a rule with blocks to what they reach.
+        var blocked = With(IdentityDecision.Automatic, Names with { Blocks = [ByNumber] });
+        await new IdentityLinker(blocked, Iris) { MaxPairs = 10 }.FitAsync(Sources(), "same_supplier", Now, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new IdentityLinker(blocked, Iris) { MaxPairs = 9 }.FitAsync(Sources(), "same_supplier", Now, TestContext.Current.CancellationToken));
     }
 }

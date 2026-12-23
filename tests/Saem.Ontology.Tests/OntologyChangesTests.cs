@@ -239,6 +239,11 @@ public sealed class OntologyChangesTests
         Assert.Empty(OntologyChanges.Between(before, Ontology.Create(
             [.. Before.EntityTypes.Values, .. Before.Relations.Values, rule with { Compare = [new LinkageComparison("name", "name", LinkageMethod.JaroWinkler, [0.9])] }, other])));
 
+        // Which pairs are scored decides what is found; the order a block names its fields in does not.
+        Ontology Blocked(params FieldPair[] block) => Ontology.Create([rule with { Compare = [.. rule.Compare, .. other.Compare], Blocks = [block] }]);
+        Assert.Empty(OntologyChanges.Between(Blocked(new("name", "name"), new("item", "item")), Blocked(new("item", "item"), new("name", "name"))));
+        Assert.Equal(ChangeKind.Breaking, Assert.Single(OntologyChanges.Between(Blocked(new("name", "name"), new("item", "item")), Blocked(new FieldPair("name", "name")))).Kind);
+
         Assert.Equal(
             [
                 new OntologyChange(ChangeKind.Breaking, "linkage codes", "removed"),

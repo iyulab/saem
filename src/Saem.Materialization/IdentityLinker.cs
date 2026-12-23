@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Eyu.Core.Linkage;
 using Eyu.Core.Records;
@@ -25,17 +27,30 @@ namespace Saem.Materialization;
 /// <param name="Parameters">The fitted parameters.</param>
 /// <param name="Records">How many entities the fit read, of both types.</param>
 /// <param name="FittedAt">When the fit ran.</param>
-public sealed record LinkageFit(string Identity, string Rule, FieldLinkageParameters Parameters, int Records, DateTimeOffset FittedAt);
+public sealed record LinkageFit(string Identity, string Rule, FieldLinkageParameters Parameters, int Records, DateTimeOffset FittedAt)
+{
+    /// <summary>How many pairs the fit compared, a pair two blocks reach counted once for each; null on a fit read back from a store, which keeps the parameters only.</summary>
+    public long? Pairs { get; init; }
+
+    /// <summary>
+    /// The compared fields whose agreement among pairs that are one thing the blocks' pairs could not show — every block names
+    /// them, so every scored pair agrees there, or a block leaves them free alone, and one field cannot tell a match that
+    /// disagrees from two things: taken as <see cref="IdentityLinker.AssumedAgreement"/>.
+    /// Null on a fit read back from a store.
+    /// </summary>
+    public IReadOnlyList<string>? Assumed { get; init; }
+}
 
 /// <summary>Why an identity by a linkage rule was left out of a pass.</summary>
 /// <param name="Identity">The identity, as the ontology names it.</param>
 /// <param name="Reason">Why, in a sentence that names no entity.</param>
 public sealed record LinkageSkip(string Identity, string Reason);
 
-/// <summary>How many pairs a rule-settled identity's rule could not decide in one pass: scored between its thresholds, so joined to nothing.</summary>
+/// <summary>How many pairs one pass scored for an identity by a linkage rule, and how many of them the rule could not decide.</summary>
 /// <param name="Identity">The identity, as the ontology names it.</param>
-/// <param name="Pairs">How many.</param>
-public sealed record UndecidedPairs(string Identity, int Pairs);
+/// <param name="Scored">How many pairs were scored: every pair, or those the rule's blocks reach.</param>
+/// <param name="Undecided">How many scored between the thresholds: joined to nothing by an identity the rule settles, a person's to judge otherwise.</param>
+public sealed record ScoredPairs(string Identity, int Scored, int Undecided);
 
 /// <summary>
 /// Scores the identities that name a linkage rule: reads both types whole with the group's account, the
@@ -50,24 +65,194 @@ public sealed record UndecidedPairs(string Identity, int Pairs);
 /// person — no pair is one thing until a person says so (<see cref="IdentityJudgments"/>).
 /// </para>
 /// <para>
-/// Every pair of the two types is compared, so the cost grows with the product of their sizes; a type of many
-/// thousands of rows wants blocking first, which this does not yet do.
+/// Without blocks (<see cref="LinkageDeclaration.Blocks"/>) every pair of the two types is compared, so the cost grows with
+/// the product of their sizes. Past <see cref="MaxPairs"/> nothing is compared and the reason says so — with blocks or
+/// without, before the first pair rather than by running out of memory.
 /// </para>
 /// </summary>
 public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
 {
+    /// <summary>
+    /// How often a true pair is taken to agree on a field the blocks' pairs cannot show it for (<see cref="LinkageFit.Assumed"/>).
+    /// </summary>
+    public const double AssumedAgreement = 0.9;
+
+    private const int NonMatchSample = 100_000;
+
+    /// <summary>The most pairs one identity's fit or pass compares, twenty million unless set: about what one run holds in memory.</summary>
+    public long MaxPairs { get; init; } = 20_000_000;
+
     /// <summary>Fits <paramref name="identity"/>'s rule to what the sessions read.</summary>
     /// <exception cref="ArgumentException">The identity is not declared, or names no linkage rule.</exception>
-    /// <exception cref="InvalidOperationException">No pair could be compared: fewer than two entities, or none of each type.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// No pair could be compared: fewer than two entities, none of each type, or none any block reaches — or there are more
+    /// than <see cref="MaxPairs"/>.
+    /// </exception>
     public async Task<LinkageFit> FitAsync(ISourceSessions sessions, string identity, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         var (declared, rule) = Linked(identity);
         var records = await ReadAsync(sessions, declared, rule, null, cancellationToken).ConfigureAwait(false);
+        if (TooMany(rule, records) is { } reason)
+        {
+            throw new InvalidOperationException($"'{declared.Name}' cannot be fitted: {reason}.");
+        }
+
+        if (rule.Blocks is not null)
+        {
+            return FitBlocked(rule, records) is { } blocked
+                ? new LinkageFit(declared.Name, RuleOf(declared, rule), blocked.Parameters, records.All.Count, now) { Pairs = blocked.Pairs, Assumed = blocked.Assumed }
+                : throw new InvalidOperationException($"'{declared.Name}' has no pair to fit on: no block of its rule reaches an entity on both sides of the identity.");
+        }
+
         var analysis = LinkagePipeline.Analyze(records.All, [], Options(rule), cannotLink: records.CannotLink);
         return analysis.Parameters is { } fitted
-            ? new LinkageFit(declared.Name, RuleOf(declared, rule), fitted, records.All.Count, now)
+            ? new LinkageFit(declared.Name, RuleOf(declared, rule), fitted, records.All.Count, now) { Pairs = analysis.PairLinkages.Count, Assumed = [] }
             : throw new InvalidOperationException($"'{declared.Name}' has no pair to fit on: it needs entities on both sides of the identity.");
+    }
+
+    /// <summary>
+    /// The parameters of a rule with blocks. Blocked pairs are chosen for agreeing, so neither rate can be read off them as
+    /// off every pair: how often two different things agree is counted over pairs drawn from all of them, blocked or not, and how often
+    /// one thing's two entities do is fitted block by block, each on the fields it does not name — its own
+    /// always agree there — and averaged over the blocks by the matches each found. A field no block could fit keeps <see cref="AssumedAgreement"/>.
+    /// </summary>
+    private static (FieldLinkageParameters Parameters, long Pairs, IReadOnlyList<string> Assumed)? FitBlocked(LinkageDeclaration rule, Records records)
+    {
+        var options = Options(rule);
+        var nonMatch = NonMatchAgreement(records, options);
+        if (nonMatch.Count == 0)
+        {
+            return null;
+        }
+
+        var any = FieldLinkageParameters.FromNonMatchAgreement(nonMatch, AssumedAgreement, 0.5);
+        var byId = records.All.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var found = new Dictionary<string, (double[] Sum, double Weight)>(StringComparer.Ordinal);
+        var (pairs, matches) = (0L, 0.0);
+        var statuses = new List<EstimationStatus>();
+        foreach (var block in options.BlockingRules!)
+        {
+            var reached = LinkagePipeline.Analyze(records.All, [], any, options with { BlockingRules = [block] }, cannotLink: records.CannotLink).PairLinkages;
+            pairs += reached.Count;
+            var vectors = reached
+                .Select(p => (IReadOnlyDictionary<string, FieldAgreementLevel>)FieldComparator.Compare(byId[p.RecordIdA], byId[p.RecordIdB], options)
+                    .Where(f => !block.Contains(f.Key) && nonMatch.ContainsKey(f.Key)).ToDictionary(StringComparer.Ordinal))
+                .Where(v => v.Count > 0)
+                .ToList();
+            if (vectors.Count == 0 || nonMatch.Keys.Count(f => !block.Contains(f)) < 2)
+            {
+                continue;
+            }
+
+            var fitted = FellegiSunterEstimator.Estimate(vectors, options.MaxIterations, options.ConvergenceTolerance, nonMatch);
+            statuses.Add(fitted.Status);
+            if (fitted.Status == EstimationStatus.HeuristicDefault)
+            {
+                continue;
+            }
+
+            var weight = fitted.MatchPrior * vectors.Count;
+            matches += weight;
+            foreach (var (field, levels) in fitted.MLevelProbabilities.Where(m => vectors.Any(v => v.ContainsKey(m.Key))))
+            {
+                var (sum, total) = found.TryGetValue(field, out var so) ? so : (new double[levels.Count], 0);
+                found[field] = ([.. sum.Zip(levels, (s, l) => s + weight * l)], total + weight);
+            }
+        }
+
+        if (pairs == 0)
+        {
+            return null;
+        }
+
+        var fittedStatus = found.Count == 0 ? EstimationStatus.HeuristicDefault
+            : statuses.All(s => s is EstimationStatus.Converged or EstimationStatus.HeuristicDefault) ? EstimationStatus.Converged
+            : statuses.First(s => s is not (EstimationStatus.Converged or EstimationStatus.HeuristicDefault));
+        var parameters = new FieldLinkageParameters(
+            nonMatch.ToDictionary(
+                u => u.Key,
+                u => found.TryGetValue(u.Key, out var m) ? [.. m.Sum.Select(s => s / m.Weight)] : any.MLevelProbabilities[u.Key],
+                StringComparer.Ordinal),
+            nonMatch,
+            found.Count == 0 ? 0.5 : Math.Clamp(matches / pairs, 1e-9, 1 - 1e-9),
+            fittedStatus);
+        return (parameters, pairs, [.. nonMatch.Keys.Where(f => !found.ContainsKey(f)).Order(StringComparer.Ordinal)]);
+    }
+
+    /// <summary>
+    /// How often each compared field reaches each agreement level on pairs drawn from all an identity could join — nearly all of them two
+    /// things — each level counted half a pair more than was seen, so a rate is never nought. The draw is the same for the same records.
+    /// </summary>
+    private static Dictionary<string, IReadOnlyList<double>> NonMatchAgreement(Records records, LinkageOptions options)
+    {
+        var (first, second) = (records.First, records.Within ? records.First : records.Second);
+        var counts = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        void Count(RawRecord a, RawRecord b)
+        {
+            foreach (var (field, level) in FieldComparator.Compare(a, b, options))
+            {
+                if (!counts.TryGetValue(field, out var byLevel))
+                {
+                    counts[field] = byLevel = new double[level.Count];
+                    Array.Fill(byLevel, 0.5);
+                }
+
+                byLevel[level.Rank]++;
+            }
+        }
+
+        if (records.Pairs <= NonMatchSample)
+        {
+            for (var i = 0; i < first.Count; i++)
+            {
+                for (var j = records.Within ? i + 1 : 0; j < second.Count; j++)
+                {
+                    Count(first[i], second[j]);
+                }
+            }
+        }
+        else
+        {
+            var random = new Random(0);
+            for (var drawn = 0; drawn < NonMatchSample; drawn++)
+            {
+                var i = random.Next(first.Count);
+                var j = random.Next(records.Within ? second.Count - 1 : second.Count);
+                Count(first[i], second[records.Within && j >= i ? j + 1 : j]);
+            }
+        }
+
+        return counts.ToDictionary(c => c.Key, c => (IReadOnlyList<double>)[.. c.Value.Select(n => n / c.Value.Sum())], StringComparer.Ordinal);
+    }
+
+    /// <summary>Why this rule would compare more pairs than <see cref="MaxPairs"/>, or null when it would not.</summary>
+    private string? TooMany(LinkageDeclaration rule, Records records)
+    {
+        if (rule.Blocks is not { } blocks)
+        {
+            return records.Pairs <= MaxPairs ? null
+                : string.Create(CultureInfo.InvariantCulture, $"its rule scores every pair, {records.Pairs:N0} of them, over the {MaxPairs:N0} one run compares — declare blocks on '{rule.Name}'");
+        }
+
+        // Counted by value before a pair is made. A pair two blocks reach counts twice, so this errs on the side of refusing.
+        var reached = 0L;
+        foreach (var block in blocks)
+        {
+            string? Value(RawRecord record)
+            {
+                var values = block.Select(p => record.Fields[Label(p.First, p.Second)]?.Trim().Normalize(NormalizationForm.FormKC).ToUpperInvariant()).ToList();
+                return values.Any(string.IsNullOrEmpty) ? null : string.Join('\u0000', values);
+            }
+
+            var first = records.First.Select(Value).OfType<string>().CountBy(v => v, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+            reached += records.Within
+                ? first.Values.Sum(n => (long)n * (n - 1) / 2)
+                : records.Second.Select(Value).OfType<string>().Sum(v => (long)first.GetValueOrDefault(v));
+        }
+
+        return reached <= MaxPairs ? null
+            : string.Create(CultureInfo.InvariantCulture, $"the blocks of '{rule.Name}' reach {reached:N0} pairs, over the {MaxPairs:N0} one run compares — name a narrower block");
     }
 
     /// <summary>
@@ -85,14 +270,14 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
     /// <summary>
     /// The clusters of every identity by a linkage rule, as <see cref="ScoreAsync(ISourceSessions, IReadOnlyDictionary{string, LinkageFit}, Action{LinkageSkip}?, CancellationToken)"/>
     /// scores them; <paramref name="read"/> is told the IRI of every entity whose row was read for an identity that was scored, and
-    /// <paramref name="undecided"/>, for an identity the rule settles, how many pairs it left between its thresholds — they join nothing, and nothing else says so.
+    /// <paramref name="scored"/>, per identity, how many pairs were scored and how many were left between the thresholds — nothing else says so.
     /// </summary>
     public async IAsyncEnumerable<IdentityCluster> ScoreAsync(
         ISourceSessions sessions,
         IReadOnlyDictionary<string, LinkageFit> fits,
         Action<LinkageSkip>? skipped,
         Action<string>? read,
-        Action<UndecidedPairs>? undecided = null,
+        Action<ScoredPairs>? scored = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sessions);
@@ -114,12 +299,14 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
             }
 
             var records = await ReadAsync(sessions, identity, rule, read, cancellationToken).ConfigureAwait(false);
-            var analysis = LinkagePipeline.Analyze(records.All, [], fit.Parameters, Options(rule), cannotLink: records.CannotLink);
-            var between = analysis.PairLinkages.Count(p => p.Classification == LinkageClassification.GrayZone);
-            if (identity.Decision == IdentityDecision.Automatic && between > 0)
+            if (TooMany(rule, records) is { } reason)
             {
-                undecided?.Invoke(new UndecidedPairs(identity.Name, between));
+                skipped?.Invoke(new LinkageSkip(identity.Name, reason));
+                continue;
             }
+
+            var analysis = LinkagePipeline.Analyze(records.All, [], fit.Parameters, Options(rule), cannotLink: records.CannotLink);
+            scored?.Invoke(new ScoredPairs(identity.Name, analysis.PairLinkages.Count, analysis.PairLinkages.Count(p => p.Classification == LinkageClassification.GrayZone)));
 
             foreach (var cluster in Clusters(identity, rule, analysis.PairLinkages))
             {
@@ -201,7 +388,7 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
     /// type's value of a pair's first field and the second type's of its second, under one name per pair, so the two
     /// are compared. Within one type, a pair compares a field with itself (the ontology refuses otherwise).
     /// </summary>
-    private async Task<(List<RawRecord> All, Func<RawRecord, RawRecord, bool> CannotLink)> ReadAsync(
+    private async Task<Records> ReadAsync(
         ISourceSessions sessions, IdentityDeclaration identity, LinkageDeclaration rule, Action<string>? read, CancellationToken cancellationToken)
     {
         var first = ontology.EntityTypes[identity.First];
@@ -249,9 +436,25 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
             }
         }
 
-        // Two rows of one type are two entities — their keys say so — when the identity joins two types.
-        bool CannotLink(RawRecord a, RawRecord b) => !within && sideOf[a.Id] == sideOf[b.Id];
-        return (records, CannotLink);
+        return new Records(records, sideOf, within);
+    }
+
+    /// <summary>What was read for one identity: every entity, and which of its two types each is of.</summary>
+    private sealed class Records(List<RawRecord> all, Dictionary<string, int> sideOf, bool within)
+    {
+        public List<RawRecord> All { get; } = all;
+
+        public bool Within { get; } = within;
+
+        public List<RawRecord> First { get; } = [.. all.Where(r => sideOf[r.Id] == 0)];
+
+        public List<RawRecord> Second { get; } = [.. all.Where(r => sideOf[r.Id] == 1)];
+
+        /// <summary>How many pairs the identity could join, blocks aside.</summary>
+        public long Pairs => Within ? (long)All.Count * (All.Count - 1) / 2 : (long)First.Count * Second.Count;
+
+        /// <summary>Two rows of one type are two entities — their keys say so — when the identity joins two types.</summary>
+        public bool CannotLink(RawRecord a, RawRecord b) => !Within && sideOf[a.Id] == sideOf[b.Id];
     }
 
     /// <summary>The scores <paramref name="identity"/>'s rule decides at — or <see langword="null"/> when it is matched by equal values and has none.</summary>
@@ -264,9 +467,12 @@ public sealed class IdentityLinker(Ontology.Ontology ontology, EntityIris iris)
     private static LinkageOptions Options(LinkageDeclaration rule) => new(
         MatchThreshold: ThresholdsOf(rule).Match,
         NonMatchThreshold: ThresholdsOf(rule).NonMatch,
-        FieldComparisons: rule.Compare.ToDictionary(Label, Comparison, StringComparer.Ordinal));
+        FieldComparisons: rule.Compare.ToDictionary(Label, Comparison, StringComparer.Ordinal),
+        BlockingRules: rule.Blocks?.Select(b => (IReadOnlyList<string>)[.. b.Select(p => Label(p.First, p.Second))]).ToList());
 
-    private static string Label(LinkageComparison compared) => compared.First + "=" + compared.Second;
+    private static string Label(LinkageComparison compared) => Label(compared.First, compared.Second);
+
+    private static string Label(string first, string second) => first + "=" + second;
 
     private static FieldComparison Comparison(LinkageComparison compared)
     {

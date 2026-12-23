@@ -106,6 +106,9 @@ public sealed class IdentityAndGroupingTests
                 "Linkage rule 'r' compares 'a' with 'b' more than once.",
                 "Linkage rule 'r' puts its match threshold (1) at or below its non-match threshold (1).",
                 "Linkage rule 'r' has a threshold that is not a number.",
+                "Linkage rule 'r' declares blocks and names none; leave them out to score every pair.",
+                "Linkage rule 'r' has a block that names no field.",
+                "Linkage rule 'r' has a block by 'a' and 'c', which the rule does not compare with each other.",
                 "Linkage rule 'r' is declared more than once.",
             ],
             [
@@ -118,6 +121,9 @@ public sealed class IdentityAndGroupingTests
                 .. Refused(new LinkageDeclaration("r", [new LinkageComparison("a", "b"), new LinkageComparison("a", "b", LinkageMethod.JaroWinkler)])),
                 .. Refused(Rule(new LinkageComparison("a", "b")) with { MatchThreshold = 1, NonMatchThreshold = 1 }),
                 .. Refused(Rule(new LinkageComparison("a", "b")) with { MatchThreshold = double.NaN }),
+                .. Refused(Rule(new LinkageComparison("a", "b")) with { Blocks = [] }),
+                .. Refused(Rule(new LinkageComparison("a", "b")) with { Blocks = [[]] }),
+                .. Refused(Rule(new LinkageComparison("a", "b")) with { Blocks = [[new FieldPair("a", "b"), new FieldPair("a", "c")]] }),
                 .. Refused(Rule(new LinkageComparison("a", "b")), Rule(new LinkageComparison("a", "b"))),
             ]);
     }

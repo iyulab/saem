@@ -319,7 +319,7 @@ public sealed class MaterializeCliTests
 
         var fitted = new StringWriter();
         Assert.True(await FitRun.RunAsync(linked, "same_supplier", openers, "g-plant", iris, store, DateTimeOffset.UnixEpoch, fitted, ct));
-        Assert.StartsWith("group g-plant: 'same_supplier' fitted on 24 entities — converged;", fitted.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("group g-plant: 'same_supplier' fitted on 24 entities, 144 pair(s) — converged;", fitted.ToString(), StringComparison.Ordinal);
         Assert.Equal(DateTimeOffset.UnixEpoch, (await store.FitsAsync(ct))["same_supplier"].FittedAt);
 
         var after = new StringWriter();

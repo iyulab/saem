@@ -219,7 +219,9 @@ public static class OntologyChanges
     {
         // Every identity that names the rule is scored by it, so any change can join or part what they find.
         if (!was.Compare.SequenceEqual(now.Compare, LinkageComparisons.Instance)
-            || was.MatchThreshold != now.MatchThreshold || was.NonMatchThreshold != now.NonMatchThreshold)
+            || was.MatchThreshold != now.MatchThreshold || was.NonMatchThreshold != now.NonMatchThreshold
+            || (was.Blocks is null) != (now.Blocks is null)
+            || !(was.Blocks ?? []).Select(b => b.ToHashSet()).SequenceEqual((now.Blocks ?? []).Select(b => b.ToHashSet()), HashSet<FieldPair>.CreateSetComparer()))
         {
             add(ChangeKind.Breaking, "scores what is one thing otherwise");
         }

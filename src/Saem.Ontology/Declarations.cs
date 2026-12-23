@@ -255,6 +255,16 @@ public sealed record LinkageDeclaration(string Name, IReadOnlyList<LinkageCompar
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? NonMatchThreshold { get; init; }
+
+    /// <summary>
+    /// Which pairs are scored at all, for types too large to compare every row of one with every row of the other. Each
+    /// block is a set of the rule's compared field pairs, and two entities are scored when for at least one block every
+    /// pair it names holds the same value on both, case and surrounding space aside. Blocks are alternatives: what one
+    /// misses — a misspelt name — another can catch. A pair no block reaches is never scored and nothing says so,
+    /// so a block is a statement about the records: two that are one thing hold the same value there. Omitted, every pair is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<IReadOnlyList<FieldPair>>? Blocks { get; init; }
 }
 
 /// <summary>A field of an identity's first type compared with a field of its second type, and how.</summary>

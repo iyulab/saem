@@ -444,6 +444,28 @@ public sealed class Ontology
             }
         }
 
+        if (linkage.Blocks is { Count: 0 })
+        {
+            problems.Add($"Linkage rule '{linkage.Name}' declares blocks and names none; leave them out to score every pair.");
+        }
+
+        foreach (var block in linkage.Blocks ?? [])
+        {
+            if (block is not { Count: > 0 })
+            {
+                problems.Add($"Linkage rule '{linkage.Name}' has a block that names no field.");
+                continue;
+            }
+
+            foreach (var pair in block)
+            {
+                if (pair is null || !pairs.Contains((pair.First, pair.Second)))
+                {
+                    problems.Add($"Linkage rule '{linkage.Name}' has a block by '{pair?.First}' and '{pair?.Second}', which the rule does not compare with each other.");
+                }
+            }
+        }
+
         if (linkage.MatchThreshold is { } match && linkage.NonMatchThreshold is { } nonMatch && !(match > nonMatch))
         {
             problems.Add($"Linkage rule '{linkage.Name}' puts its match threshold ({match}) at or below its non-match threshold ({nonMatch}).");
