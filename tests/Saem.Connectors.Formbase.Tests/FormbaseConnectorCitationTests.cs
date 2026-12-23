@@ -50,6 +50,21 @@ public class FormbaseConnectorCitationTests
         Assert.Equal(DocumentStanding.Retired, Assert.Single(read).Value.Standing);
     }
 
+    /// <summary>A citation of erased content has nothing left to be checked against; one of an earlier version belongs to a record that is gone.</summary>
+    [Fact]
+    public async Task A_document_whose_content_was_erased_is_missing()
+    {
+        var formbase = new FormbaseConnectorSampleDirectionTests.InMemoryFormbase();
+        var earlier = formbase.Append("workorders", new JsonObject { ["wo"] = "WO-1" }, key: "wo-1");
+        var erased = formbase.Append("workorders", new JsonObject { ["wo"] = "WO-1", ["crane"] = "C-1" }, key: "wo-1");
+        formbase.Erase(erased);
+
+        var read = await new FormbaseConnector(formbase.Client).ReadCitedAsync(WorkOrders, [earlier.ToString(), erased.ToString()], TestContext.Current.CancellationToken);
+
+        Assert.Equal((DocumentStanding.Retired, DocumentStanding.Missing), (read[earlier.ToString()].Standing, read[erased.ToString()].Standing));
+        Assert.Empty(read[erased.ToString()].Fields);
+    }
+
     [Fact]
     public async Task An_id_the_stream_does_not_hold_is_missing_and_a_document_without_a_record_key_stands()
     {

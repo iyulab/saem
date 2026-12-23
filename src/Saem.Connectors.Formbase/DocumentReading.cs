@@ -9,10 +9,10 @@ public enum DocumentStanding
     /// <summary>A later document of the same record has corrected it: the citation was true of the version it named.</summary>
     Superseded,
 
-    /// <summary>The record the document belongs to has been retired.</summary>
+    /// <summary>The record the document belongs to has been retired, or its latest version was erased.</summary>
     Retired,
 
-    /// <summary>The form type's stream holds no document with that id.</summary>
+    /// <summary>The form type's stream holds no document with that id, or its content was erased.</summary>
     Missing,
 
     /// <summary>The cited id names something a document id cannot be checked against — a row of a repeated section, which Formbase cuts and names itself.</summary>

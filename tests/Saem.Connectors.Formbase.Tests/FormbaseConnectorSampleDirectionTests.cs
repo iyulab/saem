@@ -189,6 +189,27 @@ public class FormbaseConnectorSampleDirectionTests
         Assert.Equal(["x-200", "f-1", "f-2", "f-3", "f-4", "f-5", "f-6", "f-7", "f-8", "f-9", "f-10"], fromEnd.Select(r => r.Fields["n"]));
     }
 
+    /// <summary>An erased document has nothing to sample, and when it was its record's latest the version before it does not stand again.</summary>
+    [Fact]
+    public async Task Neither_end_samples_an_erased_document_or_what_it_replaced()
+    {
+        var formbase = new InMemoryFormbase();
+        formbase.Append("workorders", new JsonObject { ["n"] = "a-1" }, key: "a");
+        var latest = formbase.Append("workorders", new JsonObject { ["n"] = "a-2" }, key: "a");
+        var superseded = formbase.Append("workorders", new JsonObject { ["n"] = "b-1" }, key: "b");
+        formbase.Append("workorders", new JsonObject { ["n"] = "b-2" }, key: "b");
+        var keyless = formbase.Append("workorders", new JsonObject { ["n"] = "c" });
+        formbase.Erase(latest);
+        formbase.Erase(superseded);
+        formbase.Erase(keyless);
+
+        foreach (var direction in new[] { SampleDirection.Oldest, SampleDirection.Newest })
+        {
+            var records = await Connector(formbase, direction).SampleAsync(WorkOrders, 10, TestContext.Current.CancellationToken);
+            Assert.Equal("b-2", Assert.Single(records).Fields["n"]);
+        }
+    }
+
     /// <summary>A record corrected after the sample's older half is the record as corrected, wherever it was first filled in.</summary>
     [Fact]
     public async Task A_record_corrected_late_is_sampled_as_corrected_and_only_once()
@@ -245,6 +266,7 @@ public class FormbaseConnectorSampleDirectionTests
     internal sealed class InMemoryFormbase : HttpMessageHandler
     {
         private readonly List<(long Watermark, Guid Id, string FormType, JsonNode? Body, string? Key, bool Retired)> _documents = [];
+        private readonly HashSet<Guid> _erased = [];
         private readonly Dictionary<string, string> _declarations = new(StringComparer.Ordinal);
 
         public InMemoryFormbase() => Client = new HttpClient(this) { BaseAddress = new Uri("http://formbase.test/") };
@@ -266,6 +288,14 @@ public class FormbaseConnectorSampleDirectionTests
             var id = Guid.NewGuid();
             _documents.Add((_documents.Count + 1, id, formType, body, key, retired));
             return id;
+        }
+
+        /// <summary>Takes a document's content out and leaves its place, as Formbase erases.</summary>
+        public void Erase(Guid id)
+        {
+            var at = _documents.FindIndex(d => d.Id == id);
+            _documents[at] = _documents[at] with { Body = null };
+            _erased.Add(id);
         }
 
         public void Declare(string formType, string declaration) => _declarations[formType] = declaration;
@@ -313,6 +343,7 @@ public class FormbaseConnectorSampleDirectionTests
                         ["body"] = d.Body?.DeepClone(),
                         ["recordKey"] = d.Key,
                         ["retired"] = d.Retired,
+                        ["erased"] = _erased.Contains(d.Id) ? new JsonObject { ["at"] = "2026-12-23T00:00:00+00:00", ["reason"] = "asked to" } : null,
                     }
                     : new JsonObject
                     {
@@ -320,6 +351,7 @@ public class FormbaseConnectorSampleDirectionTests
                         ["watermark"] = d.Watermark,
                         ["recordKey"] = d.Key,
                         ["retired"] = d.Retired,
+                        ["erased"] = _erased.Contains(d.Id) ? new JsonObject { ["at"] = "2026-12-23T00:00:00+00:00", ["reason"] = "asked to" } : null,
                         ["rows"] = RowsOf(d.Id, d.Body, sectionOf),
                         ["refusal"] = null,
                     }))]),

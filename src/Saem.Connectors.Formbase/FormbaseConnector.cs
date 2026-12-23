@@ -154,7 +154,7 @@ public sealed class FormbaseConnector(HttpClient http, string? formbaseNamespace
     /// rather than guessed from its name.
     /// <para>
     /// Records, not appends. A document that names its record (<c>recordKey</c>) replaces that record's
-    /// earlier documents, and a retirement removes the record — the same fold Formbase's own projection
+    /// earlier documents, and a retirement — or an erased latest document — removes the record — the same fold Formbase's own projection
     /// applies — so a corrected record is sampled once, as corrected, and a retired one not at all. A
     /// document without a key is a record of its own; an instance that predates record keys sends none,
     /// and every document is sampled as before. Reading from the start stops once
@@ -251,7 +251,7 @@ public sealed class FormbaseConnector(HttpClient http, string? formbaseNamespace
             {
                 if (document.RecordKey is { } key)
                 {
-                    current[key] = (document.Watermark, document.Retired);
+                    current[key] = (document.Watermark, document.Gone);
                 }
 
                 if (wanted.Contains(document.DocumentId.ToString()))
@@ -270,7 +270,7 @@ public sealed class FormbaseConnector(HttpClient http, string? formbaseNamespace
 
         foreach (var id in documentIds)
         {
-            if (!found.TryGetValue(id, out var document))
+            if (!found.TryGetValue(id, out var document) || document.Erased is not null)
             {
                 readings[id] = new DocumentReading(DocumentStanding.Missing, none);
                 continue;
@@ -321,12 +321,15 @@ public sealed class FormbaseConnector(HttpClient http, string? formbaseNamespace
                         standing.Remove(earlier);
                     }
 
-                    if (document.Retired)
+                    if (!document.Gone)
                     {
-                        continue;
+                        latestByKey[key] = document.Watermark;
                     }
+                }
 
-                    latestByKey[key] = document.Watermark;
+                if (document.Gone)
+                {
+                    continue;
                 }
 
                 standing[document.Watermark] = document;
@@ -369,7 +372,7 @@ public sealed class FormbaseConnector(HttpClient http, string? formbaseNamespace
             for (var i = stretch.Count - 1; i >= 0; i--)
             {
                 var document = stretch[i];
-                if (document.RecordKey is { } key && (!met.Add(key) || document.Retired))
+                if ((document.RecordKey is { } key && !met.Add(key)) || document.Gone)
                 {
                     continue;
                 }
@@ -447,7 +450,7 @@ public sealed class FormbaseConnector(HttpClient http, string? formbaseNamespace
         var rows = await response.Content.ReadFromJsonAsync<SectionRowPageResponse>(Json, cancellationToken).ConfigureAwait(false)
             ?? throw new FormbaseConnectorException($"Formbase answered a page of '{formType}' rows with an empty body.");
         return new DocumentPageResponse(
-            [.. rows.Documents.Select(d => new DocumentResponse(d.DocumentId, d.Watermark, default, d.RecordKey, d.Retired) { Rows = d.Rows })],
+            [.. rows.Documents.Select(d => new DocumentResponse(d.DocumentId, d.Watermark, default, d.RecordKey, d.Retired, d.Erased) { Rows = d.Rows })],
             rows.RawHead);
     }
 
@@ -552,16 +555,23 @@ public sealed class FormbaseConnector(HttpClient http, string? formbaseNamespace
 
     /// <param name="RecordKey">The record the document belongs to; absent from instances that predate record keys.</param>
     /// <param name="Retired">Whether the document retires <paramref name="RecordKey"/>; absent means it does not.</param>
-    private sealed record DocumentResponse(Guid DocumentId, long Watermark, JsonElement Body, string? RecordKey = null, bool Retired = false)
+    /// <param name="Erased">Set when the document's content was erased; absent from instances that predate erasing.</param>
+    private sealed record DocumentResponse(Guid DocumentId, long Watermark, JsonElement Body, string? RecordKey = null, bool Retired = false, ErasedResponse? Erased = null)
     {
+        /// <summary>Whether the document takes its record out: it retires it, or its content was erased — an earlier version does not stand again for either.</summary>
+        public bool Gone => Retired || Erased is not null;
+
         /// <summary>The rows the document holds for a repeated section, when it was read as a section's page.</summary>
         public IReadOnlyList<SectionRowResponse>? Rows { get; init; }
     }
 
     private sealed record SectionRowPageResponse(IReadOnlyList<SectionDocumentResponse> Documents, long RawHead);
 
-    /// <param name="Rows">The rows the parent document holds for the section; none when it holds none, its section cannot be read, or it retires a record.</param>
-    private sealed record SectionDocumentResponse(Guid DocumentId, long Watermark, string? RecordKey, bool Retired, IReadOnlyList<SectionRowResponse> Rows);
+    /// <param name="Rows">The rows the parent document holds for the section; none when it holds none, its section cannot be read, or it retires a record, or its content was erased.</param>
+    private sealed record SectionDocumentResponse(Guid DocumentId, long Watermark, string? RecordKey, bool Retired, IReadOnlyList<SectionRowResponse> Rows, ErasedResponse? Erased = null);
+
+    /// <summary>That a document's content was erased.</summary>
+    private sealed record ErasedResponse(string? Reason = null);
 
     /// <param name="Name">What a claim grounded in the row cites: the parent document's id, a slash, the position — Formbase's, taken as given.</param>
     private sealed record SectionRowResponse(int Position, string Name, JsonElement Body);

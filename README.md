@@ -504,8 +504,8 @@ rather than answered with a bare status.
 
 The records are records, not appends. Where documents name the record they belong to — a correction
 is a new document under the same record key, and a retirement takes the record out — the connector
-keeps each record's latest document and drops retired ones, the same fold Formbase's own projection
-applies, so a corrected record reaches Eyu once. Documents without a key are records of their own, which
+keeps each record's latest document and drops retired ones and ones whose content was erased, the same fold
+Formbase's own projection applies, so a corrected record reaches Eyu once and an erased one does not reach it. Documents without a key are records of their own, which
 is every document on an instance that predates record keys.
 
 A repeated section — the lines of an order sheet, declared as a form type of its own — has no documents:
