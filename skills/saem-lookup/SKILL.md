@@ -1,6 +1,6 @@
 ---
 name: saem-lookup
-description: How to ask saem's `lookup` tool for facts about an organisation's records, and how to read what comes back - an answer with its sources, or a refusal that never means "it does not exist". Use when an agent has the saem MCP server and must answer a question about people, items, orders or other declared entities.
+description: How to ask saem's `lookup` tool for facts about an organisation's records, and how to read what comes back - an answer with its sources, or a refusal, which means "it does not exist" only where it says so. Use when an agent has the saem MCP server and must answer a question about people, items, orders or other declared entities.
 ---
 
 # Asking saem
@@ -13,7 +13,8 @@ types, relations and fields you may name are the ones the schema lists - **name 
 
 - `start` - a declared type and which entity: its key, or a declared field's value (the schema says which forms are allowed).
 - `path` - the relations to follow, in order; empty when you read the entity you started at.
-- `read` - the declared fields of the entity the walk **ends at**.
+- `read` - declared fields: each read on the entity the walk **ends at** or, when its type has no field of that name, on the nearest one it
+  passes. Ask for the start's, the middle's and the end's in one lookup.
 
 "What is the name of the item on work order WO-2401?" is: start the work-order type at `WO-2401`, follow the relation to the
 item, read the item's name field. One lookup answers it; do not walk step by step with several.
@@ -29,9 +30,11 @@ item, read the item's name field. One lookup answers it; do not walk step by ste
   empty**: with `skippedAtProjection`, the form document the source names holds a value its projection could not put in the table.
   Say the value is in that document and was not read here; do not report the field as blank. An answer may have no claim at all and
   only `unread` fields - the entity was still found.
-- `kind: refused` - the walk found nothing visible to this person, and says where. **A refusal never means the thing does not
-  exist**: it may be missing or merely not visible to this person, and saem cannot tell which. Report exactly that; never
-  convert a refusal into "there is no such record", and never fill the gap from memory. When the records were filed only a
+- `kind: refused` - the walk found nothing visible to this person, and says where. Its `statement` says what is
+  known. **With `visibleTo`** in it, the person sees that system whole and it holds no such record: say there is none. **Without
+  it**, the thing may be missing or merely not visible to this person, and saem cannot tell which: report exactly that, never
+  "there is no such record". Never fill the gap from memory, and never call a refusal a system that did not answer - only an
+  error is that; what stands before the step that failed can be asked for on its own. When the records were filed only a
   moment ago, a source that projects them (a form store, say) may not have brought them forward yet: if you can reach that
   source's own status, check it before reporting the refusal, and say so when you cannot.
 - An error that says a type, relation or field is not declared means the ontology does not cover the question. Say it is outside
