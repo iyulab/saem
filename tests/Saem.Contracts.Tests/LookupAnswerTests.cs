@@ -148,6 +148,19 @@ public class LookupAnswerTests
         Assert.DoesNotContain("not found", refusal.Statement, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>A person who sees the whole system is told it holds no such rows; anyone else is told only what they were shown.</summary>
+    [Fact]
+    public void A_refusal_to_someone_who_sees_the_system_whole_says_it_holds_no_such_rows()
+    {
+        var hidden = new Refusal(RefusalReason.NoVisibleResult, 1, "supplied_by", "erp");
+        var whole = hidden with { VisibleTo = "plant" };
+
+        Assert.Contains("holds no such rows", whole.Statement, StringComparison.Ordinal);
+        Assert.DoesNotContain("cannot tell", whole.Statement, StringComparison.Ordinal);
+        Assert.DoesNotContain("holds no such rows", hidden.Statement, StringComparison.Ordinal);
+        Assert.Contains("No system failed", hidden.Statement, StringComparison.Ordinal);
+    }
+
     /// <summary>Whoever asked by a name can ask again with other spacing only if the refusal says that spacing was compared.</summary>
     [Fact]
     public void A_refusal_of_a_start_named_by_what_it_is_called_says_how_the_words_were_looked_for()

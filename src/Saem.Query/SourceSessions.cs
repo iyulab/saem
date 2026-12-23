@@ -13,8 +13,9 @@ public interface ISourceSessions
     ValueTask<ISourceSession> OpenAsync(string system, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The group <paramref name="system"/> is declared visible to whole, where it cannot tell people apart and is read through a
-    /// login that is not the person's; null where it is read as the person.
+    /// The group <paramref name="system"/> is declared visible to whole, where it cannot tell people apart and this person, one of
+    /// that group, reads it through a login that is not theirs; null where it is read as the person, and where the person is
+    /// outside the group and is shown nothing.
     /// </summary>
     string? VisibleTo(string system) => null;
 }

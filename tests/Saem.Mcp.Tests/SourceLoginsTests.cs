@@ -215,6 +215,7 @@ public class SourceLoginsTests
             }
 
             var outsider = logins.SessionsFor(new Person("bob", null) { Groups = ["office"] }, new PresentedToken("t"), "lookup-2");
+            Assert.Equal(("plant", null), (member.VisibleTo("log"), outsider.VisibleTo("log")));
             await using (var session = await outsider.OpenAsync("log", TestContext.Current.CancellationToken))
             {
                 Assert.Empty(await session.ReadAsync("notes", "id", "1", ["body"], TestContext.Current.CancellationToken));

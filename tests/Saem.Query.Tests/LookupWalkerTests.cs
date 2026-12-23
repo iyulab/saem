@@ -1212,6 +1212,28 @@ public class LookupWalkerTests
         Assert.Null(claims[1].Unit);
     }
 
+    /// <summary>Whoever sees a system whole is told, when it shows them nothing, that it was not kept from them; what a group's pass led to is not said to be absent.</summary>
+    [Fact]
+    public async Task A_refusal_names_the_group_that_sees_the_system_whole_only_when_its_rows_were_read()
+    {
+        var whole = new WholeSessions(new FakeSessions("alice"), "mes", "plant");
+
+        Assert.Equal("plant", Assert.IsType<Refused>(await Run(whole, "WorkOrder", "WO-404", [], ["quantity"])).Refusal.VisibleTo);
+        Assert.Null(Assert.IsType<Refused>(await Run(whole, "Item", "I-404", [], ["name"])).Refusal.VisibleTo);
+        Assert.Null(Assert.IsType<Refused>(await Run(new FakeSessions("alice"), "WorkOrder", "WO-404", [], ["quantity"])).Refusal.VisibleTo);
+
+        var stale = new Partitions { ["g-plant"] = [("orders_item", "I-100", "WO-404")] };
+        var led = await Walker.RunAsync(new LookupCall(new EntityKey("Item", "I-100"), ["ordered_by"], ["quantity"]), whole, stale, TestContext.Current.CancellationToken);
+        Assert.Null(Assert.IsType<Refused>(led).Refusal.VisibleTo);
+    }
+
+    private sealed class WholeSessions(FakeSessions inner, string system, string group) : ISourceSessions
+    {
+        public ValueTask<ISourceSession> OpenAsync(string name, CancellationToken cancellationToken = default) => inner.OpenAsync(name, cancellationToken);
+
+        public string? VisibleTo(string name) => name == system ? group : null;
+    }
+
     /// <summary>Candidates say their fields as a claim would: what a code stands for and what a number is counted in.</summary>
     [Fact]
     public async Task Candidates_say_what_their_codes_and_numbers_are()

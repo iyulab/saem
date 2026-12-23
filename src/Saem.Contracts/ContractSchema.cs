@@ -184,6 +184,10 @@ public static class ContractSchema
                   "minItems": 1,
                   "items": { "type": "string" },
                   "description": "Present when the start was named by what it is called: the fields its words were looked for in, as they were given."
+                },
+                "visibleTo": {
+                  "type": "string",
+                  "description": "Present when the person was asked for as one of the group the system is declared visible to whole: nothing was kept from them, so what was not found is not there."
                 }
               }
             },

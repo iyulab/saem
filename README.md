@@ -182,8 +182,9 @@ those entities (`candidates`: each key and the record it was read from) to start
 An answer may also list fields it read and does not state (`unread`: the entity, the field, a `reason` and the source records a claim would
 have cited): with `skippedAtProjection`, the form document holds a value its projection could not put in the table, so the empty column is not
 stated as an empty field — read the document. An entity whose every asked field is one of these is still answered, with no claim, not refused. A refusal never
-says "does not exist": a source that enforces its own permissions returns no rows both for what is
-absent and for what this person may not see, and saem cannot tell the two apart. An answer is not a
+says "does not exist" where that is not known: a source that enforces its own permissions returns no rows both for what is
+absent and for what this person may not see, and saem cannot tell the two apart. Where it can — the person is one of the
+group a source is declared visible to whole (below) — the refusal names that group (`visibleTo`) and says there are no such rows. An answer is not a
 snapshot: each source record says when it was read (`readAt`) and, where it was read from a collected copy,
 up to when that copy is current (`asOf`), and a walk that crosses systems reads
 them one after another. Every answer names the version of the ontology it was walked in
@@ -731,7 +732,7 @@ its `Group` and, for a PostgreSQL or MySQL source, the one `Login` it is read wi
 a copy under `CollectedCopies` and an application under `OData` take none). A member of that group (the token's `groups` claim) reads it through that login — and every record so read names the
 group (`visibleTo`), so a consumer knows who else is shown the same; anyone else is shown
 nothing of it, and a lookup that reaches it is refused as `noVisibleResult`, as when a source shows a person no row
-of theirs. There is no default group, and a source that does tell people apart — a token source, or one with
+of theirs. A member's refusal there says more: nothing was kept from them, so there is no such row (`visibleTo`). There is no default group, and a source that does tell people apart — a token source, or one with
 logins per person — cannot be declared: the server refuses to start rather than blur what the source would
 have decided. For the materialization pass, a SQLite system in the sources file names the group it is visible to
 (`"visibleTo"`), and a pass for any other group is refused before anything is read; a collected copy and an OData application do the same. A declared PostgreSQL or MySQL

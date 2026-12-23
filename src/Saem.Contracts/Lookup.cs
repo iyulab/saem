@@ -642,17 +642,26 @@ public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, 
     public IReadOnlyList<string>? SoughtIn { get; init; }
 
     /// <summary>
-    /// What a refusal means, worded so it cannot be read as absence. Carried in every refusal so a
-    /// consumer that renders it has the words in hand.
+    /// Where the system is declared visible to one group whole and this person read it as one of that group: that group. Nothing
+    /// was kept from them, so what was not found is not there — the one <see cref="RefusalReason.NoVisibleResult"/> that says so. Null
+    /// wherever a row could be there and not be shown: a source with rules of its own, a person outside the group, a projection that is
+    /// behind its documents.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VisibleTo { get; init; }
+
+    /// <summary>
+    /// What a refusal means, worded so it cannot be read as absence — unless it is one (<see cref="VisibleTo"/>) — nor as a
+    /// source that did not answer. Carried in every refusal so a consumer that renders it has the words in hand.
     /// </summary>
     public string Statement => Reason switch
     {
         RefusalReason.NoVisibleResult when SoughtIn is not null =>
-            $"The source returned no rows to this person whose {string.Join(" or ", SoughtIn)} holds the words of 'called' as they were given: standing together in that order and spacing, letter case aside. The same name spaced differently or with its words in another order does not match — asking again with other spacing, or with one word of it, may. Whether no such rows exist or they are not visible to this person, saem cannot tell.",
+            $"This person was shown no rows whose {string.Join(" or ", SoughtIn)} holds the words of 'called' as they were given: standing together in that order and spacing, letter case aside. The same name spaced differently or with its words in another order does not match — asking again with other spacing, or with one word of it, may. {WhatIsMissing}",
         RefusalReason.NoVisibleResult =>
             AtHop == 0
-                ? "The source returned no rows to this person for the start as it was named. A key or a field's value names only what is spelled exactly so. Whether no such rows exist or they are not visible to this person, saem cannot tell."
-                : "The source returned no rows to this person. Whether no such rows exist or they are not visible to this person, saem cannot tell.",
+                ? $"This person was shown no rows for the start as it was named. A key or a field's value names only what is spelled exactly so. {WhatIsMissing}"
+                : $"This person was shown no rows. {WhatIsMissing}",
         RefusalReason.NoMaterializedPartition =>
             "This relation is answered from relations built ahead of time for the groups a person is in, and this person is in none that has them. Nothing is said about whether such entities exist.",
         RefusalReason.NoMaterializedEdge =>
@@ -661,6 +670,10 @@ public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, 
             "The records the walk had come to were read, and the field this relation is followed by holds nothing to follow in any of them, so no next entity is named and no source was asked for one. This is what the records say, not a question of what this person may see. The answer's 'stopped' names each record and field; one marked 'unread' there holds a value in its document that the table does not.",
         _ => throw new InvalidOperationException($"No statement for {Reason}."),
     };
+
+    private string WhatIsMissing => VisibleTo is null
+        ? "Whether no such rows exist or they are not visible to this person, saem cannot tell. No system failed: one that does not answer is an error, not a refusal."
+        : "The system answered, and this person sees it whole, so nothing was kept from them: it holds no such rows.";
 }
 
 /// <summary>Why a lookup states nothing. On the wire each reason travels by its camelCase name.</summary>
@@ -668,7 +681,7 @@ public enum RefusalReason
 {
     /// <summary>
     /// The start entity, or a relation on the path, returned no rows under the person's own access.
-    /// Not "not found": the source may hold rows this person cannot see.
+    /// Not "not found": the source may hold rows this person cannot see — unless <see cref="Refusal.VisibleTo"/> says it shows them all.
     /// </summary>
     [JsonStringEnumMemberName("noVisibleResult")]
     NoVisibleResult,

@@ -44,7 +44,7 @@ internal sealed class LookupWalk(
             : await SearchAsync(at, call.Start.Called!, fetched).ConfigureAwait(false);
         if (found.Count == 0)
         {
-            return Refuse(0, null, at.System, await StateAsync(at).ConfigureAwait(false), AsOf(at), call.Start.Called is null ? null : at.Called);
+            return Refuse(0, null, at, await StateAsync(at).ConfigureAwait(false), call.Start.Called is null ? null : at.Called);
         }
 
         if (found.Count > maxCandidatesPerStep)
@@ -142,7 +142,7 @@ internal sealed class LookupWalk(
                 frontier = await LeadingHereAsync(step, at, from, frontier, hop + 1, Needed(hop + 1)).ConfigureAwait(false);
                 if (frontier.Count == 0)
                 {
-                    return With(Refuse(hop + 1, step.Name, from.System, await StateAsync(from).ConfigureAwait(false), AsOf(from)));
+                    return With(Refuse(hop + 1, step.Name, from, await StateAsync(from).ConfigureAwait(false)));
                 }
 
                 at = from;
@@ -167,7 +167,8 @@ internal sealed class LookupWalk(
 
                 if (walked.Count == 0)
                 {
-                    return With(Refuse(hop + 1, step.Name, reached.System, _reports.Count > 0 ? await StateAsync(reached).ConfigureAwait(false) : null, AsOf(reached)));
+                    // The group knew of something the reads did not show (blocked): not said to be absent, whoever sees the system whole.
+                    return With(Refuse(hop + 1, step.Name, reached, _reports.Count > 0 ? await StateAsync(reached).ConfigureAwait(false) : null, led: true));
                 }
 
                 frontier = walked;
@@ -188,7 +189,7 @@ internal sealed class LookupWalk(
 
             if (survivors.Count == 0)
             {
-                return With(Refuse(hop, hop == 0 ? null : plan.Steps[hop - 1].Name, at.System, await StateAsync(at).ConfigureAwait(false), AsOf(at)));
+                return With(Refuse(hop, hop == 0 ? null : plan.Steps[hop - 1].Name, at, await StateAsync(at).ConfigureAwait(false)));
             }
 
             if (step is null)
@@ -735,6 +736,12 @@ internal sealed class LookupWalk(
         _ => value.GetRawText(),
     };
 
-    private static Refused Refuse(int atHop, string? relation, string system, SourceProjection? projection = null, DateTimeOffset? asOf = null, IReadOnlyList<string>? soughtIn = null) =>
-        new(new Refusal(RefusalReason.NoVisibleResult, atHop, relation, system) { Projection = projection, AsOf = asOf, SoughtIn = soughtIn });
+    private Refused Refuse(int atHop, string? relation, EntityTypeDeclaration at, SourceProjection? projection, IReadOnlyList<string>? soughtIn = null, bool led = false) =>
+        new(new Refusal(RefusalReason.NoVisibleResult, atHop, relation, at.System)
+        {
+            Projection = projection,
+            AsOf = AsOf(at),
+            SoughtIn = soughtIn,
+            VisibleTo = projection is null && !led ? sessions.VisibleTo(at.System) : null,
+        });
 }

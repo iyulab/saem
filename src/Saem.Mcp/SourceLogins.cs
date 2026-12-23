@@ -186,7 +186,6 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
     private readonly Dictionary<string, (MorphDbSource Source, string Audience)> _tokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MySqlSource Source, string Audience)> _mySqlTokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Group, Func<string, SourceOpener> Open)> _declaredSources = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _visibleTo;
     private readonly SourceOptions _options;
     private readonly TokenExchange? _exchange;
 
@@ -316,7 +315,6 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             _declaredSources[system] = (DeclaredGroup(system), lookupId => login(credential.User, _ => ValueTask.FromResult(password), SessionName(lookupId)));
         }
 
-        _visibleTo = _declaredSources.ToDictionary(s => s.Key, s => s.Value.Group, StringComparer.Ordinal);
         if (_tokenSources.Count > 0 || _mySqlTokenSources.Count > 0)
         {
             _exchange = new TokenExchange(httpClients.CreateClient(nameof(TokenExchange)), _options.TokenExchange);
@@ -361,13 +359,23 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             openers.Add(system, source.As(person.Subject, ct => _exchange!.ForAsync(token, audience, ct), SessionName(lookupId)));
         }
 
+        // What a member of the declared group reads is all there is, and only a member is told so: to anyone else nothing is shown, and nothing said of why.
+        var whole = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (system, (group, open)) in _declaredSources)
         {
             // Outside the declared group the source shows nothing — not an error about the deployment, and not the source's rows.
-            openers.Add(system, person.Groups.Contains(group, StringComparer.Ordinal) ? open(lookupId) : NothingVisibleSession.Open);
+            if (person.Groups.Contains(group, StringComparer.Ordinal))
+            {
+                openers.Add(system, open(lookupId));
+                whole.Add(system, group);
+            }
+            else
+            {
+                openers.Add(system, NothingVisibleSession.Open);
+            }
         }
 
-        return new PersonSessions(openers, _visibleTo);
+        return new PersonSessions(openers, whole);
     }
 
     /// <summary>How a session names itself in the source's log: the server, and the lookup it reads for.</summary>

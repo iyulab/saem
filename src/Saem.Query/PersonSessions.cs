@@ -24,7 +24,7 @@ public sealed class PersonSessions : ISourceSessions
 
     /// <summary>Sessions through <paramref name="openers"/>, by the system name the ontology declares.</summary>
     /// <param name="openers">Each system's opener.</param>
-    /// <param name="visibleTo">The systems declared visible to a group whole, each with its group; omitted, none is.</param>
+    /// <param name="visibleTo">The systems this person reads as one of the group each is declared visible to whole, each with that group; omitted, none is.</param>
     public PersonSessions(IReadOnlyDictionary<string, SourceOpener> openers, IReadOnlyDictionary<string, string>? visibleTo = null)
     {
         ArgumentNullException.ThrowIfNull(openers);

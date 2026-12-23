@@ -84,6 +84,23 @@ public sealed class DeclaredSourceLookupTests : IAsyncLifetime
         Assert.DoesNotContain(Secret, refusal.GetRawText(), StringComparison.Ordinal);
     }
 
+    /// <summary>A key nobody has is told to a member as one the source does not hold; an outsider hears the same as of a row that is there.</summary>
+    [Fact]
+    public async Task A_member_is_told_the_source_holds_no_such_row_and_an_outsider_learns_nothing_of_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var member = await _server.ClientAsync(TestServer.Token("alice", groups: ["plant"]), ct);
+        var none = (await member.CallToolAsync("lookup", Call("2"), cancellationToken: ct)).StructuredContent!.Value.GetProperty("refusal");
+        await using var outsider = await _server.ClientAsync(TestServer.Token("bob", groups: ["office"]), ct);
+        var absent = (await outsider.CallToolAsync("lookup", Call("2"), cancellationToken: ct)).StructuredContent!.Value.GetProperty("refusal");
+        var there = (await outsider.CallToolAsync("lookup", Call("1"), cancellationToken: ct)).StructuredContent!.Value.GetProperty("refusal");
+
+        Assert.Equal("plant", none.GetProperty("visibleTo").GetString());
+        Assert.False(absent.TryGetProperty("visibleTo", out _));
+        Assert.Equal(there.GetProperty("statement").GetString(), absent.GetProperty("statement").GetString());
+    }
+
     /// <summary>A start in a person's words reaches a member through the tool; an outsider's is refused like any other, whatever words it guesses.</summary>
     [Fact]
     public async Task Words_of_a_name_find_the_row_for_a_member_and_nothing_for_anyone_else()
