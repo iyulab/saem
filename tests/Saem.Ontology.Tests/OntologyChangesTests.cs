@@ -110,8 +110,44 @@ public sealed class OntologyChangesTests
         Assert.All(Said(told, bare), change => Assert.StartsWith("Breaking", change, StringComparison.Ordinal));
     }
 
+    /// <summary>What people call a thing is said beside the vocabulary: no call and no answer turns on it, so saying it, saying it otherwise and taking it back all add.</summary>
+    [Fact]
+    public void Labels_and_descriptions_never_break()
+    {
+        static IReadOnlyList<string> Said(Declaration[] before, Declaration[] after) =>
+            [.. OntologyChanges.Between(Ontology.Create(before), Ontology.Create(after)).Select(c => $"{c.Kind} {c.Declaration}: {c.Change}")];
+        Declaration[] bare = [Line, Order, LineOf];
+        Declaration[] told =
+        [
+            Line with { Label = "Order line", Description = "One item on an order", FieldLabels = Words("quantity", "Ordered"), FieldDescriptions = Words("quantity", "Not what was received") },
+            Order,
+            LineOf with { Label = "of the order", Description = "The order a line is on" },
+        ];
+
+        Assert.Equal(
+            [
+                "Additive entityType Line: is labelled Order line",
+                "Additive entityType Line: is described as: One item on an order",
+                "Additive entityType Line: field quantity is labelled Ordered",
+                "Additive entityType Line: field quantity is described as: Not what was received",
+                "Additive relation line_of: is labelled of the order",
+                "Additive relation line_of: is described as: The order a line is on",
+            ],
+            Said(bare, told));
+        Assert.Equal(["Additive entityType Line: is labelled Row instead of Order line"], Said(told, [((EntityTypeDeclaration)told[0]) with { Label = "Row" }, .. told[1..]]));
+        Assert.Equal(6, Said(told, bare).Count);
+        Assert.All(Said(told, bare), change => Assert.StartsWith("Additive", change, StringComparison.Ordinal));
+    }
+
+    private static Dictionary<string, string> Words(string field, string text) => new() { [field] = text };
+
     public static TheoryData<string, Declaration, Declaration> Inconsistent => new()
     {
+        { "Entity type 'Line' declares a label that is empty", Line with { Label = " " }, LineOf },
+        { "Entity type 'Line' declares a description that is empty or not one line", Line with { Description = "One\ntwo" }, LineOf },
+        { "the label of 'colour', which is not one of its fields", Line with { FieldLabels = Words("colour", "Colour") }, LineOf },
+        { "a description of 'state' that is empty or not one line", Line with { FieldDescriptions = Words("state", "One\u2028two") }, LineOf },
+        { "Relation 'line_of' declares a label that is empty", Line, LineOf with { Label = "" } },
         { "codes of 'colour' mean, which is not one of its fields", Line with { Codes = Codes("colour", ("R", "red")) }, LineOf },
         { "lists no code for 'state'", Line with { Codes = Codes("state") }, LineOf },
         { "a code with no meaning", Line with { Codes = Codes("state", ("D", " ")) }, LineOf },
@@ -143,6 +179,8 @@ public sealed class OntologyChangesTests
         Assert.DoesNotContain("codes", written, StringComparison.Ordinal);
         Assert.DoesNotContain("units", written, StringComparison.Ordinal);
         Assert.DoesNotContain("part", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("label", written, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("description", written, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

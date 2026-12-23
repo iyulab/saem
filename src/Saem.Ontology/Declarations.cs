@@ -57,6 +57,22 @@ public sealed record EntityTypeDeclaration(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Record { get; init; } = Record;
 
+    /// <summary>What people call this kind of thing, in the words of the organisation. <see cref="Name"/> stays what a call says; omitted, nothing is said of it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
+
+    /// <summary>What an entity of this type is, in one line — what tells it from the types a reader could take for it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+
+    /// <summary>What people call the fields, by field name — for the fields that declare it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? FieldLabels { get; init; }
+
+    /// <summary>What the fields hold, in one line each, by field name — for the fields that declare it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? FieldDescriptions { get; init; }
+
     /// <summary>
     /// What kind of value the key is, which decides when two spellings name the same entity. Omitted, text:
     /// two keys are the same only when they are the same text.
@@ -173,6 +189,14 @@ public sealed record RelationDeclaration(string Name, string From, string Via, s
     /// <inheritdoc cref="RelationDeclaration" path="/param[@name='Inverse']"/>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Inverse { get; init; } = Inverse;
+
+    /// <summary>What people call the relation, in the words of the organisation. <see cref="Name"/> stays what a path says; omitted, nothing is said of it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
+
+    /// <summary>What it means for one entity to lead to the other, in one line.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
 
     /// <summary>
     /// Whether an entity of <see cref="From"/> is a part of the one it leads to — a line of its order, an operation of its job — and

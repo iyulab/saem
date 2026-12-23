@@ -132,6 +132,33 @@ public sealed class LookupToolTests : IAsyncLifetime
         Assert.Contains("line_of: Line -> Order (each Line is a part of its Order, in the order of seq)", tool.Description, StringComparison.Ordinal);
     }
 
+    /// <summary>What people call a type, a field and a relation is said beside its name, with a line on what it is; a catalog that says none of it is listed as it was.</summary>
+    [Fact]
+    public async Task The_listing_says_what_people_call_things()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync(
+            """
+            [
+              { "kind": "entityType", "name": "WorkOrder", "system": "mes", "table": "wo", "key": "wo_no", "label": "작업지시", "description": "What the shop floor was told to make",
+                "fields": { "due": "due", "item": "item", "state": "st" }, "kinds": { "due": "date" }, "called": ["item"], "codes": { "state": { "D": "in production" } },
+                "fieldLabels": { "due": "납기", "state": "상태" }, "fieldDescriptions": { "due": "The day promised to the customer", "state": "Set by the shop floor" } },
+              { "kind": "entityType", "name": "Item", "system": "mes", "table": "items", "key": "no", "fields": { "name": "name" } },
+              { "kind": "relation", "name": "makes", "from": "WorkOrder", "via": "item", "to": "Item", "label": "만드는 품목", "description": "The item the order produces" }
+            ]
+            """, new FakeLogins([]));
+        await using var client = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var said = Assert.Single(await client.ListToolsAsync(cancellationToken: ct)).Description;
+
+        Assert.Contains(
+            "- WorkOrder \"작업지시\" (due \"납기\": date (The day promised to the customer), item, state \"상태\" [D = in production] (Set by the shop floor)) — key: wo_no — called by: item — What the shop floor was told to make",
+            said, StringComparison.Ordinal);
+        Assert.Contains("- Item (name) — key: no\n", said, StringComparison.Ordinal);
+        Assert.Contains("- makes \"만드는 품목\": WorkOrder -> Item — The item the order produces", said, StringComparison.Ordinal);
+        Assert.Contains("A name in quotes is what people call", said, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_one_tool_lists_the_declared_vocabulary()
     {

@@ -165,6 +165,7 @@ public sealed class Ontology
                 problems.Add($"Relation '{relation.Name}' leads to '{relation.To}', which is not a declared entity type.");
             }
 
+            CheckWords($"Relation '{relation.Name}'", relation.Label, relation.Description, problems);
             if (relation.Order is { } order)
             {
                 if (!relation.Part)
@@ -262,7 +263,7 @@ public sealed class Ontology
         return new Ontology(types, relations, identities, linkages, groupings);
     }
 
-    /// <summary>What a type says its fields' codes mean and its numbers are counted in — all but what a relation leads to, which is checked when they are known.</summary>
+    /// <summary>What a type and its fields are called in people's words, what its fields' codes mean and what its numbers are counted in — all but what a relation leads to, which is checked when they are known.</summary>
     private static bool Check(EntityTypeDeclaration type, List<string> problems)
     {
         var before = problems.Count;
@@ -306,8 +307,39 @@ public sealed class Ontology
             }
         }
 
+        CheckWords($"Entity type '{type.Name}'", type.Label, type.Description, problems);
+        foreach (var (words, said) in new[] { (type.FieldLabels, "label"), (type.FieldDescriptions, "description") })
+        {
+            foreach (var (field, text) in words ?? new Dictionary<string, string>())
+            {
+                if (!type.Fields.ContainsKey(field))
+                {
+                    problems.Add($"Entity type '{type.Name}' declares the {said} of '{field}', which is not one of its fields.");
+                }
+                else if (!OneLine(text))
+                {
+                    problems.Add($"Entity type '{type.Name}' declares a {said} of '{field}' that is empty or not one line.");
+                }
+            }
+        }
+
         return problems.Count == before;
     }
+
+    /// <summary>A label and a description are listed on one line of the vocabulary a caller reads, so a line is what they are.</summary>
+    private static void CheckWords(string declaration, string? label, string? description, List<string> problems)
+    {
+        foreach (var (text, said) in new[] { (label, "label"), (description, "description") })
+        {
+            if (text is not null && !OneLine(text))
+            {
+                problems.Add($"{declaration} declares a {said} that is empty or not one line.");
+            }
+        }
+    }
+
+    // The line and paragraph separators break a line as a control character does.
+    private static bool OneLine(string? text) => !string.IsNullOrWhiteSpace(text) && !text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029');
 
     private static bool Check(
         IdentityDeclaration identity,

@@ -105,6 +105,14 @@ public static class OntologyChanges
             add(lost ? ChangeKind.Breaking : ChangeKind.Additive, now.Called is { } called ? $"is called by {string.Join(", ", called)}" : "is no longer called by any field");
         }
 
+        Words(add, "", (was.Label, was.Description), (now.Label, now.Description));
+        foreach (var field in was.Fields.Keys.Intersect(now.Fields.Keys).Order(StringComparer.Ordinal))
+        {
+            Words(add, $"field {field} ",
+                (was.FieldLabels?.GetValueOrDefault(field), was.FieldDescriptions?.GetValueOrDefault(field)),
+                (now.FieldLabels?.GetValueOrDefault(field), now.FieldDescriptions?.GetValueOrDefault(field)));
+        }
+
         Codes(add, was, now);
         foreach (var field in (was.Units?.Keys ?? []).Union(now.Units?.Keys ?? []).Order(StringComparer.Ordinal))
         {
@@ -143,6 +151,20 @@ public static class OntologyChanges
             {
                 add(ChangeKind.Additive, $"field {field} declares its kind, {kindNow}");
             }
+        }
+    }
+
+    /// <summary>What people call a thing is said beside the vocabulary and changes no call and no answer, so saying it otherwise breaks nothing.</summary>
+    private static void Words(Action<ChangeKind, string> add, string of, (string? Label, string? Description) was, (string? Label, string? Description) now)
+    {
+        if (was.Label != now.Label)
+        {
+            add(ChangeKind.Additive, now.Label is null ? $"{of}no longer has a label" : $"{of}is labelled {now.Label}{(was.Label is null ? "" : $" instead of {was.Label}")}");
+        }
+
+        if (was.Description != now.Description)
+        {
+            add(ChangeKind.Additive, now.Description is null ? $"{of}is no longer described" : $"{of}is described as: {now.Description}");
         }
     }
 
@@ -194,6 +216,7 @@ public static class OntologyChanges
                 break;
         }
 
+        Words(add, "", (was.Label, was.Description), (now.Label, now.Description));
         if (was.Part != now.Part)
         {
             add(now.Part ? ChangeKind.Additive : ChangeKind.Breaking, now.Part ? $"makes a {now.From} a part of its {now.To}" : $"no longer makes a {now.From} a part of its {now.To}");

@@ -214,7 +214,10 @@ spells wherever keys meet — a lookup's start, a field followed to the next ent
 backwards, the edges built for groups — so a reference written `0007` reaches the entity keyed `7`. A
 type may also say which of its fields people call its entities by (`called`: a product's name, an order's
 number — text, in the order they are to be shown): a lookup then starts from part of a name (below), and
-candidates are shown by it. It may
+candidates are shown by it. A type and a relation may each say what people call it (`label`) and what it is in one
+line (`description`), and a type the same of its fields (`fieldLabels`, `fieldDescriptions`, by field name): the
+declared names stay what a call uses, and these are what a person's question is matched to and what an application that
+reads the catalog shows. They are optional, change no answer, and are never a breaking change. A type may
 say what the codes a field holds stand for (`codes`: `{ "state": { "D": "in production" } }`): the claim keeps the
 code, which is the source's fact, and carries the words beside it as `meaning`. And it may say what a number is
 counted in (`units`), wherever that is said — always the same (`{ "is": "kg" }`), by a field of the same record
