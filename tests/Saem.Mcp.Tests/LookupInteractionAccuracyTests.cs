@@ -132,6 +132,29 @@ public sealed class LookupInteractionAccuracyTests
         Assert.Equal("failed", interaction.GetProperty("outcome").GetString());
         var accessed = interaction.GetProperty("accessed").EnumerateArray().Select(a => (a.GetProperty("type").GetString(), a.GetProperty("status").GetString())).ToList();
         Assert.Equal([("WorkOrder", "read"), ("Item", "failed")], accessed);
+
+        // The caller is told which system, by the ontology's name for it, and at which step — in words and in a member it can read.
+        Assert.Contains("'mes' failed while the lookup ran (atHop 1)", Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+        Assert.Equal("""{"kind":"source","system":"mes","atHop":1}""", result.Meta?["saem/failure"]?.ToJsonString());
+    }
+
+    /// <summary>
+    /// The text of an answer is read by a model, which copies what it sees: a value stands there in its own letters, and the text is
+    /// the same JSON as the structured answer.
+    /// </summary>
+    [Fact]
+    public async Task The_text_of_an_answer_holds_its_letters_as_they_are()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logins = new FakeLogins(new() { ["alice"] = new() { ["items"] = [FakeLogins.Row("I-200", ("name", "밸브 블록 <A&B> é"))] } });
+        await using var server = await TestServer.StartAsync(OntologyJson, logins, Audit);
+        await using var alice = await server.ClientAsync(TestServer.Token("alice"), ct);
+
+        var result = await alice.CallToolAsync("lookup", Call("Item", "I-200", [], ["name"]), cancellationToken: ct);
+
+        var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("\"value\":\"밸브 블록 <A&B> é\"", text, StringComparison.Ordinal);
+        Assert.True(JsonElement.DeepEquals(JsonElement.Parse(text), result.StructuredContent!.Value));
     }
 
     /// <summary>
@@ -159,7 +182,7 @@ public sealed class LookupInteractionAccuracyTests
         var said = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.Contains("'wo_no' as the key of 'WorkOrder'", said, StringComparison.Ordinal);
         Assert.Contains("more than one row for one key", said, StringComparison.Ordinal);
-        Assert.DoesNotContain("A source failed", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed while the lookup ran", said, StringComparison.Ordinal);
         var interaction = Interaction(Assert.Single(Interactions(server)));
         Assert.Equal(("invalid", "ambiguous_key"), (interaction.GetProperty("outcome").GetString(), interaction.GetProperty("errorType").GetString()));
         Assert.False(interaction.TryGetProperty("refusal", out _));

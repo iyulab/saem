@@ -48,7 +48,7 @@ public sealed class LookupInputTests
 
         Assert.True(result.IsError);
         var message = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
-        Assert.DoesNotContain("source failed", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("failed while the lookup ran", message, StringComparison.Ordinal);
         Assert.False(string.IsNullOrWhiteSpace(message));
         Assert.DoesNotContain(server.Logs.Lines, l => l.Contains("failed at a source", StringComparison.Ordinal));
     }
@@ -124,7 +124,7 @@ public sealed class LookupInputTests
         var message = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.StartsWith("The arguments are not a lookup", message, StringComparison.Ordinal);
         Assert.Contains("'item'", message, StringComparison.Ordinal);
-        Assert.DoesNotContain("source failed", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("failed while the lookup ran", message, StringComparison.Ordinal);
         Assert.Contains(server.Logs.Lines, l => l.StartsWith("interaction ", StringComparison.Ordinal)
             && l.Contains("\"outcome\":\"invalid\"", StringComparison.Ordinal) && l.Contains("\"errorType\":\"malformed_arguments\"", StringComparison.Ordinal)
             && l.Contains("\"startType\":\"WorkOrder\"", StringComparison.Ordinal));
@@ -142,7 +142,7 @@ public sealed class LookupInputTests
         var result = await alice.CallToolAsync("lookup", WithStart(new() { ["type"] = "WorkOrder", ["where"] = new Dictionary<string, object?> { ["field"] = "item", ["value"] = "x" } }), cancellationToken: ct);
 
         Assert.True(result.IsError);
-        Assert.Contains("A source failed", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+        Assert.Contains("failed while the lookup ran", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -163,7 +163,7 @@ public sealed class LookupInputTests
         Assert.StartsWith("The arguments are not a lookup", message, StringComparison.Ordinal);
         Assert.Contains("'key'", message, StringComparison.Ordinal);
         Assert.Contains("'WorkOrder'", message, StringComparison.Ordinal);
-        Assert.DoesNotContain("source failed", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("failed while the lookup ran", message, StringComparison.Ordinal);
         Assert.Contains(server.Logs.Lines, l => l.StartsWith("interaction ", StringComparison.Ordinal)
             && l.Contains("\"outcome\":\"invalid\"", StringComparison.Ordinal) && l.Contains("\"errorType\":\"malformed_arguments\"", StringComparison.Ordinal));
         Assert.DoesNotContain("CANARY", message + string.Join('\n', server.Logs.Lines), StringComparison.Ordinal);
@@ -196,7 +196,7 @@ public sealed class LookupInputTests
         }, cancellationToken: ct);
 
         Assert.True(result.IsError);
-        Assert.Contains("A source failed", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+        Assert.Contains("failed while the lookup ran", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
     }
 
     /// <summary>

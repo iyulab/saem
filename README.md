@@ -232,6 +232,17 @@ as the person the lookup is for, follows each relation by the value it read, and
 from those reads alone — where a read returns nothing, the lookup is refused at that hop, naming the
 relation and the system.
 
+A record the person did read may name no next entity: the field a relation is followed by is empty. That is a
+fact of the record, not a source's silence, so it is said apart. Where no way of the walk leads on, the refusal is
+`nothingToFollow`, and no source is asked for a next entity; where some do, the answer is theirs. Either way
+`stopped` names each entity the walk ended at, the field, and the record that was read — with `unread` where the
+field is empty only because a projection could not put the document's value there.
+
+A lookup that fails is neither: the tool result is an error, its text names the source system that failed or was
+being waited for at the deadline and the step it was asked at (`atHop`), and `_meta` says the same under
+`saem/failure` (`kind`: `source`, `deadline`, `materializedRelations` or `internal`, with `system` and `atHop`
+where a source was being asked). The system is the ontology's name for it; hosts and a server's own words stay in the log.
+
 Two more kinds of declaration name nodes no single row is. An `identity` says when an entity of one
 type and an entity of another (or of the same type, for duplicates within one table) are one thing —
 by fields that must hold the same value (`match`) or by a named linkage rule (`linkage`), never both —

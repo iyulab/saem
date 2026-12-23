@@ -24,7 +24,13 @@ public static class ContractSchema
             "kind": { "enum": ["answered", "refused", "candidates"] },
             "answeredFor": { "$ref": "#/$defs/viewer" },
             "catalogVersion": { "type": "string" },
-            "partitions": { "type": "array", "items": { "$ref": "#/$defs/partitionRead" } }
+            "partitions": { "type": "array", "items": { "$ref": "#/$defs/partitionRead" } },
+            "stopped": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/stoppedWalk" },
+              "description": "Ways of the walk that ended at a record whose field names no next entity. The record was read; no source was asked for a next one."
+            }
           },
           "oneOf": [
             {
@@ -124,11 +130,26 @@ public static class ContractSchema
                 "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/sourceRecord" } }
               }
             },
+            "stoppedWalk": {
+              "type": "object",
+              "required": ["atHop", "relation", "entity", "field", "source"],
+              "properties": {
+                "atHop": { "type": "integer", "minimum": 1 },
+                "relation": { "type": "string" },
+                "entity": { "$ref": "#/$defs/entityKey" },
+                "field": { "type": "string" },
+                "source": { "$ref": "#/$defs/sourceRecord" },
+                "unread": {
+                  "enum": ["skippedAtProjection"],
+                  "description": "Present when the field is not empty: the document the record cites holds a value the table does not."
+                }
+              }
+            },
             "refusal": {
               "type": "object",
               "required": ["reason", "atHop", "system", "statement"],
               "properties": {
-                "reason": { "enum": ["noVisibleResult", "noMaterializedPartition", "noMaterializedEdge"] },
+                "reason": { "enum": ["noVisibleResult", "noMaterializedPartition", "noMaterializedEdge", "nothingToFollow"] },
                 "atHop": { "type": "integer", "minimum": 0 },
                 "relation": { "type": ["string", "null"] },
                 "system": { "type": "string" },

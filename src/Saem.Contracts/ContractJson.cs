@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -16,4 +19,23 @@ namespace Saem.Contracts;
     AllowOutOfOrderMetadataProperties = true)]
 [JsonSerializable(typeof(LookupCall))]
 [JsonSerializable(typeof(LookupAnswer))]
-public sealed partial class ContractJson : JsonSerializerContext;
+public sealed partial class ContractJson : JsonSerializerContext
+{
+    private static readonly JsonWriterOptions TextOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>
+    /// <paramref name="answer"/> as JSON text a model reads: letters stand as they are, in any script. The default writer spells
+    /// every letter outside ASCII as its code (<c>\uXXXX</c>) — the same JSON to a parser, but a model handed the text copies
+    /// the codes back as other letters. Not for embedding in HTML, which the default's escapes are for.
+    /// </summary>
+    public static string Text(JsonElement answer)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, TextOptions))
+        {
+            answer.WriteTo(writer);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+}

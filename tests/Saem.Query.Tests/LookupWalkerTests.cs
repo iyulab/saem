@@ -57,6 +57,11 @@ public class LookupWalkerTests
         ("mes", "readings", "R-1", new() { ["line"] = "L-1", ["value"] = 6 }, ["alice"]),
         ("mes", "readings", "R-2", new() { ["line"] = "L-2", ["value"] = 8 }, ["alice"]),
         ("mes", "samples", "SM-1", new() { ["reading_ref"] = "R-1" }, ["alice"]),
+        // Tasks of one plan: one names its work order, two name none, one names an order alice's source does not show her.
+        ("mes", "tasks", "T-1", new() { ["plan_ref"] = "P-1", ["order_ref"] = "WO-1" }, ["alice"]),
+        ("mes", "tasks", "T-2", new() { ["plan_ref"] = "P-1", ["order_ref"] = null }, ["alice"]),
+        ("mes", "tasks", "T-3", new() { ["plan_ref"] = "P-2", ["order_ref"] = null }, ["alice"]),
+        ("mes", "tasks", "T-4", new() { ["plan_ref"] = "P-2", ["order_ref"] = "WO-404" }, ["alice"]),
         // Form documents projected into rows, some with a column the projection left empty.
         ("forms", "checks", "C-1", new() { ["result"] = null, ["wo_ref"] = "WO-1", ["note"] = "by hand", ["fb_doc_id"] = "7A1D4B90-3E2F-4C88-B5D1-6F0E2A9C1B37" }, ["alice"]),
         ("forms", "checks", "C-2", new() { ["result"] = null, ["wo_ref"] = null, ["note"] = null, ["fb_doc_id"] = "0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55" }, ["alice"]),
@@ -165,16 +170,21 @@ public class LookupWalkerTests
         Assert.Empty(projections.AskedForSkippedValues);
     }
 
-    /// <summary>A left-out value the walk would follow or find by is, for now, an empty one: the walk stops there as it does at any empty field.</summary>
+    /// <summary>
+    /// A value the projection left out cannot be followed, and is not said to be empty: the walk stops there and names the document
+    /// that holds it. One a start is named by finds nothing, for now.
+    /// </summary>
     [Fact]
-    public async Task A_left_out_value_a_relation_leaves_through_or_a_start_is_named_by_stops_the_walk_as_an_empty_one_does()
+    public async Task A_left_out_value_a_relation_leaves_through_stops_the_walk_and_is_not_called_empty()
     {
         var followed = await Checking(Skipping()).RunAsync(
             new LookupCall(new EntityKey("Check", "C-2"), ["check_of"], ["quantity"]), new FakeSessions("alice"), TestContext.Current.CancellationToken);
         var named = await Checking(Skipping()).RunAsync(
             new LookupCall(new LookupStart("Check", where: new FieldMatch("result", "pass by hand")), [], ["note"]), new FakeSessions("alice"), TestContext.Current.CancellationToken);
 
-        Assert.Equal((RefusalReason.NoVisibleResult, 1), (Assert.IsType<Refused>(followed).Refusal.Reason, Assert.IsType<Refused>(followed).Refusal.AtHop));
+        Assert.Equal((RefusalReason.NothingToFollow, 1), (Assert.IsType<Refused>(followed).Refusal.Reason, Assert.IsType<Refused>(followed).Refusal.AtHop));
+        var stopped = Assert.Single(followed.Stopped!);
+        Assert.Equal((UnreadReason.SkippedAtProjection, "0f3c1e2a-1c4d-4e6a-9a11-2b7c9d0e4f55"), (stopped.Unread, stopped.Source.Record));
         Assert.Equal((RefusalReason.NoVisibleResult, 0), (Assert.IsType<Refused>(named).Refusal.Reason, Assert.IsType<Refused>(named).Refusal.AtHop));
     }
 
@@ -546,11 +556,51 @@ public class LookupWalkerTests
     }
 
     [Fact]
-    public async Task An_empty_field_that_names_the_next_entity_is_refused_where_the_walk_would_have_gone()
+    public async Task An_empty_field_that_would_name_the_next_entity_is_said_to_be_empty_and_no_source_is_asked_for_one()
     {
-        var answer = await Run(new FakeSessions("alice"), "WorkOrder", "WO-4", ["orders_item"], ["name"]);
+        var sessions = new FakeSessions("alice");
 
-        Assert.Equal(new Refusal(RefusalReason.NoVisibleResult, 1, "orders_item", "erp"), Assert.IsType<Refused>(answer).Refusal);
+        var answer = await Run(sessions, "WorkOrder", "WO-4", ["orders_item"], ["name"]);
+
+        Assert.Equal(new Refusal(RefusalReason.NothingToFollow, 1, "orders_item", "mes"), Assert.IsType<Refused>(answer).Refusal);
+        Assert.Equal(new StoppedWalk(1, "orders_item", new EntityKey("WorkOrder", "WO-4"), "item", new SourceRecord("mes", "work_orders", "WO-4") { ReadAt = ReadAt }), Assert.Single(answer.Stopped!));
+        Assert.Equal(["mes"], sessions.Opened);
+    }
+
+    private static readonly LookupWalker Planned = new(new FixedCatalog(Ontology.Ontology.Create(
+    [
+        new EntityTypeDeclaration("WorkOrder", "mes", "work_orders", "wo_no", new Dictionary<string, string> { ["quantity"] = "qty" }),
+        new EntityTypeDeclaration("Plan", "mes", "plans", "plan_no", new Dictionary<string, string> { ["line"] = "line" }),
+        new EntityTypeDeclaration("Task", "mes", "tasks", "task_no", new Dictionary<string, string> { ["plan"] = "plan_ref", ["order"] = "order_ref" }),
+        new RelationDeclaration("in_plan", "Task", "plan", "Plan", Inverse: "plan_tasks"),
+        new RelationDeclaration("for_order", "Task", "order", "WorkOrder"),
+    ])), new FixedClock(ReadAt));
+
+    /// <summary>Of several ways the walk had come, one that ends at an empty field is not dropped in silence: the facts are of the others, and it is named beside them.</summary>
+    [Fact]
+    public async Task A_way_that_ends_at_an_empty_field_is_named_beside_the_answer_of_the_others()
+    {
+        var edges = new Partitions { ["g"] = [("in_plan", "P-1", "T-1"), ("in_plan", "P-1", "T-2")] };
+
+        var answer = Assert.IsType<Answered>(await Planned.RunAsync(
+            new LookupCall(new EntityKey("Plan", "P-1"), ["plan_tasks", "for_order"], ["quantity"]), new FakeSessions("alice"), edges, TestContext.Current.CancellationToken));
+
+        Assert.Equal(new EntityKey("WorkOrder", "WO-1"), Assert.Single(answer.Claims).Entity);
+        var stopped = Assert.Single(answer.Stopped!);
+        Assert.Equal((2, "for_order", new EntityKey("Task", "T-2"), "order", null), (stopped.AtHop, stopped.Relation, stopped.Entity, stopped.Field, stopped.Unread));
+    }
+
+    /// <summary>A source asked for a next entity that shows none is still the source's silence; the way that ended at an empty field is named beside it.</summary>
+    [Fact]
+    public async Task A_refusal_after_some_ways_ended_at_an_empty_field_keeps_the_two_apart()
+    {
+        var edges = new Partitions { ["g"] = [("in_plan", "P-2", "T-3"), ("in_plan", "P-2", "T-4")] };
+
+        var answer = Assert.IsType<Refused>(await Planned.RunAsync(
+            new LookupCall(new EntityKey("Plan", "P-2"), ["plan_tasks", "for_order"], ["quantity"]), new FakeSessions("alice"), edges, TestContext.Current.CancellationToken));
+
+        Assert.Equal((RefusalReason.NoVisibleResult, 2), (answer.Refusal.Reason, answer.Refusal.AtHop));
+        Assert.Equal(new EntityKey("Task", "T-3"), Assert.Single(answer.Stopped!).Entity);
     }
 
     [Fact]

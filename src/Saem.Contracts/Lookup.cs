@@ -119,6 +119,33 @@ public abstract record LookupAnswer
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PartitionRead>? Partitions { get; init; }
+
+    /// <summary>
+    /// Where a way the walk had come ended because the field the next relation is followed by holds nothing to follow — each
+    /// with the record that says so. On an answer, the facts are of the other ways; on a refusal, some or all of the ways ended
+    /// here. Null when every way led on.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StoppedWalk>? Stopped { get; init; }
+}
+
+/// <summary>
+/// A way of the walk that ended at a record whose field names no next entity. Known, not guessed: the person read the
+/// record, and no source was asked for a next one.
+/// </summary>
+/// <param name="AtHop">The step that could not be taken: n for the n-th relation of the path.</param>
+/// <param name="Relation">The relation that could not be followed.</param>
+/// <param name="Entity">The entity the way had come to.</param>
+/// <param name="Field">The field of that entity the relation is followed by.</param>
+/// <param name="Source">The record read, which holds nothing in the field.</param>
+public sealed record StoppedWalk(int AtHop, string Relation, EntityKey Entity, string Field, SourceRecord Source)
+{
+    /// <summary>
+    /// Why the field is not said to be empty, where it is not: the document the record cites holds a value the table does not
+    /// (<see cref="UnreadReason"/>). Null when the field is empty.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UnreadReason? Unread { get; init; }
 }
 
 /// <summary>
@@ -506,7 +533,10 @@ public sealed record Hop(string Relation, EntityKey From, EntityKey To)
 /// <param name="Reason">Why nothing is stated.</param>
 /// <param name="AtHop">Where the walk stopped: 0 for the start entity, n for the n-th relation of the path.</param>
 /// <param name="Relation">The relation being followed when the walk stopped; null at the start entity.</param>
-/// <param name="System">The source system that returned nothing — or, for a relation walked backwards, the one its entities stand on.</param>
+/// <param name="System">
+/// The source system that returned nothing — or, for a relation walked backwards, the one its entities stand on, and, where nothing
+/// named a next entity (<see cref="RefusalReason.NothingToFollow"/>), the one whose records were read.
+/// </param>
 public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, string System)
 {
     /// <summary>
@@ -535,6 +565,8 @@ public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, 
             "This relation is answered from relations built ahead of time for the groups a person is in, and this person is in none that has them. Nothing is said about whether such entities exist.",
         RefusalReason.NoMaterializedEdge =>
             "This step is answered from what was built ahead of time for the groups a person is in, and none of those groups holds a link or a same-thing pairing that leads on from this entity. Either nothing does, or the groups' accounts cannot see it, or a group's copy is out of date or was never refreshed — the answer's partitions say which groups were asked and as of when (no time: never refreshed). Nothing is said about whether such entities exist.",
+        RefusalReason.NothingToFollow =>
+            "The records the walk had come to were read, and the field this relation is followed by holds nothing to follow in any of them, so no next entity is named and no source was asked for one. This is what the records say, not a question of what this person may see. The answer's 'stopped' names each record and field; one marked 'unread' there holds a value in its document that the table does not.",
         _ => throw new InvalidOperationException($"No statement for {Reason}."),
     };
 }
@@ -566,4 +598,12 @@ public enum RefusalReason
     /// </summary>
     [JsonStringEnumMemberName("noMaterializedEdge")]
     NoMaterializedEdge,
+
+    /// <summary>
+    /// The person read every record the walk had come to, and the field the next relation is followed by holds nothing to
+    /// follow in any of them. <c>system</c> names the system those records are in, and the answer's <c>stopped</c> names each:
+    /// no source was asked for a next entity, so this is neither a source's silence nor a matter of access.
+    /// </summary>
+    [JsonStringEnumMemberName("nothingToFollow")]
+    NothingToFollow,
 }

@@ -12,7 +12,9 @@ namespace Saem.Query;
 /// where a read returns nothing, the lookup is refused at that hop. A field whose column is empty because
 /// a projection could not put the document's value there is not stated as empty: the answer says it was
 /// read and is not stated (<see cref="Answered.Unread"/>). A session that reads a copy of its source (<see cref="ICopiedSource"/>)
-/// says up to when the copy is current, and so does every source record and refusal that comes of it.
+/// says up to when the copy is current, and so does every source record and refusal that comes of it. Where the field a
+/// relation is followed by is empty, that way of the walk ends and the answer says so, with the record that was read
+/// (<see cref="LookupAnswer.Stopped"/>).
 /// <para>
 /// A step that walks a relation backwards — anywhere in the path — asks the person's materialized partitions which entities
 /// lead to the one reached, then reads each of those as the person — keeping only the ones the source
@@ -108,7 +110,7 @@ public sealed class LookupWalker
             if (call.Start.Where is { } where)
             {
                 // Named by a field's value: one visible match is walked from; several are offered to choose from.
-                var found = await FindAsync(open, sessions, at, where, MaxCandidatesPerStep + 1, cancellationToken).ConfigureAwait(false);
+                var found = await FindAsync(open, sessions, trace, at, where, MaxCandidatesPerStep + 1, cancellationToken).ConfigureAwait(false);
                 if (found.Count == 0)
                 {
                     return Refuse(0, null, at.System, await StateAsync(states, at, cancellationToken).ConfigureAwait(false), AsOf(open, at));
@@ -190,8 +192,12 @@ public sealed class LookupWalker
         CancellationToken cancellationToken)
     {
         var reports = new Dictionary<string, PartitionRead>(StringComparer.Ordinal);
-        LookupAnswer With(LookupAnswer answer) =>
-            reports.Count > 0 ? answer with { Partitions = [.. reports.Values.OrderBy(r => r.Name, StringComparer.Ordinal)] } : answer;
+        var stopped = new List<StoppedWalk>();
+        LookupAnswer With(LookupAnswer answer) => answer with
+        {
+            Partitions = reports.Count > 0 ? [.. reports.Values.OrderBy(r => r.Name, StringComparer.Ordinal)] : null,
+            Stopped = stopped.Count > 0 ? stopped : null,
+        };
 
         IReadOnlyList<Branch> frontier = [new Branch(key, [], null)];
         for (var hop = 0; ; hop++)
@@ -228,7 +234,7 @@ public sealed class LookupWalker
             var survivors = new List<(Branch Branch, SourceRow Row)>();
             foreach (var branch in frontier)
             {
-                if ((branch.Row ?? await ReadAsync(open, sessions, trace, at, branch.Key, fields, cancellationToken, startKey: branch.Hops.Count == 0).ConfigureAwait(false)) is { } row)
+                if ((branch.Row ?? await ReadAsync(open, sessions, trace, hop, at, branch.Key, fields, cancellationToken, startKey: branch.Hops.Count == 0).ConfigureAwait(false)) is { } row)
                 {
                     survivors.Add((branch, row));
                 }
@@ -243,10 +249,8 @@ public sealed class LookupWalker
             {
                 var projection = await ProjectionAsync(states, at, cancellationToken).ConfigureAwait(false);
 
-                // What the projection left out of its columns is asked for only when a row could be one of those: an asked field that
-                // is empty, on a type whose rows cite the document they were projected from.
-                var skipped = at.Record is not null && survivors.Any(s => plan.Read.Any(field => IsEmpty(s.Row.Values[at.Fields[field]])))
-                    ? await projection.SkippedFieldsAsync(cancellationToken).ConfigureAwait(false)
+                var skipped = survivors.Any(s => plan.Read.Any(field => IsEmpty(s.Row.Values[at.Fields[field]])))
+                    ? await SkippedAsync(states, at, cancellationToken).ConfigureAwait(false)
                     : SkippedFields.None;
                 var claims = new List<Claim>();
                 var unread = new List<UnreadField>();
@@ -259,11 +263,26 @@ public sealed class LookupWalker
             }
 
             var to = ontology.EntityTypes[step.Reaches];
+            var followedBy = step.Relation!.Via;
+            var column = at.Fields[followedBy];
+            var leftOut = survivors.Any(s => IsEmpty(s.Row.Values[column])) ? await SkippedAsync(states, at, cancellationToken).ConfigureAwait(false) : SkippedFields.None;
             var next = new List<Branch>();
             foreach (var (branch, row) in survivors)
             {
-                // An empty field names nothing to follow, which the answer cannot tell apart from a next entity the person may not see.
-                if (Text(row.Values[at.Fields[step.Relation!.Via]]) is { } via)
+                // A field that holds nothing names no next entity, and the person read it holding nothing: that is said, apart from a
+                // next entity a source did not show — which is asked for below, and which the answer cannot tell apart from none.
+                if (Text(row.Values[column]) is not { } via)
+                {
+                    var end = new StoppedWalk(hop + 1, step.Name, new EntityKey(at.Name, row.Key), followedBy, Read(open, at, row))
+                    {
+                        Unread = LeftOut(at, row, column, leftOut) ? UnreadReason.SkippedAtProjection : null,
+                    };
+                    if (!stopped.Any(s => (s.AtHop, s.Entity) == (end.AtHop, end.Entity)))
+                    {
+                        stopped.Add(end);
+                    }
+                }
+                else
                 {
                     // The field holds the next entity's key as the next type spells keys.
                     var nextKey = to.Normalize(via);
@@ -274,7 +293,7 @@ public sealed class LookupWalker
 
             if (next.Count == 0)
             {
-                return With(Refuse(hop + 1, step.Name, to.System));
+                return With(new Refused(new Refusal(RefusalReason.NothingToFollow, hop + 1, step.Name, at.System)));
             }
 
             frontier = next;
@@ -328,7 +347,7 @@ public sealed class LookupWalker
             var seen = new List<Branch>();
             foreach (var branch in frontier)
             {
-                if (branch.Row is not null || await ReadAsync(open, sessions, trace, leaves, branch.Key, [], cancellationToken, startKey: branch.Hops.Count == 0).ConfigureAwait(false) is not null)
+                if (branch.Row is not null || await ReadAsync(open, sessions, trace, atHop - 1, leaves, branch.Key, [], cancellationToken, startKey: branch.Hops.Count == 0).ConfigureAwait(false) is not null)
                 {
                     seen.Add(branch);
                 }
@@ -390,7 +409,7 @@ public sealed class LookupWalker
             var blocked = false;
             foreach (var key in edges.Keys)
             {
-                var row = await ReadAsync(open, sessions, trace, from, key, columns, cancellationToken).ConfigureAwait(false);
+                var row = await ReadAsync(open, sessions, trace, atHop, from, key, columns, cancellationToken).ConfigureAwait(false);
                 // Walked backwards, the field still names the branch's entity — as that entity's type spells keys.
                 if (row is null || step.Relation is { } relation
                     && (Text(row.Values[from.Fields[relation.Via]]) is not { } leadsTo || leaves.Normalize(leadsTo) != branch.Key))
@@ -419,13 +438,17 @@ public sealed class LookupWalker
     private static async Task<IReadOnlyList<SourceRow>> FindAsync(
         Dictionary<string, ISourceSession> open,
         ISourceSessions sessions,
+        ReadTrace? trace,
         EntityTypeDeclaration type,
         FieldMatch where,
         int limit,
         CancellationToken cancellationToken)
     {
+        trace?.Wait(type.System, 0);
         var session = await SessionAsync(open, sessions, type.System, cancellationToken).ConfigureAwait(false);
-        return await session.FindAsync(type.Table, type.Key, type.Fields[where.Field], where.Value, [.. type.Record ?? []], limit, cancellationToken).ConfigureAwait(false);
+        var rows = await session.FindAsync(type.Table, type.Key, type.Fields[where.Field], where.Value, [.. type.Record ?? []], limit, cancellationToken).ConfigureAwait(false);
+        trace?.Came();
+        return rows;
     }
 
     private static async Task<ISourceSession> SessionAsync(Dictionary<string, ISourceSession> open, ISourceSessions sessions, string system, CancellationToken cancellationToken)
@@ -443,12 +466,14 @@ public sealed class LookupWalker
         Dictionary<string, ISourceSession> open,
         ISourceSessions sessions,
         ReadTrace? trace,
+        int atHop,
         EntityTypeDeclaration type,
         string key,
         IReadOnlyList<string> fields,
         CancellationToken cancellationToken,
         bool startKey = false)
     {
+        trace?.Wait(type.System, atHop);
         var session = await SessionAsync(open, sessions, type.System, cancellationToken).ConfigureAwait(false);
 
         // The record columns are read beside the asked ones: the answer cites the record a row is.
@@ -473,6 +498,7 @@ public sealed class LookupWalker
             throw;
         }
 
+        trace?.Came();
         switch (rows.Count)
         {
             case 0:
@@ -522,7 +548,7 @@ public sealed class LookupWalker
         {
             var column = type.Fields[field];
             var value = row.Values[column];
-            if (IsEmpty(value) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => Text(row.Values[c]) is { } document && skipped.Holds(document, column)))
+            if (LeftOut(type, row, column, skipped))
             {
                 unread.Add(new UnreadField(entity, field, UnreadReason.SkippedAtProjection, [source]));
                 continue;
@@ -534,6 +560,19 @@ public sealed class LookupWalker
             });
         }
     }
+
+    /// <summary>
+    /// What the projection left out of <paramref name="type"/>'s columns — asked for only when a row could be one of those: a column that
+    /// is empty, on a type whose rows cite the document they were projected from.
+    /// </summary>
+    private async ValueTask<SkippedFields> SkippedAsync(Dictionary<(string, string), TableProjection> states, EntityTypeDeclaration type, CancellationToken cancellationToken) =>
+        type.Record is null
+            ? SkippedFields.None
+            : await (await ProjectionAsync(states, type, cancellationToken).ConfigureAwait(false)).SkippedFieldsAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Whether <paramref name="column"/> is empty because the projection could not put the document's value there.</summary>
+    private static bool LeftOut(EntityTypeDeclaration type, SourceRow row, string column, SkippedFields skipped) =>
+        IsEmpty(row.Values[column]) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => Text(row.Values[c]) is { } document && skipped.Holds(document, column));
 
     private static bool IsEmpty(JsonElement value) => value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
 

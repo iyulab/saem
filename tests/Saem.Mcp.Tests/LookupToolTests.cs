@@ -477,7 +477,7 @@ public sealed class LookupToolTests : IAsyncLifetime
         Assert.True(result.IsError);
         var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.Contains("A lookup names 'start'", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("source failed", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed while the lookup ran", text, StringComparison.Ordinal);
     }
 
     /// <summary>

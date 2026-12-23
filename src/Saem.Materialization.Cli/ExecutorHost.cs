@@ -74,7 +74,7 @@ internal static class ExecutorHost
                 // refused and named, never taken for «nothing said». Names are compared as written — the body is read by exactly these.
                 if (Unread(body) is { } unread)
                 {
-                    return Results.BadRequest(new { error = $"{unread} is not read here; the members are: kind, requestedBy, arguments (identity, first, second, same)." });
+                    return Results.BadRequest(new { error = $"{unread} is not read here; the members are: kind, requestedBy, arguments (identity, first, second, same — or, for an answer, answer)." });
                 }
 
                 request = body.Deserialize<JobRequest>(JsonSerializerOptions.Web);

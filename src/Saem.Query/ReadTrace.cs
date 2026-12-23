@@ -6,6 +6,11 @@ namespace Saem.Query;
 /// <param name="Status"><see cref="ReadStatus"/>.</param>
 public sealed record ReadAttempt(string Type, string Key, string Status);
 
+/// <summary>A source a walk asked, and at which step.</summary>
+/// <param name="System">The source system, as the ontology names it.</param>
+/// <param name="AtHop">0 for the start entity, n for the n-th step of the path.</param>
+public sealed record SourceCall(string System, int AtHop);
+
 /// <summary>The statuses of a <see cref="ReadAttempt"/>.</summary>
 public static class ReadStatus
 {
@@ -33,6 +38,38 @@ public sealed class ReadTrace
     private readonly Lock _gate = new();
     private readonly List<ReadAttempt> _attempts = [];
     private ReadAttempt? _out;
+    private SourceCall? _waiting;
+
+    /// <summary>
+    /// The source the walk is waiting for, or was when it failed; null while no source is being asked. It says where a lookup that
+    /// did not complete stood, which its exception cannot: a caller that stops waiting has none, and a source's own names no system.
+    /// </summary>
+    public SourceCall? Waiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waiting;
+            }
+        }
+    }
+
+    internal void Wait(string system, int atHop)
+    {
+        lock (_gate)
+        {
+            _waiting = new SourceCall(system, atHop);
+        }
+    }
+
+    internal void Came()
+    {
+        lock (_gate)
+        {
+            _waiting = null;
+        }
+    }
 
     /// <summary>
     /// Each record the walk asked for, once per status, in the order first asked — as of now. A record whose read is still out

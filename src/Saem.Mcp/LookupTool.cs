@@ -204,7 +204,8 @@ internal sealed partial class LookupTool
         {
             // Not a refusal and not a source's fault: saem stopped waiting, so nothing is said.
             Record("failed", errorType: "deadline");
-            return Error($"The lookup was not answered within {_deadline.TotalSeconds:0.#} seconds, so it was stopped. This is a failure, not a refusal: nothing is known about what the sources hold.");
+            var waiting = trace.Waiting;
+            return Failure("deadline", waiting, $"The lookup was not answered within {_deadline.TotalSeconds:0.#} seconds, so it was stopped{(waiting is null ? "" : $" while waiting for the source system '{waiting.System}' (atHop {waiting.AtHop})")}. This is a failure, not a refusal: nothing is known about what the sources hold.");
         }
         catch (TooBroadException e)
         {
@@ -253,14 +254,16 @@ internal sealed partial class LookupTool
             // The group's store failed, not a source: said as such, with its detail kept in the log.
             LogLookupFailed(e, lookupId, person.Subject);
             Record("failed", errorType: "materialized_relations");
-            return Error($"The materialized relations of the group '{e.Partition}' could not be read, so the lookup was not answered. This is a failure, not a refusal: nothing is known about what they hold.");
+            return Failure("materializedRelations", null, $"The materialized relations of the group '{e.Partition}' could not be read, so the lookup was not answered. This is a failure, not a refusal: nothing is known about what they hold.");
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // A source that fails is a fault, not a refusal. Its detail (hosts, server messages) stays in the log.
             LogLookupFailed(e, lookupId, person.Subject);
             Record("failed", errorType: "source");
-            return Error("A source failed while the lookup ran, so it was not answered. This is a failure, not a refusal: nothing is known about what the source holds.");
+            return trace.Waiting is { } failed
+                ? Failure("source", failed, $"The source system '{failed.System}' failed while the lookup ran (atHop {failed.AtHop}), so it was not answered. This is a failure, not a refusal: nothing is known about what the source holds.")
+                : Failure("internal", null, "The lookup failed while no source was being read, so it was not answered. This is a failure, not a refusal: nothing is known about what the sources hold.");
         }
 
         // Values that read as instructions to a model are marked, not changed: the value is the source's fact.
@@ -282,7 +285,7 @@ internal sealed partial class LookupTool
         return new CallToolResult
         {
             StructuredContent = json,
-            Content = [new TextContentBlock { Text = json.GetRawText() }],
+            Content = [new TextContentBlock { Text = ContractJson.Text(json) }],
             Meta = suspect is null ? null : new JsonObject { [InjectionSignals.MetaKey] = suspect },
         };
     }
@@ -297,6 +300,24 @@ internal sealed partial class LookupTool
         Content = [new TextContentBlock { Text = message }],
     };
 
+    /// <summary>The <c>_meta</c> key a lookup that failed says what failed under: <c>kind</c>, and the <c>system</c> and <c>atHop</c> it stood at where one was being asked.</summary>
+    internal const string FailureMetaKey = "saem/failure";
+
+    /// <summary>A lookup that failed: the system is the ontology's own name for it — hosts and the server's words stay in the log.</summary>
+    private static CallToolResult Failure(string kind, SourceCall? at, string message)
+    {
+        var failure = new JsonObject { ["kind"] = kind };
+        if (at is not null)
+        {
+            failure["system"] = at.System;
+            failure["atHop"] = at.AtHop;
+        }
+
+        var result = Error(message);
+        result.Meta = new JsonObject { [FailureMetaKey] = failure };
+        return result;
+    }
+
     private static string Describe(Ontology.Ontology ontology)
     {
         var text = new StringBuilder();
@@ -307,6 +328,7 @@ internal sealed partial class LookupTool
             .Append("A field the answer lists under 'unread' is not stated and is not empty: with the reason skippedAtProjection, the form document its source names ")
             .Append("holds a value the projection could not put in the table — read the document. ")
             .Append("A source or a refusal with 'asOf' was read from a copy of that system: it is as of that time, not of now. ")
+            .Append("An entry under 'stopped' is a record that was read and names no next entity in the field the relation follows: say it holds none, not that it could not be seen. ")
             .Append("A start named by a field's value that several visible entities hold answers with those candidates instead; start again from one by its key.");
         if (ontology.EntityTypes.Count == 0)
         {
