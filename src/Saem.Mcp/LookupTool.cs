@@ -272,7 +272,7 @@ internal sealed partial class LookupTool
             LogLookupFailed(e, lookupId, person.Subject);
             Record("failed", errorType: "source");
             return trace.Waiting is { } failed
-                ? Failure("source", failed, $"The source system '{failed.System}' failed while the lookup ran (atHop {failed.AtHop}), so it was not answered. This is a failure, not a refusal: nothing is known about what the source holds.")
+                ? Failure("source", failed, $"The source system '{failed.System}' failed while the lookup ran (atHop {failed.AtHop}), so it was not answered. This is a failure, not a refusal: nothing is known about what the source holds.{(failed.AtHop > 0 ? " What stands before that step can be asked for on its own." : "")}")
                 : Failure("internal", null, "The lookup failed while no source was being read, so it was not answered. This is a failure, not a refusal: nothing is known about what the sources hold.");
         }
 
@@ -332,7 +332,7 @@ internal sealed partial class LookupTool
     {
         var text = new StringBuilder();
         text.Append("Reads facts from the organisation's systems as the person this request acts for: ")
-            .Append("start at one entity, follow declared relations in order, and read declared fields of the entity the walk ends at. ")
+            .Append("start at one entity, follow declared relations in order, and read declared fields of the entity the walk ends at and of those it goes through — ask for all of them in one lookup. ")
             .Append("Each source decides what the person may see. The answer is either facts, each with the source record it was read from and the relations followed, ")
             .Append("or a refusal saying where the walk found nothing visible to this person. Its 'statement' says what is known: with 'visibleTo' in it, the person sees that system whole and it holds no such record — say there is none; ")
             .Append("without it, whether there is none or it is not visible cannot be told — say that, and not that a system did not answer. Only an error is a system that did not answer. ")
@@ -497,7 +497,7 @@ internal sealed partial class LookupTool
                 ["read"] = new JsonObject
                 {
                     ["type"] = "array",
-                    ["description"] = "The fields to read on the entity the walk ends at.",
+                    ["description"] = "The fields to read, by name: each on the entity the walk ends at or, when its type has no field of that name, on the last one before it that has — so one lookup reads the start, the end and what lies between.",
                     ["items"] = new JsonObject { ["type"] = "string" },
                     ["minItems"] = 1,
                 },

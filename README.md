@@ -697,8 +697,8 @@ var sessions = new PersonSessions(new Dictionary<string, SourceOpener> { ["forms
 
 `Saem.Mcp` serves one tool, `lookup`, over MCP's Streamable HTTP transport. Its input is a lookup in
 the ontology's terms — `start` (type, and key or `where`: a field and its value), `path` (relations),
-`read` (fields) — and its result is
-the answer contract above, as structured content and as the same JSON in text, declared as the tool's
+`read` (fields of the type the path ends at, or, when that type has no such field, of the nearest one
+it passes) — and its result is the answer contract above, as structured content and as the same JSON in text, declared as the tool's
 output schema. The tool's description and input schema are built from the ontology when tools are
 listed, so the vocabulary a caller sees is the one its call is checked against, and the listing names
 the ontology's version in its `_meta` (`saem/catalogVersion`) — the version every answer carries. A call

@@ -70,7 +70,7 @@ public class OntologyTests
         Assert.Equal(Supplier, plan.End);
         Assert.Equal("mes", plan.Start.System);
         Assert.Equal("erp", plan.End.System);
-        Assert.Equal(["name"], plan.Read);
+        Assert.Equal([[], [], ["name"]], plan.Read);
     }
 
     [Fact]
@@ -103,8 +103,17 @@ public class OntologyTests
             ["Path step 2: 'made_by' is not a declared relation."],
             Assert.Throws<UnknownTermException>(() => ontology.Plan(new LookupCall(new EntityKey("WorkOrder", "WO-1"), ["orders_item", "made_by"], ["name"]))).Problems);
         Assert.Equal(
-            ["'price' is not a field of 'Supplier'.", "'country' is not a field of 'Supplier'."],
+            ["'price' is not a field of 'Supplier', nor of a type the walk passes.", "'country' is not a field of 'Supplier', nor of a type the walk passes."],
             Assert.Throws<UnknownTermException>(() => ontology.Plan(new LookupCall(new EntityKey("Item", "I-9"), ["supplied_by"], ["name", "price", "country"]))).Problems);
+    }
+
+    /// <summary>A field is read where the walk ends when that type has it, and otherwise at the nearest type before the end that does.</summary>
+    [Fact]
+    public void A_field_the_end_lacks_is_read_at_the_nearest_type_the_walk_passes()
+    {
+        var plan = Rig().Plan(new LookupCall(new EntityKey("WorkOrder", "WO-1"), ["orders_item", "supplied_by"], ["item", "name", "supplier"]));
+
+        Assert.Equal([["item"], ["supplier"], ["name"]], plan.Read);
     }
 
     [Fact]

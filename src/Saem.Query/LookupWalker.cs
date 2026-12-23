@@ -7,7 +7,7 @@ namespace Saem.Query;
 /// <summary>
 /// Runs a lookup: plans it in the ontology's terms, then reads the start entity, follows each
 /// relation by the value of its field to the next entity — possibly in another system — and reads
-/// the asked fields of the entity the walk ends at. Every read goes through a session opened as the
+/// the asked fields of the entity the walk ends at, and of those it came through. Every read goes through a session opened as the
 /// person the lookup is for. The answer is built from what the reads returned and nothing else;
 /// where a read returns nothing, the lookup is refused at that hop. A field whose column is empty because
 /// a projection could not put the document's value there is not stated as empty: the answer says it was

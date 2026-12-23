@@ -37,7 +37,7 @@ internal sealed class LookupWalk(
         }
 
         // Named by a field's value or by what it is called: one visible match is walked from; several are offered to choose from.
-        var shown = (at.Called ?? []).Concat(plan.Steps.Count == 0 ? plan.Read : []).Distinct(StringComparer.Ordinal).ToList();
+        var shown = (at.Called ?? []).Concat(plan.Read[0]).Distinct(StringComparer.Ordinal).ToList();
         var fetched = WithUnits(at, shown);
         var found = call.Start.Where is { } where
             ? await FindAsync(0, at, where.Field, where.Value, fetched, maxCandidatesPerStep + 1).ConfigureAwait(false)
@@ -114,7 +114,38 @@ internal sealed class LookupWalk(
     }
 
     /// <summary>One way a walk has come so far: the entity it stands on, the hops that reached it, and its row when already read.</summary>
-    private sealed record Branch(string Key, IReadOnlyList<Hop> Hops, SourceRow? Row);
+    private sealed record Branch(string Key, IReadOnlyList<Hop> Hops, SourceRow? Row)
+    {
+        /// <summary>The rows it came through that hold a field the lookup reads, each with how many steps led to it.</summary>
+        public IReadOnlyList<(int Hop, SourceRow Row)> Through { get; init; } = [];
+    }
+
+    /// <summary><paramref name="through"/> and the row the way stands on after <paramref name="hop"/> steps, when the lookup reads a field there.</summary>
+    private IReadOnlyList<(int Hop, SourceRow Row)> Kept(IReadOnlyList<(int Hop, SourceRow Row)> through, int hop, SourceRow row) =>
+        plan.Read[hop].Count == 0 ? through : [.. through, (hop, row)];
+
+    /// <summary>
+    /// Before a step that asks others who names an entity — backwards, or across an identity — the entity's own row is not needed; it is
+    /// read, as the person, when the lookup reads a field of it. A way whose entity the person is not shown ends there.
+    /// </summary>
+    private async Task<IReadOnlyList<Branch>> PassedAsync(int hop, EntityTypeDeclaration at, IReadOnlyList<Branch> frontier)
+    {
+        if (plan.Read[hop].Count == 0)
+        {
+            return frontier;
+        }
+
+        var passed = new List<Branch>();
+        foreach (var branch in frontier)
+        {
+            if ((branch.Row ?? await ReadAsync(hop, at, branch.Key, Needed(hop), startKey: branch.Hops.Count == 0).ConfigureAwait(false)) is { } row)
+            {
+                passed.Add(branch with { Row = row, Through = Kept(branch.Through, hop, row) });
+            }
+        }
+
+        return passed;
+    }
 
     /// <summary>
     /// Walks the plan's steps from <paramref name="key"/>. At every step all branches stand on the same type, so a
@@ -136,6 +167,15 @@ internal sealed class LookupWalk(
         for (var hop = 0; ; hop++)
         {
             var step = hop < plan.Steps.Count ? plan.Steps[hop] : null;
+            if (step is { Backwards: true } or { Identity: not null })
+            {
+                frontier = await PassedAsync(hop, at, frontier).ConfigureAwait(false);
+                if (frontier.Count == 0)
+                {
+                    return With(Refuse(hop, hop == 0 ? null : plan.Steps[hop - 1].Name, at, await StateAsync(at).ConfigureAwait(false)));
+                }
+            }
+
             if (step is { Backwards: true } && relations.Partitions.Count == 0 && await FindsEveryRowAsync(step.Relation!, at, hop + 1).ConfigureAwait(false))
             {
                 var from = ontology.EntityTypes[step.Reaches];
@@ -194,16 +234,15 @@ internal sealed class LookupWalk(
 
             if (step is null)
             {
-                var projection = await ProjectionAsync(at).ConfigureAwait(false);
-
-                var skipped = survivors.Any(s => plan.Read.Any(field => IsEmpty(s.Row.Values[at.Fields[field]])))
-                    ? await SkippedAsync(at).ConfigureAwait(false)
-                    : SkippedFields.None;
+                // Each way from its start: what is read of the entities it came through, then of the one it ends at.
                 var claims = new List<Claim>();
                 var unread = new List<UnreadField>();
                 foreach (var (branch, row) in survivors)
                 {
-                    await AnswerAsync(hop, at, row, projection.Behind, skipped, branch.Hops, claims, unread).ConfigureAwait(false);
+                    foreach (var (stood, passed) in Kept(branch.Through, hop, row))
+                    {
+                        await AnswerAsync(stood, passed, [.. branch.Hops.Take(stood)], claims, unread).ConfigureAwait(false);
+                    }
                 }
 
                 return With(new Answered(OneClaimPerFact(claims), OneEntryPerField(unread)));
@@ -234,7 +273,7 @@ internal sealed class LookupWalk(
                     // The field holds the next entity's key as the next type spells keys.
                     var nextKey = to.Normalize(via);
                     var followed = new Hop(step.Name, new EntityKey(at.Name, row.Key), new EntityKey(to.Name, nextKey)) { Source = Read(at, row) };
-                    next.Add(new Branch(nextKey, [.. branch.Hops, followed], null));
+                    next.Add(new Branch(nextKey, [.. branch.Hops, followed], null) { Through = Kept(branch.Through, hop, row) });
                 }
             }
 
@@ -248,11 +287,15 @@ internal sealed class LookupWalk(
         }
     }
 
-    /// <summary>The fields a branch's row must hold at <paramref name="hop"/>: the asked ones at the end, the relation's field before a forward step, none before a step through the partitions.</summary>
-    private IReadOnlyList<string> Needed(int hop) =>
-        hop >= plan.Steps.Count ? WithUnits(plan.End, plan.Read)
-        : plan.Steps[hop] is { Relation: { } relation, Backwards: false } ? [relation.Via]
-        : [];
+    /// <summary>The fields a branch's row must hold at <paramref name="hop"/>: the ones asked there, and the relation's field before a forward step.</summary>
+    private IReadOnlyList<string> Needed(int hop)
+    {
+        var asked = WithUnits(StoodOn(hop), plan.Read[hop]);
+        return hop < plan.Steps.Count && plan.Steps[hop] is { Relation: { } relation, Backwards: false } ? [.. asked.Append(relation.Via).Distinct(StringComparer.Ordinal)] : asked;
+    }
+
+    /// <summary>The type the walk stands on after <paramref name="hop"/> steps.</summary>
+    private EntityTypeDeclaration StoodOn(int hop) => hop == 0 ? plan.Start : ontology.EntityTypes[plan.Steps[hop - 1].Reaches];
 
     /// <summary>
     /// Whether comparing the relation's field with a key of <paramref name="to"/> finds every row that names it. A number key may be
@@ -297,7 +340,7 @@ internal sealed class LookupWalk(
             {
                 var key = from.Normalize(row.Key);
                 trace?.Add(from.Name, key, ReadStatus.Read);
-                next.Add(new Branch(key, [.. branch.Hops, new Hop(step.Name, new EntityKey(leaves.Name, branch.Key), new EntityKey(from.Name, row.Key)) { Source = Read(from, row) }], row));
+                next.Add(new Branch(key, [.. branch.Hops, new Hop(step.Name, new EntityKey(leaves.Name, branch.Key), new EntityKey(from.Name, row.Key)) { Source = Read(from, row) }], row) { Through = branch.Through });
             }
         }
 
@@ -416,7 +459,7 @@ internal sealed class LookupWalk(
                     Identity = step.Identity?.Decision,
                     Source = Read(from, row),
                 };
-                next.Add((branch, new Branch(from.Normalize(row.Key), [.. branch.Hops, back], row)));
+                next.Add((branch, new Branch(from.Normalize(row.Key), [.. branch.Hops, back], row) { Through = branch.Through }));
             }
 
             _reports[partition] = report with { Blocked = report.Blocked || blocked, Incomplete = report.Incomplete || edges.Incomplete };
@@ -576,12 +619,13 @@ internal sealed class LookupWalk(
     /// which is no fact about the field and is said as read and not stated.
     /// </summary>
     private async Task AnswerAsync(
-        int atHop, EntityTypeDeclaration type, SourceRow row, SourceProjection? projection, SkippedFields skipped,
-        IReadOnlyList<Hop> hops, List<Claim> claims, List<UnreadField> unread)
+        int atHop, SourceRow row, IReadOnlyList<Hop> hops, List<Claim> claims, List<UnreadField> unread)
     {
+        var type = StoodOn(atHop);
         var entity = new EntityKey(type.Name, row.Key);
-        var source = Read(type, row) with { Projection = projection };
-        foreach (var field in plan.Read)
+        var source = Read(type, row) with { Projection = await StateAsync(type).ConfigureAwait(false) };
+        var skipped = plan.Read[atHop].Any(field => IsEmpty(row.Values[type.Fields[field]])) ? await SkippedAsync(type).ConfigureAwait(false) : SkippedFields.None;
+        foreach (var field in plan.Read[atHop])
         {
             var column = type.Fields[field];
             var value = row.Values[column];

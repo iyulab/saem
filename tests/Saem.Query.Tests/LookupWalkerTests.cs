@@ -1212,6 +1212,52 @@ public class LookupWalkerTests
         Assert.Null(claims[1].Unit);
     }
 
+    /// <summary>What the walk passes is read with its end: each fact cites the record it stands in and only the steps that led there.</summary>
+    [Fact]
+    public async Task Fields_of_what_a_walk_passes_are_answered_beside_the_ones_at_its_end()
+    {
+        var claims = Assert.IsType<Answered>(await Run(new FakeSessions("alice"), "WorkOrder", "WO-1", ["orders_item", "supplied_by"], ["quantity", "supplier", "name"])).Claims;
+
+        Assert.Equal(["WO-1 quantity 50 steps:0", "I-100 supplier S-1 steps:1", "S-1 name Hanbit Parts steps:2"],
+            claims.Select(c => $"{c.Entity.Key} {c.Field} {c.Value} steps:{c.Paths[0].Count}"));
+        Assert.Equal(["work_orders", "visible_items", "visible_suppliers"], claims.Select(c => c.Sources[0].Table));
+    }
+
+    /// <summary>A step back or across an identity needs no row of where it stands; one is read there, as the person, when a field of it is asked.</summary>
+    [Fact]
+    public async Task What_a_step_back_or_across_an_identity_leaves_is_read_when_asked()
+    {
+        var sessions = new FakeSessions("alice");
+        var back = Assert.IsType<Answered>(await Back(sessions, NoMaterializedRelations.Instance, "Item", "I-100", ["ordered_by"], ["name", "quantity"])).Claims;
+        var across = Assert.IsType<Answered>(await Back(new FakeSessions("alice"), Things(), "Item", "I-100", ["same_item"], ["supplier", "name"])).Claims;
+
+        // The item both orders lead back to is one fact, not one for each.
+        Assert.Equal(["I-100 name Bracket", "WO-1 quantity 50", "WO-3 quantity 10"], back.Select(c => $"{c.Entity.Key} {c.Field} {c.Value}"));
+        Assert.Equal(2, sessions.Reads.Count);
+        Assert.Equal(["I-100 supplier", "M-1 name", "M-2 name"], across.Select(c => $"{c.Entity.Key} {c.Field}"));
+    }
+
+    /// <summary>Asking a field of what the walk passes shows nobody what they may not see: a start the person is not shown ends the walk there.</summary>
+    [Fact]
+    public async Task A_passed_entity_the_person_is_not_shown_ends_the_walk_there()
+    {
+        // Bob is shown the order and its item, not the supplier: the walk is refused there, and nothing before it is given in its place.
+        var refused = Assert.IsType<Refused>(await Run(new FakeSessions("bob"), "WorkOrder", "WO-2", ["orders_item", "supplied_by"], ["quantity", "name"])).Refusal;
+        var start = Assert.IsType<Refused>(await Back(new FakeSessions("bob"), NoMaterializedRelations.Instance, "Item", "I-404", ["ordered_by"], ["name", "quantity"])).Refusal;
+
+        Assert.Equal((2, "erp"), (refused.AtHop, refused.System));
+        Assert.Equal((0, "erp"), (start.AtHop, start.System));
+    }
+
+    /// <summary>A code and a unit passed on the way are said as they are at the end.</summary>
+    [Fact]
+    public async Task A_passed_field_says_its_code_and_its_unit()
+    {
+        var claims = await Said(new FakeSessions("bob"), "Line", "LN-9", ["line_of"], "state", "quantity", "title");
+
+        Assert.Equal([("state", "in production", null), ("quantity", null, "EA"), ("title", null, null)], claims.Select(c => (c.Field, c.Meaning, c.Unit?.Value)));
+    }
+
     /// <summary>Whoever sees a system whole is told, when it shows them nothing, that it was not kept from them; what a group's pass led to is not said to be absent.</summary>
     [Fact]
     public async Task A_refusal_names_the_group_that_sees_the_system_whole_only_when_its_rows_were_read()

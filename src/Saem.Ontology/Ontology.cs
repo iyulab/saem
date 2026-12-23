@@ -706,11 +706,24 @@ public sealed class Ontology
             problems.Add("The lookup reads no field; an answer states at least one.");
         }
 
+        // The types the walk stands on, from the start to the end. A field is read where the walk ends, or — when the type there has
+        // none of that name — at the last type before it that does: one lookup states what a question asks of the things it goes through.
+        IReadOnlyList<EntityTypeDeclaration> stands = [start, .. steps.Select(step => _types[step.Reaches])];
+        var read = stands.Select(_ => new List<string>()).ToList();
         if (problems.Count == 0)
         {
-            problems.AddRange(call.Read
-                .Where(field => !at.Fields.ContainsKey(field))
-                .Select(field => $"'{field}' is not a field of '{at.Name}'."));
+            foreach (var field in call.Read)
+            {
+                var stood = Enumerable.Range(0, stands.Count).LastOrDefault(i => stands[i].Fields.ContainsKey(field), -1);
+                if (stood < 0)
+                {
+                    problems.Add($"'{field}' is not a field of '{at.Name}'{(steps.Count == 0 ? "" : ", nor of a type the walk passes")}.");
+                }
+                else
+                {
+                    read[stood].Add(field);
+                }
+            }
         }
 
         if (problems.Count > 0)
@@ -718,7 +731,7 @@ public sealed class Ontology
             throw new UnknownTermException(problems);
         }
 
-        return new LookupPlan(start, steps, at, call.Read);
+        return new LookupPlan(start, steps, at, read);
     }
 
     private static bool Blank(params string?[] values) => values.Any(string.IsNullOrWhiteSpace);
@@ -728,12 +741,15 @@ public sealed class Ontology
 /// <param name="Start">The type the walk starts at.</param>
 /// <param name="Steps">The relations followed, in order, each forwards or backwards.</param>
 /// <param name="End">The type the walk ends at — the start type when there are no steps.</param>
-/// <param name="Read">The fields read on the end type, each one of its declared fields.</param>
+/// <param name="Read">
+/// The fields read at each type the walk stands on — the start first, the end last, one list more than there are steps — each a
+/// declared field of that type.
+/// </param>
 public sealed record LookupPlan(
     EntityTypeDeclaration Start,
     IReadOnlyList<LookupStep> Steps,
     EntityTypeDeclaration End,
-    IReadOnlyList<string> Read);
+    IReadOnlyList<IReadOnlyList<string>> Read);
 
 /// <summary>
 /// One step of a walk: a relation followed forwards — from an entity, through its field, to the one entity
