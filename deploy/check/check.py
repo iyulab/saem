@@ -5,6 +5,8 @@
     docker compose -f deploy/compose.yaml run --rm check --change   # also corrects and retires a filed row (once per install)
     docker compose -f deploy/compose.yaml run --rm check --short-read   # last: files ~1050 rows and breaks a source read (see short_read)
 
+A run asks the sample's own questions first, so after --change a later run fails on them: for both, pass both to one run.
+
 What it asks, as the people the sample names: the answer key as alice and the refusals for bob; the groups' partitions as
 pat, quinn, olive and a person in no group; the readings, which are values that are hard to carry (an exact number, an offset time,
 a value the source table could not hold, a key with spaces, a key that two rows share); that no CANARY mark reaches anyone who
@@ -396,13 +398,15 @@ def change(inst: Install) -> None:
     p300, _ = inst.reverse("pat", "I-300")
     p500, _ = inst.reverse("pat", "I-500")
     row("change correction reaches the answer", "WO-2701" not in claims_of(p300) and claims_of(p500).get("WO-2701") == 25, f"pat I-300 {sorted(claims_of(p300))} · I-500 {sorted(claims_of(p500))}")
-    row("change retired edge never answers", "WO-2702" not in claims_of(p500), f"I-500 answers {sorted(claims_of(p500))} (a stale edge may stay until a whole pass)")
+    row("change retired edge never answers", "WO-2702" not in claims_of(p500), f"I-500 answers {sorted(claims_of(p500))} (a stale edge may stay until two whole passes have missed its row)")
     for g in GROUPS:
+        # One whole read that misses a row keeps its edge — the source may have been read half filled; the second retires it.
+        inst.job(g, "pass")
         inst.job(g, "pass")
         v = inst.job(g, "verify")
-        row(f"change whole pass then verify {g}", agrees(v), first_line(v))
+        row(f"change two whole passes then verify {g}", agrees(v), first_line(v))
     p500, _ = inst.reverse("pat", "I-500")
-    row("change after the whole pass", "WO-2702" not in claims_of(p500), f"I-500 answers {sorted(claims_of(p500))}")
+    row("change after the whole passes", "WO-2702" not in claims_of(p500), f"I-500 answers {sorted(claims_of(p500))}")
     same = sum(1 for i, was in before.items() if http("GET", f"{FORMBASE}/documents/{i}")[1] == was)
     row("change originals unchanged", same == len(before), f"{same} of {len(before)} documents filed before the change are byte-identical now")
 
