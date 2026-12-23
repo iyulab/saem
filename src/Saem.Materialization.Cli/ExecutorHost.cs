@@ -30,7 +30,9 @@ internal static class ExecutorHost
     /// <param name="secrets">The bearer secrets a caller may present; there are at most two, so one is replaced without refusing callers.</param>
     /// <param name="kinds">The kinds of job it does, by the name a request gives.</param>
     /// <param name="jobsPath">A file the jobs are kept in besides memory, for the executor that starts after this one; none keeps them in memory only.</param>
-    public static WebApplication Build(Uri listen, IReadOnlyList<string> secrets, IReadOnlyDictionary<string, JobWork> kinds, TimeProvider? time = null, string? jobsPath = null)
+    /// <param name="questions">The questions it puts to people, one at a time, beside its jobs; none serves none.</param>
+    public static WebApplication Build(
+        Uri listen, IReadOnlyList<string> secrets, IReadOnlyDictionary<string, JobWork> kinds, TimeProvider? time = null, string? jobsPath = null, ExecutorQuestions? questions = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls(listen.GetLeftPart(UriPartial.Authority));
@@ -110,8 +112,55 @@ internal static class ExecutorHost
             true => Results.Accepted(),
         });
 
+        // A question is a moment's read and write, not a job: a person answering does not wait for a pass, nor a pass for them.
+        if (questions is not null)
+        {
+            var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Saem.Executor");
+            app.MapPost("/questions/next", (HttpContext http, CancellationToken aborted) => QuestionAsync(http, log, ["requestedBy"], (person, _) => questions.NextAsync(person, aborted), aborted));
+            app.MapPost("/questions/{id}/end", (string id, HttpContext http, CancellationToken aborted) =>
+                QuestionAsync(http, log, ["requestedBy", "how"], (person, body) => questions.EndAsync(id, person, body.TryGetProperty("how", out var how) && how.ValueKind == JsonValueKind.String ? how.GetString() : null, aborted), aborted));
+        }
+
         return app;
     }
+
+    private static async Task<IResult> QuestionAsync(HttpContext http, ILogger log, string[] members, Func<string, JsonElement, Task<IResult>> serve, CancellationToken aborted)
+    {
+        http.Features.GetRequiredFeature<IHttpMaxRequestBodySizeFeature>().MaxRequestBodySize = MaxRequestBytes;
+        JsonElement body;
+        try
+        {
+            body = await http.Request.ReadFromJsonAsync<JsonElement>(aborted);
+        }
+        catch (Exception e) when (e is JsonException or BadHttpRequestException or InvalidOperationException)
+        {
+            return Results.BadRequest(new { error = "The request is a JSON object." });
+        }
+
+        if (body.ValueKind != JsonValueKind.Object || body.EnumerateObject().Any(m => !members.Contains(m.Name, StringComparer.Ordinal)))
+        {
+            return Results.BadRequest(new { error = $"The request is a JSON object of: {string.Join(", ", members)}." });
+        }
+
+        if (!body.TryGetProperty("requestedBy", out var by) || by.ValueKind != JsonValueKind.String || by.GetString() is not { Length: > 0 and <= MaxRequestedByLength } person || person.Any(char.IsControl))
+        {
+            return Results.BadRequest(new { error = $"requestedBy names who asked, in up to {MaxRequestedByLength} characters." });
+        }
+
+        try
+        {
+            return await serve(person, body);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !aborted.IsCancellationRequested)
+        {
+            // What failed names the store or a file of the deployment: kept in the log.
+            QuestionFailed(log, e);
+            return Results.Json(new { error = "The question could not be served; the executor's log says why." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static readonly Action<ILogger, Exception?> QuestionFailed =
+        LoggerMessage.Define(LogLevel.Error, new EventId(20, nameof(QuestionFailed)), "A question could not be served.");
 
     private static bool Presents(HttpRequest request, byte[][] digests)
     {

@@ -38,13 +38,16 @@ internal static class ExecutorJobs
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(environment);
 
-        return For(run, async cancellationToken =>
-        {
-            var ontology = await new FileOntologyCatalog(run.CatalogPath).GetAsync(cancellationToken).ConfigureAwait(false);
-            var sources = GroupSources.Load(await File.ReadAllTextAsync(run.SourcesPath, cancellationToken).ConfigureAwait(false), environment, run.Group);
-            return new GroupContext(ontology, sources.Openers, StoreClient(run), sources);
-        });
+        return For(run, Files(run, environment));
     }
+
+    /// <summary>Opens what the files <paramref name="run"/> names say, read afresh each time.</summary>
+    public static OpenGroup Files(MaterializeOptions run, Func<string, string?> environment) => async cancellationToken =>
+    {
+        var ontology = await new FileOntologyCatalog(run.CatalogPath).GetAsync(cancellationToken).ConfigureAwait(false);
+        var sources = GroupSources.Load(await File.ReadAllTextAsync(run.SourcesPath, cancellationToken).ConfigureAwait(false), environment, run.Group);
+        return new GroupContext(ontology, sources.Openers, StoreClient(run), sources);
+    };
 
     /// <summary>The kinds a request may name, working on what <paramref name="open"/> gives each job.</summary>
     public static IReadOnlyDictionary<string, JobWork> For(MaterializeOptions run, OpenGroup open)

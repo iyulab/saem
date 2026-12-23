@@ -295,6 +295,14 @@ the same, that they differ, or that they cannot tell, and what each person said 
 to a person and pair, beside the pair until someone judges it (the executor's `answer` job, below). No answer, however many agree, changes
 what the store holds to be one thing.
 
+People are asked one pair at a time, through the admin API (*Admin API*, below), of the identities a person settles. What
+a question was drawn from and how likely it was to be drawn are kept with it before it is shown, because what the answers say about the rule can only be
+read by how the pairs came to be asked: seven in ten are pairs the rule could not decide, two in ten pairs it scored a match — asked only
+the first, people never see what the rule is sure of and wrong about — and the rest are pairs a person has judged and
+pairs the same person answered over a week ago. A kind with no pair to give leaves its share to the others, and the question says so.
+Two things this cannot find: a pair the rule scored as two is not kept, so nobody is asked about it; and an identity the
+rule settles is not asked about, since a lookup already shows its answer.
+
 An identity by a `linkage` rule scores pairs instead of requiring equal values. The rule is a declaration
 of its own — the pairs of fields compared, each by a method (`exact`, `jaroWinkler`, `tokenJaccard`,
 `mongeElkan`) and the similarities at which its values agree, and optional match and non-match
@@ -940,6 +948,16 @@ which group and does not repeat the secret. A `check` job's lines cite records b
 they are not passed on as printed: its `output` is the same findings written again from the report without the
 records (`outputWithheld: true` says the lines are not the executor's own), and its `report` carries the
 findings with a count of the records each cited.
+
+`POST /api/questions/<group>/next` gives the caller one question, `{ "question": { "id", "kind": "sameThing", "identity", "records", "answers" } }`:
+are these two records one thing? `"question": null` says there is none for them now. `POST /api/questions/<group>/<id>/answer` with
+`{ "answer": "same" | "different" | "cannotTell" | "skip" }` ends it (`204`); until then the same one comes back. No role is
+needed — anyone whose token names the group is asked, and only about two records the MCP server answers that person about:
+the admin API looks both up as them first, which the server's audit record shows. A question about a record they may not see is
+withdrawn and not mentioned. The records are named by type and key with the fields the identity compares, and no value: the application reads those as the
+person. Nor does a question say what the rule made of the pair, what others answered or why it was asked. An answer settles nothing — a builder's `judge` does, and
+`candidates` counts the answers beside each pair. "Cannot tell" is an answer and is counted; "skip" is not. Questions are not jobs, so a person
+answering does not wait for a pass.
 
 #### Deploying the admin API
 

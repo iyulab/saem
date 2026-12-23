@@ -115,13 +115,16 @@ internal sealed class McpAdminLookups(AdminIssuer issuer, IOptions<AdminLookupOp
         var result = await client.CallToolAsync("lookup", arguments, cancellationToken: cancellationToken).ConfigureAwait(false);
         return result.StructuredContent is { } structured
             ? structured
-            : throw new LookupUnavailableException(result.IsError == true ? "The MCP server could not answer the lookup." : "The MCP server answered without the contract's content.");
+            : throw new LookupUnavailableException(result.IsError == true ? "The MCP server could not answer the lookup." : "The MCP server answered without the contract's content.") { Reached = true };
     }
 }
 
 /// <summary>The lookup could not be asked — the exchange was refused, or the MCP server gave no answer.</summary>
 public sealed class LookupUnavailableException : Exception
 {
+    /// <summary>Whether the MCP server was reached and could not answer this lookup — another may still be answered.</summary>
+    public bool Reached { get; init; }
+
     public LookupUnavailableException()
     {
     }

@@ -67,6 +67,9 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     /// <summary>The form type people's answers are filed under, one for each person and pair.</summary>
     public const string AnswerFormType = "identity_answers";
 
+    /// <summary>The form type the questions put to people are filed under, one for each time a pair was asked.</summary>
+    public const string QuestionFormType = "identity_questions";
+
     /// <summary>The form type the linkage fits are filed under.</summary>
     public const string FitFormType = "identity_fits";
 
@@ -88,6 +91,8 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
     private static readonly string[] UnseenFields = ["identity", "unseen_since"];
 
     private static readonly string[] AnswerFields = ["identity", "first_iri", "second_iri", "answer", "answered_by", "answered_at"];
+
+    private static readonly string[] QuestionFields = ["identity", "first_iri", "second_iri", "drawn_from", "share", "among", "asked_of", "asked_at", "state", "answer", "ended_at"];
 
     private static readonly string[] FitFields = ["identity", "rule", "parameters", "records", "fitted_at"];
 
@@ -225,7 +230,7 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
             await _forms.ProjectAsync(FitFormType, "Projecting the linkage fits", cancellationToken).ConfigureAwait(false);
         }
 
-        // What people said of an identity no longer declared leaves with it.
+        // What people said of an identity no longer declared leaves with it, and so does what they were asked.
         await _forms.DeclareAsync(AnswerFormType, "saem_identity_answers", AnswerFields, cancellationToken).ConfigureAwait(false);
         var staleAnswers = (await _forms.HeldAsync(AnswerFormType, "", AnswerFields, cancellationToken).ConfigureAwait(false))
             .Where(a => !ontology.Identities.ContainsKey(a.Value[0])).Select(a => a.Key).Order(StringComparer.Ordinal).ToList();
@@ -237,6 +242,19 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
         if (staleAnswers.Count > 0)
         {
             await _forms.ProjectAsync(AnswerFormType, "Projecting the answers", cancellationToken).ConfigureAwait(false);
+        }
+
+        await _forms.DeclareAsync(QuestionFormType, "saem_identity_questions", QuestionFields, cancellationToken).ConfigureAwait(false);
+        var staleQuestions = (await _forms.HeldAsync(QuestionFormType, "", QuestionFields, cancellationToken).ConfigureAwait(false))
+            .Where(q => !ontology.Identities.ContainsKey(q.Value[0])).Select(q => q.Key).Order(StringComparer.Ordinal).ToList();
+        foreach (var stale in staleQuestions)
+        {
+            await _forms.RetireAsync(QuestionFormType, stale, "Retiring a question", cancellationToken).ConfigureAwait(false);
+        }
+
+        if (staleQuestions.Count > 0)
+        {
+            await _forms.ProjectAsync(QuestionFormType, "Projecting the questions", cancellationToken).ConfigureAwait(false);
         }
 
         var marking = unseen.Where(u => !heldUnseen.ContainsKey(u.Key)).OrderBy(u => u.Key, StringComparer.Ordinal).ToList();
@@ -427,6 +445,114 @@ public sealed class FormbaseIdentityStore(string group, HttpClient http, string?
             .ThenBy(c => c.Score)
             .ThenBy(c => c.First, StringComparer.Ordinal)
             .ThenBy(c => c.Second, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The next question for <paramref name="person"/>: the one they were asked and have not ended, or a pair drawn by
+    /// <see cref="QuestionDraw"/> — filed, with how likely it was to be drawn, before it is given back, so what was asked
+    /// is on record whether or not it is answered. Null when there is nothing to ask them.
+    /// </summary>
+    /// <remarks>Two calls at once for one person may each draw; whoever serves people asks one at a time.</remarks>
+    public async Task<PairQuestion?> NextQuestionAsync(Ontology.Ontology ontology, string person, Func<double> random, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ontology);
+        ArgumentException.ThrowIfNullOrWhiteSpace(person);
+        ArgumentNullException.ThrowIfNull(random);
+
+        await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
+        var asked = await QuestionsAsync(cancellationToken).ConfigureAwait(false);
+        if (asked.Where(q => q.AskedOf == person && q.State == QuestionState.Open && ontology.Identities.ContainsKey(q.Identity)).MinBy(q => q.AskedAt) is { } open)
+        {
+            return open;
+        }
+
+        var candidates = await CandidatesAsync(ontology, cancellationToken).ConfigureAwait(false);
+        var judged = Judgments(ontology, await _forms.HeldAsync(GroundFormType, "", GroundFields, cancellationToken).ConfigureAwait(false));
+        var answers = (await _forms.HeldAsync(AnswerFormType, "", AnswerFields, cancellationToken).ConfigureAwait(false)).Values
+            .Select(a => (Identity: a[0], First: a[1], Second: a[2], By: a[4])).ToList();
+        if (QuestionDraw.Draw(ontology, candidates, judged, answers, asked, person, _time.GetUtcNow(), random) is not { } drawn)
+        {
+            return null;
+        }
+
+        var question = drawn with { Id = Guid.NewGuid().ToString("N") };
+        await FileQuestionAsync(question, cancellationToken).ConfigureAwait(false);
+        return question;
+    }
+
+    /// <summary>
+    /// Ends a question <paramref name="person"/> was asked. An answer (<paramref name="said"/>) is kept beside the pair as
+    /// <see cref="AnswerAsync"/> keeps one, and on the question too — so a pair asked twice keeps both answers.
+    /// </summary>
+    /// <returns>Whether it was open: false for one already ended, or null when the person was asked no such question.</returns>
+    public async Task<bool?> EndQuestionAsync(
+        Ontology.Ontology ontology, string id, string person, QuestionState state, PairAnswer? said = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ontology);
+        ArgumentException.ThrowIfNullOrWhiteSpace(person);
+        if (state == QuestionState.Open || (state == QuestionState.Answered) != (said is not null))
+        {
+            throw new ArgumentException("A question ends answered, with what was said, or in another way without it.", nameof(state));
+        }
+
+        await _mark.OwnAsync(cancellationToken).ConfigureAwait(false);
+        var question = (await QuestionsAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault(q => q.Id == id && q.AskedOf == person);
+        if (question is null)
+        {
+            return null;
+        }
+
+        if (question.State != QuestionState.Open)
+        {
+            return false;
+        }
+
+        var now = _time.GetUtcNow();
+        if (said is { } answer)
+        {
+            // The answer first: were the question ended and the answer lost, no one would be asked for it again.
+            await AnswerAsync(ontology, new PersonAnswer(question.Identity, question.First, question.Second, answer, person, now), cancellationToken).ConfigureAwait(false);
+        }
+
+        await FileQuestionAsync(question with { State = state, Said = said, EndedAt = now }, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Every question put to people, open and ended, with how likely each was to be drawn — what a reading of the answers is weighed by.</summary>
+    public async Task<IReadOnlyList<PairQuestion>> QuestionsAsync(CancellationToken cancellationToken = default)
+    {
+        await _mark.RequireAsync(cancellationToken).ConfigureAwait(false);
+        await _forms.DeclareAsync(QuestionFormType, "saem_identity_questions", QuestionFields, cancellationToken).ConfigureAwait(false);
+        return [.. (await _forms.HeldAsync(QuestionFormType, "", QuestionFields, cancellationToken).ConfigureAwait(false))
+            .Select(held => (held.Key, Value: held.Value))
+            .Select(q => new PairQuestion(
+                q.Key, q.Value[0], q.Value[1], q.Value[2],
+                Enum.Parse<QuestionSource>(q.Value[3]), double.Parse(q.Value[4], CultureInfo.InvariantCulture), int.Parse(q.Value[5], CultureInfo.InvariantCulture),
+                q.Value[6], At(q.Value[7]))
+            {
+                State = Enum.Parse<QuestionState>(q.Value[8]),
+                Said = q.Value[9].Length > 0 ? Enum.Parse<PairAnswer>(q.Value[9]) : null,
+                EndedAt = q.Value[10].Length > 0 ? At(q.Value[10]) : null,
+            })
+            .OrderBy(q => q.AskedAt)
+            .ThenBy(q => q.Id, StringComparer.Ordinal)];
+
+        static DateTimeOffset At(string text) => DateTimeOffset.ParseExact(text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None);
+    }
+
+    private async Task FileQuestionAsync(PairQuestion q, CancellationToken cancellationToken)
+    {
+        await _forms.FileAsync(
+            QuestionFormType,
+            q.Id,
+            QuestionFields,
+            [
+                q.Identity, q.First, q.Second, q.DrawnFrom.ToString(), q.Share.ToString("R", CultureInfo.InvariantCulture), q.Among.ToString(CultureInfo.InvariantCulture),
+                q.AskedOf, q.AskedAt.ToString("O", CultureInfo.InvariantCulture), q.State.ToString(), q.Said?.ToString() ?? "", q.EndedAt?.ToString("O", CultureInfo.InvariantCulture) ?? "",
+            ],
+            "Filing a question",
+            cancellationToken).ConfigureAwait(false);
+        await _forms.ProjectAsync(QuestionFormType, "Projecting the questions", cancellationToken).ConfigureAwait(false);
     }
 
     private static List<PersonJudgment> Judgments(Ontology.Ontology ontology, Dictionary<string, string[]> grounds) =>

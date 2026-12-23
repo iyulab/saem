@@ -67,6 +67,12 @@ public static class AdminRoles
 
     /// <summary>The policy of the few endpoints a reader may ask too: the declarations in force, and who the caller is.</summary>
     public const string Definitions = "definitions";
+
+    /// <summary>
+    /// The policy of the endpoints that put questions to people: anyone the token names. It is no role — which questions a
+    /// person is asked is bounded by the groups their token names and by the records the MCP server shows them.
+    /// </summary>
+    public const string Anyone = "anyone";
 }
 
 /// <summary>
@@ -146,6 +152,7 @@ public static class SaemAdmin
         services.AddAuthorizationBuilder()
             .AddPolicy(AdminRoles.AnyRole, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder, AdminRoles.Auditor))
             .AddPolicy(AdminRoles.Definitions, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder, AdminRoles.Auditor, AdminRoles.Reader))
+            .AddPolicy(AdminRoles.Anyone, policy => policy.RequireAuthenticatedUser().RequireClaim("sub"))
             .AddPolicy(AdminRoles.Builder, policy => policy.RequireAuthenticatedUser().RequireRole(AdminRoles.Builder));
         return services;
     }
@@ -185,6 +192,7 @@ public static class SaemAdmin
         AuthoringReviewApi.Map(api);
         OverviewApi.Map(api);
         ExecutorsApi.Map(api);
+        QuestionsApi.Map(app.MapGroup("/api").RequireAuthorization(AdminRoles.Anyone).AddEndpointFilter(AdminBody.RefuseUnreadableText));
 
         // A local graph is a lookup asked as the person looking: the answer, partition reports and refusals included, as
         // the MCP server gives it to that person — the admin API adds nothing and reads no source.
