@@ -36,10 +36,10 @@ public sealed class LookupOptions
 
 /// <summary>
 /// Wires the MCP server: bearer-token authentication against the configured issuer, the one
-/// lookup tool, and Streamable HTTP. Configuration lives under <c>Saem</c>: <c>Ontology</c> (the
+/// lookup tool over Streamable HTTP, and the listing an application reads records by (<see cref="RecordsPath"/>). Configuration lives under <c>Saem</c>: <c>Ontology</c> (the
 /// declarations file), <c>Identity</c> (<see cref="IdentityOptions"/>), <c>Sources</c>
 /// (<see cref="SourceOptions"/>), <c>Materialization</c> (<see cref="MaterializationOptions"/>), <c>Lookup</c>
-/// (<see cref="LookupOptions"/>) and <c>Audit</c> (<see cref="AuditOptions"/>).
+/// (<see cref="LookupOptions"/>), <c>Records</c> (<see cref="RecordsOptions"/>) and <c>Audit</c> (<see cref="AuditOptions"/>).
 /// </summary>
 public static class SaemMcpServer
 {
@@ -60,6 +60,10 @@ public static class SaemMcpServer
             .Bind(saem.GetSection("Lookup"))
             .Validate(l => l.MaxCandidatesPerStep >= 1 && l.Deadline > TimeSpan.Zero, "Saem:Lookup allows at least one candidate per step and a positive deadline.")
             .ValidateOnStart();
+        services.AddOptions<RecordsOptions>()
+            .Bind(saem.GetSection("Records"))
+            .Validate(r => r.MaxRecords is >= 1 and < int.MaxValue && r.Deadline > TimeSpan.Zero && r.MaxConcurrent >= 1, "Saem:Records allows at least one record, one listing at a time and a positive deadline.")
+            .ValidateOnStart();
         services.TryAddSingleton<InteractionLog>();
 
         var ontologyPath = saem["Ontology"];
@@ -71,6 +75,7 @@ public static class SaemMcpServer
         services.TryAddSingleton<IGroupStores, ConfiguredGroupStores>();
         services.TryAddSingleton<IProjectionStates, FormbaseProjectionStates>();
         services.AddSingleton<LookupTool>();
+        services.AddSingleton<RecordsEndpoint>();
         services.AddHostedService<CatalogSourcesCheck>();
         services.AddHostedService<AuditSinkCheck>();
 
@@ -122,7 +127,10 @@ public static class SaemMcpServer
     /// <summary>Where the host answers that it is up, without a token (a probe carries none).</summary>
     public const string HealthPath = "/health";
 
-    /// <summary>Maps the MCP endpoint at <paramref name="pattern"/>; every request to it needs a valid token.</summary>
+    /// <summary>Where an application asks for a listing of an entity type's records (<see cref="Contracts.RecordsCall"/>).</summary>
+    public const string RecordsPath = "/records";
+
+    /// <summary>Maps the MCP endpoint at <paramref name="pattern"/> and the listing beside it; every request to it needs a valid token.</summary>
     public static WebApplication MapSaemMcp(this WebApplication app, string pattern = "/mcp")
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -131,6 +139,7 @@ public static class SaemMcpServer
         // A container orchestrator's probe: it says the host is up and nothing else — no catalog, no source, no person.
         app.MapGet(HealthPath, () => Results.Ok()).AllowAnonymous();
         app.MapMcp(pattern).RequireAuthorization();
+        app.MapPost(RecordsPath, (HttpContext http, RecordsEndpoint records) => records.HandleAsync(http)).RequireAuthorization();
         return app;
     }
 }

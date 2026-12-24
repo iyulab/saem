@@ -259,6 +259,7 @@ def main() -> None:
 
     hard_values(inst, received, passes)
     unruled_table(inst)
+    listings(inst, received)
 
     # -- The canaries, the citations, the confinement ----------------------------------------------------------------------
     a, raw = inst.reverse("bob", "I-300")
@@ -384,6 +385,21 @@ def unruled_table(inst: Install) -> None:
     shown = {who: rows("notes", inst.token(who, "morphdb")) for who in ("nobody", "bob", "quinn", "olive", "pat")}
     row("unruled table shows no person a row", held == 1 and isinstance(ruled, int) and ruled > 0 and all(n == 0 for n in shown.values()),
         f"rows of notes: {held} held; shown to " + " · ".join(f"{who} {n}" for who, n in shown.items()) + f" (expected 0 each); pat's token reads {ruled} work orders")
+
+
+def listings(inst: Install, received: dict[str, list[str]]) -> None:
+    """Every work order as an application lists them: for each person, exactly the records the source shows their own token, closed by an end that counts them."""
+    project, number = os.environ["SAEM_SOURCE_PROJECT_ID"], inst.wo["key"]
+    counts, right = {}, True
+    for who in ("pat", "quinn", "olive", "bob"):
+        status, text = http("POST", MCP + "/records", {"Authorization": "Bearer " + inst.token(who), "Content-Type": "application/json"}, {"type": inst.wo["name"], "read": [inst.field(inst.wo, "qty")]})
+        received[who].append(text)
+        lines = [json.loads(line) for line in text.splitlines()] if status == 200 else [{}]
+        listed = {line["key"] for line in lines if line.get("kind") == "record"}
+        _, shown = http("GET", f"{FORMS}/api/data/{inst.wo['table']}", {"Authorization": "Bearer " + inst.token(who, "morphdb"), "X-Project-Id": project})
+        right &= listed == {r["data"][number] for r in json.loads(shown)["data"]} and lines[-1].get("kind") == "end" and lines[-1]["records"] == len(listed) > 0
+        counts[who] = len(listed) if status == 200 else f"HTTP {status}"
+    row("a listing is what the source shows the person", right and len(set(counts.values())) > 1, "work orders listed to " + " · ".join(f"{who} {n}" for who, n in counts.items()) + ", each the same records the source gives that person's own token")
 
 
 def change(inst: Install) -> None:

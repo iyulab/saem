@@ -547,7 +547,7 @@ internal sealed partial class LookupTool
     }
 
     /// <summary>The longest name, key or value a lookup names — well past any key a source holds.</summary>
-    private const int MaxTextLength = 1_000;
+    internal const int MaxTextLength = 1_000;
 
     private static IEnumerable<string> TextsOf(LookupCall call)
     {
@@ -593,7 +593,7 @@ internal sealed partial class LookupTool
     }
 
     /// <summary>What the log says in place of a name the ontology does not declare.</summary>
-    private const string Undeclared = "(undeclared)";
+    internal const string Undeclared = "(undeclared)";
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "lookup {LookupId} read more than one row for one key of '{Type}', whose declared key is '{KeyColumn}'; the declaration and the data disagree")]
     private partial void LogAmbiguousKey(string lookupId, string type, string keyColumn);

@@ -715,13 +715,13 @@ internal sealed class LookupWalk(
             : await (await ProjectionAsync(type).ConfigureAwait(false)).SkippedFieldsAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>Whether <paramref name="column"/> is empty because the projection could not put the document's value there.</summary>
-    private static bool LeftOut(EntityTypeDeclaration type, SourceRow row, string column, SkippedFields skipped) =>
+    internal static bool LeftOut(EntityTypeDeclaration type, SourceRow row, string column, SkippedFields skipped) =>
         IsEmpty(row.Values[column]) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => row.Text(c) is { } document && skipped.Holds(document, column));
 
     private static FieldKind? KindOf(EntityTypeDeclaration type, string field) =>
         type.Kinds?.TryGetValue(field, out var kind) == true ? kind : null;
 
-    private static bool IsEmpty(JsonElement value) => value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
+    internal static bool IsEmpty(JsonElement value) => value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
 
     /// <summary>A field not stated of an entity reached by several ways is said once, with each record it is to be read from.</summary>
     private static List<UnreadField> OneEntryPerField(List<UnreadField> unread)

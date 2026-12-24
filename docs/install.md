@@ -81,7 +81,8 @@ written for: the forms source shows it to no person, whoever filed it, until som
 
 To ask the MCP server yourself, take a token for a person from the issuer — `POST http://issuer.localhost:58080/rig/token` with
 `grant_type=client_credentials`, `client_id=<person>`, `client_secret=<any non-empty value; this issuer does not check it>`,
-`audience=saem`, `scope=saem-rig` — and call the `lookup` tool at `http://localhost:58082/mcp`.
+`audience=saem`, `scope=saem-rig` — and call the `lookup` tool at `http://localhost:58082/mcp`. An application that shows or counts records itself asks for all of a
+type at `POST http://localhost:58082/records`, with the same token and a body such as `{"type": "work_orders", "read": ["qty"]}`.
 
 ## Connect a model (optional)
 

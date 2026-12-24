@@ -54,7 +54,20 @@ internal sealed record Interaction(
     int SuspectClaims = 0,
     Delegation? Delegation = null,
     string? TraceId = null,
-    int UnreadFields = 0);
+    int UnreadFields = 0)
+{
+    /// <summary>What was asked: a <c>lookup</c>, or <c>records</c> — a listing of a whole type.</summary>
+    public string Operation { get; init; } = "lookup";
+
+    /// <summary>
+    /// How many records a listing gave, whole or not; null for a lookup. A listing is logged by its type and this number, not record
+    /// by record: it reaches every record of the type the person can see.
+    /// </summary>
+    public int? Records { get; init; }
+
+    /// <summary>The field a listing was narrowed by — never the value; null when every record was asked for.</summary>
+    public string? Where { get; init; }
+}
 
 /// <summary>A record the call reached: its system and type, its key as a keyed digest, and what came of it.</summary>
 /// <param name="Status">What the walk's read of it came to (<see cref="Saem.Query.ReadStatus"/>): <c>read</c> — the source returned it to saem as the person;
@@ -162,6 +175,11 @@ internal sealed partial class InteractionLog
         span.SetTag("saem.start_type", interaction.StartType);
         span.SetTag("saem.hops", interaction.Path.Count);
         span.SetTag("saem.accessed", interaction.Accessed.Count);
+        if (interaction.Records is { } records)
+        {
+            span.SetTag("saem.records", records);
+        }
+
         if (interaction.SuspectClaims > 0)
         {
             span.SetTag("saem.injection_suspect_claims", interaction.SuspectClaims);

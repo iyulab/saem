@@ -51,10 +51,12 @@ that, and is described as exactly that step, not as the property itself.
 
 ## 5. The contract is saem's; the screens are not
 
-saem's surfaces are the answer contract (the MCP server and its documented shape), the admin API,
-and the command-line tools. saem draws no screens: a chat, a widget, a builder's workbench or a view
+saem's surfaces are the answer contract (the MCP server and its documented shape), the listing by which
+an application reads the records of one declared type as the person it acts for, the admin API, and the
+command-line tools. A listing gives records and never a figure made of them: counting, comparing and
+ranking are the application's (clause 7). saem draws no screens: a chat, a widget, a builder's workbench or a view
 of the ontology is built by the application that consumes saem, over the same contract and admin API
-any consumer uses — nothing reads around them. *(Amended 2026-12-05.)*
+any consumer uses — nothing reads around them. *(Amended 2026-12-05, 2026-12-24.)*
 
 ## 6. Not an agent runtime
 

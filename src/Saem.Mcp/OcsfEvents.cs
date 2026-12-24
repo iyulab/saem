@@ -25,7 +25,7 @@ internal static class OcsfEvents
         ArgumentNullException.ThrowIfNull(interaction);
 
         // A refusal is an answer — the call did what it was asked; only a malformed or failed call is a failure.
-        var succeeded = interaction.Outcome is "answered" or "refused" or "candidates";
+        var succeeded = interaction.Outcome is "answered" or "refused" or "candidates" or "listed";
         var unmapped = new JsonObject
         {
             ["saem_start_type"] = interaction.StartType,
@@ -53,6 +53,15 @@ internal static class OcsfEvents
             unmapped["saem_injection_suspect_claims"] = interaction.SuspectClaims;
         }
 
+        if (interaction.Records is { } records)
+        {
+            unmapped["saem_records"] = records;
+            if (interaction.Where is { } narrowed)
+            {
+                unmapped["saem_where"] = narrowed;
+            }
+        }
+
         if (interaction.UnreadFields > 0)
         {
             unmapped["saem_unread_fields"] = interaction.UnreadFields;
@@ -77,9 +86,9 @@ internal static class OcsfEvents
             ["status"] = interaction.Outcome,
             ["metadata"] = metadata,
             ["actor"] = new JsonObject { ["user"] = new JsonObject { ["uid"] = interaction.Subject } },
-            ["api"] = new JsonObject { ["operation"] = "lookup" },
-            // The call reaches saem over MCP; the network address of the caller is the host's to log, not saem's.
-            ["src_endpoint"] = new JsonObject { ["svc_name"] = "mcp" },
+            ["api"] = new JsonObject { ["operation"] = interaction.Operation },
+            // A lookup reaches saem over MCP, a listing over plain HTTP; the network address of the caller is the host's to log, not saem's.
+            ["src_endpoint"] = new JsonObject { ["svc_name"] = interaction.Operation == "lookup" ? "mcp" : "http" },
             ["resources"] = new JsonArray([.. interaction.Accessed.Select(r => (JsonNode)Resource(r))]),
             ["unmapped"] = unmapped,
         };

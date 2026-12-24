@@ -14,7 +14,7 @@ as a wellspring of knowledge
 PostgreSQL, MySQL, MorphDB, Formbase and SQLite sources, and copies of other systems served over HTTP; an authoring pass (`saem-author`) that drafts the
 ontology's declarations from Eyu's proposals for a person to review; a lookup walk that reads each hop
 through a session opened as the person it is for; an MCP server whose one lookup tool runs as the
-person a request's bearer token names; and a materialization pass (`saem-materialize`) that keeps
+person a request's bearer token names, and beside it a listing of one type's records for applications; and a materialization pass (`saem-materialize`) that keeps
 each group's relation edges and identities in that group's own store, whole or only where rows changed
 (all below). A MorphDB source, and a MySQL source whose server accepts OpenID Connect logins, is read with
 the person's own token, exchanged for one meant for it; a PostgreSQL source still logs in with a
@@ -807,11 +807,46 @@ for that id, which login it authorised — PostgreSQL's connection log, or on My
 keeps connection attributes (the rig turns on Percona's `audit_log_filter` for this): the record that a
 lookup ran as the person comes from the source, not only from saem.
 
+**Listing records, for an application.** A lookup is for one entity and what it leads to. An application that counts,
+compares or draws a table needs all the records of a type, and asks for them at `POST /records` on the same host, with the same
+bearer token:
+
+```
+POST /records
+{ "type": "WorkOrder", "read": ["status", "qty"], "where": { "field": "status", "value": "open" } }
+```
+
+`read` may be empty (the keys alone) and `where` left out (every record). The records are read as the person the token names, by the same
+sessions a lookup opens, so the source decides which of them come; a source declared visible to one group whole gives them to that group's
+members and none to anyone else. An application with work to do when nobody is asking presents a token of an account of its own, which sees what
+the sources grant that account and no more. What comes back is `application/x-ndjson`, one object to a line, sent as the source is read:
+
+```json
+{"kind":"start","type":"WorkOrder","system":"mes","table":"work_orders","readAt":"…","answeredFor":{"subject":"alice"},"catalogVersion":"…"}
+{"kind":"record","key":"WO-1","fields":{"status":"open","qty":5}}
+{"kind":"end","records":1}
+```
+
+- **Only a listing that closes with `end` is whole.** One that closes with `failed` (`reason`: `source`, `deadline`, `tooMany`, `ambiguousKey`), or stops with
+  neither, is a part: do not count it. What goes wrong before the first record is the same object with an HTTP error status.
+- `start` names `visibleTo` when the person sees the system whole — then no record is missing from the listing. Without it, there may be records
+  this person is not shown: a count of them is a count of what this person sees.
+- `end` carries `asOf` when the source is a copy: the listing is as of then. A record names in `unread` the fields whose value the projection could
+  not put in the table — not empty, not stated — and in `record` the document it was read from, where the type declares one.
+- Values are as the source holds them. What a code means and what a number is counted in are in the catalog (`GET /api/catalog` of the admin API).
+  Text that reads as an instruction to a model is not marked here, as a lookup's is.
+- `Saem:Records` holds the limits: `MaxRecords` (100,000 — a type with more is `tooMany`, never cut short in silence), `Deadline` (two minutes, the caller's own
+  reading included) and `MaxConcurrent` (4 at once; one more gets `429` and `Retry-After`). Each listing reads the source through once: keep
+  what you read rather than asking again for every screen.
+
+It is no MCP tool on purpose: a model handed a whole table would add it up in its head. saem itself adds nothing up.
+
 The server also logs one interaction per call: who asked for whom, the start type, relation and field
 names (only those the ontology declares: any other is logged as `(undeclared)`), how it ended, where a refusal stopped, and the
 records the walk asked its sources for — `read`, `notVisible` or `failed` — each named by an HMAC of its
 system, type and key under `Saem:Audit:HmacKey` (with `Saem:Audit:HmacKeyId`), never by the key; without
-a key, records are not named. No value, key or label is logged. With `Saem:Audit:Ocsf` set, each
+a key, records are not named. No value, key or label is logged. A listing is logged by its type, its fields and how many
+records it sent (`operation`: `records`), not record by record. With `Saem:Audit:Ocsf` set, each
 interaction is also written as an OCSF 1.9.0 API Activity event (class 6003, activity Read), one JSON
 object per line under the log category `Saem.Mcp.OcsfEvents`, for a SIEM: the person is
 `actor.user.uid`, the agent acting for them `ai_agent.uid` (`ai_operation` profile) with the delegation it
@@ -1078,6 +1113,6 @@ AGPL-3.0 with a commercial license available. External contributions require a C
 saem does not take external AGPL/GPL dependencies.
 
 The contract a consumer compiles into its own code — `src/Saem.Contracts`, the shape of a lookup
-and its answer — is MIT, declared by the `LICENSE` in that directory and by its package. Calling
+and its answer, and of a listing — is MIT, declared by the `LICENSE` in that directory and by its package. Calling
 saem over its API or MCP surface does not make the caller a derivative of the server; the contract
 is the one piece a consumer links. The CLA covers every path in the repository alike.
