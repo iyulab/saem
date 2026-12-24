@@ -26,7 +26,7 @@
   <!-- Transitive pins for GHSA-jhxf-6qff-p2jg (CVE-2026-128145): the packages below still
        resolve a vulnerable version. Remove each pin once its parent ships a patched dependency. -->
   <ItemGroup>
-    <!-- TODO(upstream): drop when Microsoft.IdentityModel.Tokens 8.25.0 moves past the vulnerable version. -->
+    <!-- TODO(upstream): drop when Microsoft.AspNetCore.Authentication.JwtBearer asks for Microsoft.IdentityModel 8.26.0 or later (11.0.1 asks for 8.19.2, which resolves the vulnerable version). -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
   </ItemGroup>
 </Project>
