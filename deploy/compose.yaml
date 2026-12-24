@@ -84,7 +84,7 @@ services:
     restart: "no"
 
   formbase:
-    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.42.1}
+    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.43.0}
     environment:
       Formbase__Store: Durable
       ConnectionStrings__Formbase: Host=forms-db;Database=formbase;Username=formbase;Password=${SAEM_FORMBASE_DB_PASSWORD}
@@ -92,6 +92,9 @@ services:
       Formbase__MorphDb__Url: http://forms:8080
       Formbase__MorphDb__ProjectId: ${SAEM_SOURCE_PROJECT_ID}
       Formbase__MorphDb__Secret: ${SAEM_FORMS_MASTER_SECRET}
+      # The one key that may erase a filed document's content (docs/install.md). It asks nothing of the other callers, and an
+      # environment file written before it existed leaves it empty: then nobody may erase.
+      Formbase__Access__EraseKeys__0: ${SAEM_SOURCE_ERASE_KEY:-}
       PGGSSENCMODE: disable
       <<: *quiet-probes
     depends_on:
@@ -115,7 +118,7 @@ services:
     restart: "no"
 
   formbase-g-plant: &group-store
-    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.42.1}
+    image: ${SAEM_FORMBASE_IMAGE:-ghcr.io/iyulab/formbase:0.43.0}
     entrypoint: ["sh", "-c", ". /secrets/g-plant.env && exec dotnet Formbase.Host.dll"]
     environment: &group-store-env
       Formbase__Store: Durable
@@ -284,6 +287,8 @@ services:
       SAEM_CHECK_CLIENT_SECRET: ${SAEM_EXCHANGE_CLIENT_SECRET}
       SAEM_FORMS_MASTER_SECRET: ${SAEM_FORMS_MASTER_SECRET}
       SAEM_SOURCE_PROJECT_ID: ${SAEM_SOURCE_PROJECT_ID}
+      SAEM_SOURCE_ERASE_KEY: ${SAEM_SOURCE_ERASE_KEY:-}
+      SAEM_PG_PASSWORD: ${SAEM_PG_PASSWORD}
     volumes:
       - state:/data:ro
       - secrets:/secrets:ro

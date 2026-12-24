@@ -67,7 +67,8 @@ written for: the forms source shows it to no person, whoever filed it, until som
    ```
 
    It ends with `check: all pass`. `--change` also corrects and retires a filed row and checks the changed-rows pass against a
-   whole one; it changes the sample, so run it once and last.
+   whole one; it changes the sample, so run it once and last. `--erase` files a row, erases its content (below) and looks for the value in
+   the answers and in every table; it can be run again.
 
 4. To see a correction travel, file one in the source and read it back:
 
@@ -114,6 +115,29 @@ evaluation install: remove it as above and install again.
 Each group's executor accepts the secret the admin API presents to it. To replace `g-plant`'s, put a new value in `deploy/.env` as
 `SAEM_G_PLANT_EXECUTOR_SECRET` (24 or more characters; for example `od -An -tx1 -N24 /dev/urandom | tr -d ' \n'`) and run
 `docker compose -f deploy/compose.yaml up -d executor-g-plant admin`. The old value is then refused by the executor. This is the secret the install enforces: the development issuer does not check the admin API's client secrets, so replacing those protects nothing.
+
+## Erase something filed by mistake
+
+A filed document never changes, with one exception: its content can be taken out of the source — a password in a name, personal data
+somebody asked to have removed. Only `SAEM_SOURCE_ERASE_KEY` in `deploy/.env` allows it; a group's access key does not, and an
+install whose `deploy/.env` has no such line allows nobody (add one of 32 or more characters and run
+`docker compose -f deploy/compose.yaml up -d formbase`).
+
+An answer names the document each value came from — `sources[].record`. Give it to the source's Formbase, which only the services on
+the compose network reach, together with its form type (`sources[].table`):
+
+```sh
+docker compose -f deploy/compose.yaml run --rm check --erase     # the whole way on a row of its own, as an example that checks itself
+
+set -a; . deploy/.env; set +a
+docker compose -f deploy/compose.yaml run --rm --entrypoint curl correct -sS -X POST http://formbase:8080/formtypes/items/erasures \
+  -H "Authorization: Bearer $SAEM_SOURCE_ERASE_KEY" -H 'Content-Type: application/json' \
+  -d '{"documentId": "<the record>", "reason": "removal requested"}'
+```
+
+It cannot be undone. The next question is answered without the value; no pass is needed. What stays: that a document was there, when
+it was erased and the reason, and **its key** — a group's copy holds the keys of the records it links, so a key that names a person
+is not erased by this. Backups, the database's log and whoever already read the value are out of its reach, and the reply says so.
 
 ## What this install does not promise
 

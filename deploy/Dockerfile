@@ -50,8 +50,9 @@ RUN mkdir /data /secrets && chown 1654:1654 /data /secrets
 USER 1654
 ENTRYPOINT ["/bin/sh"]
 
-# The check against the sample (deploy/check/check.py): Python's standard library only.
+# The check against the sample (deploy/check/check.py): Python's standard library, and psql to look for an erased value in the database.
 FROM python:3.13-alpine AS check
+RUN apk add --no-cache postgresql-client
 COPY deploy/check /check
 USER 1654
 ENTRYPOINT ["python", "/check/check.py"]

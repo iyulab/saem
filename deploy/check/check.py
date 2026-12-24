@@ -3,6 +3,7 @@
 
     docker compose -f deploy/compose.yaml run --rm check            # read-only after asking each group for a whole pass
     docker compose -f deploy/compose.yaml run --rm check --change   # also corrects and retires a filed row (once per install)
+    docker compose -f deploy/compose.yaml run --rm check --erase    # also files a row, erases its content and looks for it (see erase)
     docker compose -f deploy/compose.yaml run --rm check --short-read   # last: files ~1050 rows and breaks a source read (see short_read)
 
 A run asks the sample's own questions first, so after --change a later run fails on them: for both, pass both to one run.
@@ -11,9 +12,10 @@ What it asks, as the people the sample names: the answer key as alice and the re
 pat, quinn, olive and a person in no group; the readings, which are values that are hard to carry (an exact number, an offset time,
 a value the source table could not hold, a key with spaces, a key that two rows share); that no CANARY mark reaches anyone who
 may not read its row; that every cited source is a filed document saying the value; that one group's confined secrets reach
-nothing of the other's; that a form table no row rule was written for shows no person a row; and, with --change, that a corrected row reaches the answers and a changed-rows pass agrees with a whole one.
+nothing of the other's; that a form table no row rule was written for shows no person a row; and, with --change, that a corrected row reaches the answers and a changed-rows pass agrees with a whole one; and,
+with --erase, that a value taken out of the source is in no answer and in no table.
 
-It needs the catalog in force to be the sample's (confirm the draft through the admin API first). Standard library only. Exits non-zero
+It needs the catalog in force to be the sample's (confirm the draft through the admin API first). Standard library, and psql for --erase. Exits non-zero
 on any FAIL; prints counts, never a key a person may not read.
 """
 from __future__ import annotations
@@ -21,11 +23,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from decimal import Decimal
 from pathlib import Path
 
@@ -280,6 +284,8 @@ def main() -> None:
 
     if "--change" in sys.argv:
         change(inst)
+    if "--erase" in sys.argv:
+        erase(inst)
     if "--short-read" in sys.argv:
         short_read(inst)
 
@@ -409,6 +415,70 @@ def change(inst: Install) -> None:
     row("change after the whole passes", "WO-2702" not in claims_of(p500), f"I-500 answers {sorted(claims_of(p500))}")
     same = sum(1 for i, was in before.items() if http("GET", f"{FORMBASE}/documents/{i}")[1] == was)
     row("change originals unchanged", same == len(before), f"{same} of {len(before)} documents filed before the change are byte-identical now")
+
+
+def rows_holding(mark: str) -> int:
+    """Rows of any table of the two databases — the documents as filed, the projected tables, the groups' copies, the source's own
+    records of what it did — whose text holds the mark. Asked as the superuser, whom no row rule hides a row from."""
+    scan = ("SELECT coalesce(sum((xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I t WHERE strpos(t::text, %L) > 0', "
+            f"schemaname, tablename, '{mark}'), false, true, '')))[1]::text::bigint), 0) "
+            "FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
+    held = 0
+    for database in ("forms", "formbase"):
+        out = subprocess.run(["psql", "-h", "forms-db", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-Atc", scan],
+                             env={**os.environ, "PGPASSWORD": os.environ["SAEM_PG_PASSWORD"]}, capture_output=True, text=True, timeout=120)
+        if out.returncode != 0:
+            raise SystemExit(f"could not look into the database {database}: {out.stderr.strip()[:200]}")
+        held += int(out.stdout)
+    return held
+
+
+def erase(inst: Install) -> None:
+    """A value filed by mistake is taken out: an item whose name is a mark and a work order that points at it are filed and read into
+    the group's copy; the answer names the document the value came from; that document's content is erased; and the mark is then in no
+    answer, in no table and not in the document itself. The rows have new keys each time, so it can be run again."""
+    key = os.environ.get("SAEM_SOURCE_ERASE_KEY", "")
+    if not key:
+        row("erase key", False, "deploy/.env has no SAEM_SOURCE_ERASE_KEY: this install was made before it existed, and nobody may erase (docs/install.md)")
+        return
+    tag = uuid.uuid4().hex[:12]
+    mark, item_key, wo_key, hdr = f"ERASE-ME-{tag}", f"I-E{tag}", f"WO-E{tag}", {"Content-Type": "application/json"}
+    http("POST", f"{FORMBASE}/formtypes/items/documents?recordKey={item_key}", hdr, {"item_code": item_key, "item_name": mark, "owner": "pat"})
+    http("POST", f"{FORMBASE}/formtypes/work_orders/documents?recordKey={wo_key}", hdr, {"wo_no": wo_key, "item_code": item_key, "qty": 3, "owner": "pat"})
+    for t in ("items", "work_orders"):
+        http("POST", f"{FORMBASE}/formtypes/{t}/projection")
+    inst.job("g-plant", "changed-pass")
+    name_f, qty_f = inst.field(inst.item, "item_name"), inst.field(inst.wo, "qty")
+    asks = [(inst.item["name"], item_key, [], name_f), (inst.wo["name"], wo_key, [inst.relation], name_f)]
+    before = [inst.lookup("pat", *a)[0] for a in asks]
+    held = rows_holding(mark)
+    cited = {s["record"] for a in before for c in a.get("claims", []) for s in c["sources"]}
+    row("erase the value is there first", all([c["value"] for c in a.get("claims", [])] == [mark] for a in before) and len(cited) == 1 and held >= 2,
+        f"pat is answered with it directly and through the work order, both from {len(cited)} document; rows holding it: {held} (at least the filed document and the table)")
+    if len(cited) != 1:
+        return
+    doc = cited.pop()
+    url, body = f"{FORMBASE}/formtypes/items/erasures", {"documentId": doc, "reason": "filed by mistake (install check)"}
+    refused = [http("POST", url, {**hdr, **h}, body)[0] for h in ({}, {"Authorization": "Bearer " + inst.groups["g-plant"]["access_key"]})]
+    row("erase refused without the key", refused == [403, 403] and mark in http("GET", f"{FORMBASE}/documents/{doc}")[1], f"with no key: {refused[0]}; with a group's access key: {refused[1]} (expected 403 each); the document still holds the value")
+
+    status, text = http("POST", url, {**hdr, "Authorization": "Bearer " + key}, body)
+    reply = json.loads(text) if status == 200 else {}
+    row("erase the document the answer cited", status == 200 and reply.get("projectionCleared") is True and [d["documentId"] for d in reply.get("documents", [])] == [doc],
+        f"HTTP {status}; projected tables cleared: {reply.get('projectionCleared')}")
+    after = [inst.lookup("pat", *a) for a in asks]
+    row("erase no answer says the value", all(a.get("kind") == "refused" and mark not in raw for a, raw in after), f"asked again at once, before any pass: {[a.get('kind') for a, _ in after]} (expected refused each)")
+    own = inst.lookup("pat", inst.wo["name"], wo_key, [], qty_f)[0]
+    row("erase leaves the other record", [c["value"] for c in own.get("claims", [])] == [3], f"the work order that pointed at it still answers: {own.get('kind')}")
+    raw = http("GET", f"{FORMBASE}/documents/{doc}")[1]
+    left = json.loads(raw)
+    row("erase the document says when and why", mark not in raw and left.get("body") is None and bool((left.get("erased") or {}).get("reason")), f"body {left.get('body')}; erased {left.get('erased')}")
+    for g in GROUPS:
+        inst.job(g, "changed-pass")
+    checked = {g: inst.job(g, "verify") for g in GROUPS}
+    row("erase the copies agree with the source", all(agrees(v) for v in checked.values()), " · ".join(f"{g} {first_line(v)}" for g, v in checked.items()))
+    held = rows_holding(mark)
+    row("erase no table holds the value", held == 0, f"rows holding it in either database: {held} (threshold = 0; a backup, the database's log and what someone already read are out of reach)")
 
 
 def edge_count(inst: Install, group: str) -> int:
