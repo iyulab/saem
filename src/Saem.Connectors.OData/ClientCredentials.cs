@@ -22,7 +22,7 @@ internal sealed class ClientCredentials(HttpClient http, Uri tokenEndpoint, stri
     /// <summary>The token to present. <paramref name="refused"/> is one the service has just refused, which is not given again.</summary>
     public async ValueTask<string> GetAsync(string? refused, CancellationToken cancellationToken)
     {
-        while (true)
+        for (var renewed = false; ; renewed |= refused is not null)
         {
             Task<(string Token, DateTimeOffset RenewAt)> asking;
             lock (_gate)
@@ -52,6 +52,14 @@ internal sealed class ClientCredentials(HttpClient http, Uri tokenEndpoint, stri
                 if (ReferenceEquals(_asking, asking))
                 {
                     _asking = null;
+                }
+
+                // The endpoint gives the refused token again, as one that keeps a token until it expires does: asking on would never end.
+                if (renewed && token == refused)
+                {
+                    _refusedUntil = time.GetUtcNow() + RefusedFor;
+                    throw new ODataSourceException(
+                        "The service refused the account's token and the token endpoint gives the same one again; it is not asked again for a while.", HttpStatusCode.Unauthorized);
                 }
             }
         }

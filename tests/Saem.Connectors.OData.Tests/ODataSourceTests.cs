@@ -404,4 +404,26 @@ public partial class ODataSourceTests
         clock.Now += ClientCredentials.RefusedFor;
         Assert.Single(await (await open(Ct)).ReadAsync("Orders", "Id", "1", [], Ct));
     }
+
+    /// <summary>An endpoint that keeps a token until it expires hands out the one the service has just refused; asking on would never end.</summary>
+    [Fact]
+    public async Task An_endpoint_that_gives_the_refused_token_again_ends_the_lookup_and_is_not_asked_again_for_a_while()
+    {
+        var clock = new Clock();
+        var service = new Service(new Order(1, "a"));
+        service.Instead = r => r.Method == HttpMethod.Get
+            ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            : service.Tokens.Count < 10 ? Json(HttpStatusCode.OK, new { access_token = "same", expires_in = 600 }) : throw new InvalidOperationException("Asked for a token without end.");
+        var open = Opener(service, clock);
+
+        for (var i = 0; i < 3; i++)
+        {
+            await Assert.ThrowsAsync<ODataSourceException>(async () => await (await open(Ct)).ReadAsync("Orders", "Id", "1", [], Ct));
+        }
+
+        Assert.Equal((2, 1), (service.Tokens.Count, service.Asked.Count));
+        service.Instead = _ => null;
+        clock.Now += ClientCredentials.RefusedFor;
+        Assert.Single(await (await open(Ct)).ReadAsync("Orders", "Id", "1", [], Ct));
+    }
 }
