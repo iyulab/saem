@@ -66,7 +66,9 @@ public partial class ODataSourceTests
             }
 
             Assert.Equal(HttpMethod.Get, request.Method);
-            Asked.Add(Uri.UnescapeDataString(request.RequestUri.PathAndQuery));
+            // Kept in one order: which option of the query comes first says nothing.
+            var said = request.RequestUri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).OrderBy(q => Array.FindIndex(["$select", "$filter", "$orderby", "$top"], q.StartsWith));
+            Asked.Add(Uri.UnescapeDataString(request.RequestUri.AbsolutePath + (request.RequestUri.Query.Length == 0 ? "" : "?" + string.Join('&', said))));
             if (Instead(request) is { } instead)
             {
                 return instead;
@@ -100,6 +102,11 @@ public partial class ODataSourceTests
 
         private static bool Holds(Order order, string filter)
         {
+            if (Nested().Match(filter) is { Success: true } n)
+            {
+                return (n.Groups[1].Length == 0 || Holds(order, n.Groups[1].Value)) && (Holds(order, n.Groups[2].Value) || Holds(order, n.Groups[3].Value));
+            }
+
             // The adapter's grammar: conditions joined by "and", the last of which may be a parenthesised "or" of parenthesised "and"s.
             if (Places().Match(filter) is { Success: true } places)
             {
@@ -137,6 +144,9 @@ public partial class ODataSourceTests
 
         private static string Written(string literal) =>
             literal.IndexOf('\'', StringComparison.Ordinal) is var quote and >= 0 ? literal[(quote + 1)..^1].Replace("''", "'", StringComparison.Ordinal) : literal;
+
+        [GeneratedRegex(@"^(?:(.*) and )?\((\S+ gt \S+) or \((.*)\)\)$")]
+        private static partial Regex Nested();
 
         [GeneratedRegex(@"\(\(.*\)\)$")]
         private static partial Regex Places();
@@ -178,7 +188,7 @@ public partial class ODataSourceTests
         KeyParts key = new(["No", "Id"]);
 
         Assert.Equal(new KeyParts(["A", "2"]), Assert.Single(await session.ReadAsync("Orders", key, new KeyParts(["A", "2"]), ["Stage"], Ct)).Key);
-        Assert.Contains("$filter=No eq 'A' and Id eq 2 and No ne null&$orderby=No,Id", service.Asked[^1], StringComparison.Ordinal);
+        Assert.Contains("$filter=No eq 'A' and Id eq 2&$orderby=No,Id", service.Asked[^1], StringComparison.Ordinal);
         Assert.Empty(await session.ReadAsync("Orders", key, new KeyParts(["a", "2"]), [], Ct));
         Assert.Equal(["[\"A\",\"1\"]", "[\"A\",\"2\"]", "[\"B\",\"3\"]"], (await AllAsync(session.ScanAsync("Orders", key, [], Ct))).Select(r => r.Key.Text));
     }
@@ -298,7 +308,7 @@ public partial class ODataSourceTests
         var session = await Opener(service)(Ct);
 
         Assert.Equal([("a", 1), ("a", 2), ("a", 3), ("b", 4)], (await AllAsync(session.ScanAsync("Orders", "No", ["Id"], Ct))).Select(r => (r.Key, r.Values["Id"].GetInt32())));
-        Assert.Contains("No ne null and ((No gt 'a') or (No eq 'a' and Id gt 2))", service.Asked[2], StringComparison.Ordinal);
+        Assert.Contains("No ne null and (No gt 'a' or (No eq 'a' and Id gt 2))", service.Asked[2], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -401,7 +411,7 @@ public partial class ODataSourceTests
 
         Assert.Single(service.Tokens);
         service.Instead = _ => null;
-        clock.Now += ClientCredentials.RefusedFor;
+        clock.Now += TimeSpan.FromSeconds(30);
         Assert.Single(await (await open(Ct)).ReadAsync("Orders", "Id", "1", [], Ct));
     }
 
@@ -423,7 +433,7 @@ public partial class ODataSourceTests
 
         Assert.Equal((2, 1), (service.Tokens.Count, service.Asked.Count));
         service.Instead = _ => null;
-        clock.Now += ClientCredentials.RefusedFor;
+        clock.Now += TimeSpan.FromSeconds(30);
         Assert.Single(await (await open(Ct)).ReadAsync("Orders", "Id", "1", [], Ct));
     }
 }

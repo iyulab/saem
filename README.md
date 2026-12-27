@@ -667,7 +667,7 @@ they cannot read is absent from the comparison, not filled in.
 reads a SQLite file, which has no logins and is attached only as a declared source (opened read-only, keys
 compared as SQLite casts them to text). `Saem.Connectors.CollectedCopy` reads a copy another service collected from its
 source systems and serves over HTTP, and `Saem.Connectors.OData` reads an application through the OData interface it offers of itself, with
-one account it gave saem — both also only as declared sources (see «MCP server»). Where a database is
+one account it gave saem and the `SourceConnector.OData` package — both also only as declared sources (see «MCP server»). Where a database is
 the system's interface, reading it over its own protocol, as the person, *is* talking to it over its
 own interface: the session logs in with the person's credential (`PostgresSource.As(user, secret)`,
 `MySqlSource.As(user, secret)` — the secret asked for when the session opens and not kept), runs in a

@@ -1,8 +1,10 @@
-using System.Net;
-using System.Net.Http.Headers;
-using System.Text.Json;
-using System.Xml;
+using System.Runtime.CompilerServices;
+using Saem.Contracts;
 using Saem.Query;
+using SourceConnector;
+using SourceConnector.Http;
+using SecretProvider = Saem.Query.SecretProvider;
+using SourceRow = Saem.Query.SourceRow;
 
 namespace Saem.Connectors.OData;
 
@@ -14,15 +16,18 @@ namespace Saem.Connectors.OData;
 /// Everything is read with <c>GET</c>, only the entity sets and columns the declarations name are asked for, and each read says
 /// what the application holds at that moment. The one other request exchanges the account's id and secret for a token.
 /// </para>
+/// <para>
+/// The service is read with the SourceConnector.OData package; what is here gives saem's questions to it and its failures to saem.
+/// </para>
 /// </summary>
 public sealed class ODataSource
 {
-    /// <summary>The least time between two readings of the metadata: a name it does not hold is looked for again, not on every lookup.</summary>
+    /// <summary>How old a reading of the metadata may be when a column's type is asked for.</summary>
     internal static readonly TimeSpan ModelKeptFor = TimeSpan.FromMinutes(1);
 
     private readonly HttpClient _http;
     private readonly Uri _tokenEndpoint;
-    private readonly TimeProvider _time;
+    private readonly TimeProvider? _time;
 
     /// <summary>
     /// A source whose service root is <paramref name="http"/>'s base address. The caller owns the client and shares it across
@@ -53,7 +58,7 @@ public sealed class ODataSource
             throw new ArgumentException("The token endpoint is an http(s) address, or a path on the service's own host.", nameof(tokenEndpoint));
         }
 
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     /// <summary>
@@ -64,123 +69,97 @@ public sealed class ODataSource
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentNullException.ThrowIfNull(secret);
-        var service = new Service(_http, new ClientCredentials(_http, _tokenEndpoint, clientId, secret, _time), _time);
-        return _ => ValueTask.FromResult<ISourceSession>(new ODataSourceSession(service));
+        var account = new ClientCredentials(_http, _tokenEndpoint, clientId, ct => secret(ct), time: _time);
+        var source = new SourceConnector.OData.ODataSource(_http, _http.BaseAddress!, account, time: _time);
+        return _ => ValueTask.FromResult<ISourceSession>(new Session(source));
     }
 
-    /// <summary>The service as one account reads it: its token and its metadata, shared by that account's sessions.</summary>
-    internal sealed class Service(HttpClient http, ClientCredentials credentials, TimeProvider time)
+    private sealed class Session(ISource source) : ISourceSession, IChangedRows, ISearchedSource, IIntegerColumns
     {
-        private readonly Lock _gate = new();
-        private Task<ODataModel>? _model;
-        private DateTimeOffset _modelAskedAt;
+        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            WhereAsync(table, keyColumns, keyColumns, key, columns, null, SourceComparison.Equal, cancellationToken);
 
-        /// <summary>The entity set and its columns, once the metadata is known to hold every one of them.</summary>
-        public async ValueTask<ODataSet> SetAsync(string table, IEnumerable<string> columns, CancellationToken cancellationToken)
+        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+            WhereAsync(table, keyColumns, compared, value, columns, limit, SourceComparison.Equal, cancellationToken);
+
+        public ValueTask<IReadOnlyList<SourceRow>> SearchAsync(string table, KeyParts keyColumns, string column, string words, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) =>
+            WhereAsync(table, keyColumns, column, words, columns, limit, SourceComparison.Contains, cancellationToken);
+
+        public async ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(table);
-            var wanted = columns.ToHashSet(StringComparer.Ordinal);
+            try
+            {
+                var set = await source.DescribeAsync(table, ModelKeptFor, cancellationToken).ConfigureAwait(false);
+                return set.Columns.TryGetValue(column, out var held)
+                    ? held.Type == SourceType.WholeNumber
+                    : throw new ODataSourceException($"The entity set '{table}' has no column '{column}'.");
+            }
+            catch (SourceFailureException e)
+            {
+                throw Told(e);
+            }
+        }
+
+        public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
+            RowsAsync(new SourceRead(table, columns) { Key = [.. keyColumns] }, cancellationToken);
+
+        public IAsyncEnumerable<SourceRow> ScanChangedAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, string column, string since, CancellationToken cancellationToken = default) =>
+            RowsAsync(new SourceRead(table, columns) { Key = [.. keyColumns], Where = [SourceCondition.AtLeast(column, since)] }, cancellationToken);
+
+        public async ValueTask<string?> LatestChangeAsync(string table, string column, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return (await source.ReadNewestAsync(table, column, null, cancellationToken).ConfigureAwait(false)).Value;
+            }
+            catch (SourceFailureException e)
+            {
+                throw Told(e);
+            }
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private async ValueTask<IReadOnlyList<SourceRow>> WhereAsync(
+            string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int? limit, SourceComparison comparison, CancellationToken cancellationToken)
+        {
+            var rows = new List<SourceRow>();
+            var read = new SourceRead(table, columns) { Key = [.. keyColumns], Where = [.. compared.Select((c, i) => new SourceCondition(c, comparison, value[i]))], Limit = limit };
+            await foreach (var row in RowsAsync(read, cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add(row);
+            }
+
+            return rows;
+        }
+
+        private async IAsyncEnumerable<SourceRow> RowsAsync(SourceRead read, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await using var pages = source.ReadAsync(read, cancellationToken).GetAsyncEnumerator(cancellationToken);
             while (true)
             {
-                Task<ODataModel> asking;
-                DateTimeOffset askedAt;
-                lock (_gate)
+                try
                 {
-                    if (_model is null or { IsFaulted: true } or { IsCanceled: true })
+                    if (!await pages.MoveNextAsync().ConfigureAwait(false))
                     {
-                        _model = ModelAsync();
-                        _modelAskedAt = time.GetUtcNow();
-                    }
-
-                    (asking, askedAt) = (_model, _modelAskedAt);
-                }
-
-                var set = (await asking.WaitAsync(cancellationToken).ConfigureAwait(false)).Set(table);
-                var missing = set is null ? null : wanted.Where(c => !set.Columns.ContainsKey(c)).Order(StringComparer.Ordinal).FirstOrDefault();
-                if (set is not null && missing is null)
-                {
-                    return set;
-                }
-
-                // The application may have gained the name since the metadata was read.
-                if (time.GetUtcNow() - askedAt < ModelKeptFor)
-                {
-                    throw new ODataSourceException(set is null ? $"The service offers no entity set '{table}'." : $"The entity set '{table}' has no column '{missing}'.");
-                }
-
-                lock (_gate)
-                {
-                    if (ReferenceEquals(_model, asking))
-                    {
-                        _model = null;
+                        yield break;
                     }
                 }
-            }
-        }
-
-        /// <summary>The rows of one page, and whether the service says more follow.</summary>
-        public async ValueTask<(IReadOnlyList<JsonElement> Rows, bool More)> PageAsync(string table, string query, CancellationToken cancellationToken)
-        {
-            using var response = await GetAsync($"{Uri.EscapeDataString(table)}?{query}", "application/json", cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new ODataSourceException($"The service answered {(int)response.StatusCode} reading '{table}'.", response.StatusCode);
-            }
-
-            try
-            {
-                using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (body.RootElement.ValueKind == JsonValueKind.Object && body.RootElement.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.Array)
+                catch (SourceFailureException e)
                 {
-                    return ([.. value.EnumerateArray().Select(row => row.Clone())], body.RootElement.EnumerateObject().Any(p => p.Name is "@odata.nextLink" or "@nextLink"));
-                }
-            }
-            catch (JsonException)
-            {
-            }
-
-            throw new ODataSourceException($"The service's page of '{table}' cannot be read: it is not a JSON list of rows.", response.StatusCode);
-        }
-
-        private async Task<ODataModel> ModelAsync()
-        {
-            await Task.Yield();
-            using var response = await GetAsync("$metadata", "application/xml", CancellationToken.None).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new ODataSourceException($"The service answered {(int)response.StatusCode} reading its metadata.", response.StatusCode);
-            }
-
-            try
-            {
-                using var body = new MemoryStream(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
-                return ODataModel.Parse(body);
-            }
-            catch (XmlException)
-            {
-                throw new ODataSourceException("The service's metadata cannot be read: it is not the XML form of an OData model.", response.StatusCode);
-            }
-        }
-
-        private async ValueTask<HttpResponseMessage> GetAsync(string relative, string accept, CancellationToken cancellationToken)
-        {
-            for (string? refused = null; ;)
-            {
-                var token = await credentials.GetAsync(refused, cancellationToken).ConfigureAwait(false);
-                using var request = new HttpRequestMessage(HttpMethod.Get, relative);
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
-                var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-
-                // The token may have been withdrawn before it expired: one more is asked for, once.
-                if (response.StatusCode != HttpStatusCode.Unauthorized || refused is not null)
-                {
-                    return response;
+                    throw Told(e);
                 }
 
-                response.Dispose();
-                refused = token;
+                foreach (var row in pages.Current.Rows)
+                {
+                    yield return new SourceRow(new KeyParts(row.Key), row.Values);
+                }
             }
         }
+
+        /// <summary>A value none of the column's own is the asker's to mend; every other failure is the source's.</summary>
+        private static Exception Told(SourceFailureException e) =>
+            e.Kind == SourceFailureKind.ValueDoesNotFit ? new UncomparableValueException(e.Subject!)
+            : e.Status is { } status ? new ODataSourceException(e.Message, status) : new ODataSourceException(e.Message, e);
     }
 }
