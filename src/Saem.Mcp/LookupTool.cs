@@ -342,7 +342,8 @@ internal sealed partial class LookupTool
             .Append("An entry under 'stopped' is a record that was read and names no next entity in the field the relation follows: say it holds none, not that it could not be seen. ")
             .Append("A start named by a field's value or by what it is called, that several visible entities answer to, answers with those candidates instead, each with fields to tell it by: pick by those — or show them to the person to pick from — and start again from one by its key. ")
             .Append("A value with a 'meaning' is a code: say what it means. A value with a 'unit' is counted in it; a unit whose value is null is one that could not be read: say the unit is not known, do not guess it. ")
-            .Append("When the question names an entity in a person's words, start with 'called' where the type says what it is called by; the answer's 'startedAt' gives the name in full: say it, so the person sees which one was read.");
+            .Append("When the question names an entity in a person's words, start with 'called' where the type says what it is called by; the answer's 'startedAt' gives the name in full: say it, so the person sees which one was read. ")
+            .Append("A key is compared letter for letter, upper and lower case apart, and 'called' is not: a number a person typed starts with 'called' where the type is called by that field.");
         if (ontology.EntityTypes.Count == 0)
         {
             return text.Append("\n\n").Append(NothingDeclared).ToString();

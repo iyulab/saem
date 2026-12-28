@@ -119,6 +119,7 @@ public static class ContractSchema
               "properties": {
                 "entity": { "$ref": "#/$defs/entityKey" },
                 "field": { "type": "string" },
+                "fieldLabel": { "type": "string", "description": "What people call the field, as the ontology declares it." },
                 "value": {},
                 "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/sourceRecord" } },
                 "paths": { "type": "array", "minItems": 1, "items": { "type": "array", "items": { "$ref": "#/$defs/hop" } } },
@@ -142,6 +143,7 @@ public static class ContractSchema
               "properties": {
                 "entity": { "$ref": "#/$defs/entityKey" },
                 "field": { "type": "string" },
+                "fieldLabel": { "type": "string" },
                 "reason": {
                   "enum": ["skippedAtProjection"],
                   "description": "skippedAtProjection: the form document this record cites holds a value the projection could not put in the table; read the document."
@@ -157,6 +159,7 @@ public static class ContractSchema
                 "relation": { "type": "string" },
                 "entity": { "$ref": "#/$defs/entityKey" },
                 "field": { "type": "string" },
+                "fieldLabel": { "type": "string" },
                 "source": { "$ref": "#/$defs/sourceRecord" },
                 "unread": {
                   "enum": ["skippedAtProjection"],
@@ -205,6 +208,7 @@ public static class ContractSchema
                     "required": ["field", "value"],
                     "properties": {
                       "field": { "type": "string" },
+                      "fieldLabel": { "type": "string" },
                       "value": {},
                       "fieldKind": { "enum": ["text", "freeText", "number", "date", "key"] },
                       "meaning": { "type": "string" },

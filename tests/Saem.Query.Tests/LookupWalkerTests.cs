@@ -1136,6 +1136,7 @@ public class LookupWalkerTests
 
     private static readonly EntityTypeDeclaration Line = new("Line", "mes", "lines", "line_no", new Dictionary<string, string> { ["order"] = "order_ref", ["seq"] = "seq", ["quantity"] = "qty", ["unit"] = "unit", ["state"] = "state" })
     {
+        FieldLabels = new Dictionary<string, string> { ["state"] = "Progress" },
         Codes = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["state"] = new Dictionary<string, string> { ["D"] = "in production" } },
         Units = new Dictionary<string, UnitDeclaration> { ["quantity"] = new() { Field = "unit" } },
     };
@@ -1154,6 +1155,18 @@ public class LookupWalkerTests
 
     private static async Task<IReadOnlyList<Claim>> Said(FakeSessions sessions, string type, string key, string[] path, params string[] read) =>
         Assert.IsType<Answered>(await Back(sessions, NoMaterializedRelations.Instance, type, key, path, read, Lines)).Claims;
+
+    /// <summary>A field people have a word for is answered with it beside the name a call uses, in a claim and in a candidate; one without is not.</summary>
+    [Fact]
+    public async Task A_field_is_answered_with_what_people_call_it()
+    {
+        var claims = await Said(new FakeSessions("alice"), "Order", "O-1", ["lines"], "state", "quantity");
+
+        Assert.Equal([("quantity", null), ("state", "Progress")], claims.Select(c => (c.Field, c.FieldLabel)).Distinct().OrderBy(f => f.Field, StringComparer.Ordinal));
+
+        var candidates = Assert.IsType<Candidates>(await Find(new FakeSessions("alice"), "Line", "order", "O-1", [], ["state"], Lines));
+        Assert.All(candidates.Entities, c => Assert.Equal([("state", "Progress")], c.Fields!.Select(f => (f.Field, f.FieldLabel))));
+    }
 
     /// <summary>A code is answered as the record holds it, with what the ontology says it stands for; one it does not list has no meaning said.</summary>
     [Fact]

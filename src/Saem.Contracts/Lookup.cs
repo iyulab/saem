@@ -157,6 +157,10 @@ public abstract record LookupAnswer
 /// <param name="Source">The record read, which holds nothing in the field.</param>
 public sealed record StoppedWalk(int AtHop, string Relation, EntityKey Entity, string Field, SourceRecord Source)
 {
+    /// <inheritdoc cref="Claim.FieldLabel"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FieldLabel { get; init; }
+
     /// <summary>
     /// Why the field is not said to be empty, where it is not: the document the record cites holds a value the table does not
     /// (<see cref="UnreadReason"/>). Null when the field is empty.
@@ -281,6 +285,10 @@ public sealed record UnreadField
         Sources = sources;
     }
 
+    /// <inheritdoc cref="Claim.FieldLabel"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FieldLabel { get; init; }
+
     /// <summary>The entity the field is of.</summary>
     public EntityKey Entity { get; }
 
@@ -350,6 +358,10 @@ public sealed record Candidate(EntityKey Entity, SourceRecord Source)
 /// <param name="Value">The value as the source system holds it; <see cref="JsonValueKind.Null"/> when the field is empty.</param>
 public sealed record CandidateField(string Field, JsonElement Value)
 {
+    /// <inheritdoc cref="Claim.FieldLabel"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FieldLabel { get; init; }
+
     /// <inheritdoc cref="Claim.FieldKind"/>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FieldKind? FieldKind { get; init; }
@@ -417,6 +429,10 @@ public sealed record Claim
 
     /// <summary>The ways the walk reached the entity: each the relations followed from the start entity.</summary>
     public IReadOnlyList<IReadOnlyList<Hop>> Paths { get; }
+
+    /// <summary>What people call <see cref="Field"/>, as the ontology declares it — null where it declares none. A call still names it by <see cref="Field"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FieldLabel { get; init; }
 
     /// <summary>
     /// What kind of value the field holds, as the ontology declares it — null where it declares none. A

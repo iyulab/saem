@@ -227,6 +227,22 @@ public class LookupAnswerJsonTests
             ContractSchema.Answer.GetProperty("$defs").GetProperty("claim").GetProperty("properties").GetProperty("fieldKind").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
     }
 
+    /// <summary>What people call a field travels wherever an answer names one, and is left out where the ontology declares none.</summary>
+    [Fact]
+    public void A_fields_label_travels_beside_its_name()
+    {
+        var claim = new Claim(Supplier, "note", Value("null"), [Erp], [[]]) { FieldLabel = "비고" };
+        var unread = new UnreadField(Supplier, "result", UnreadReason.SkippedAtProjection, [Erp]) { FieldLabel = "결과" };
+
+        var read = Assert.IsType<Answered>(Read(Write(new Answered([claim], [unread]))));
+
+        Assert.Equal(("비고", "결과"), (read.Claims[0].FieldLabel, read.Unread![0].FieldLabel));
+        Assert.DoesNotContain("fieldLabel", Write(new Answered([claim with { FieldLabel = null }])), StringComparison.Ordinal);
+        var defs = ContractSchema.Answer.GetProperty("$defs");
+        Assert.All(["claim", "unreadField", "stoppedWalk"], name => Assert.True(defs.GetProperty(name).GetProperty("properties").TryGetProperty("fieldLabel", out _)));
+        Assert.True(defs.GetProperty("candidate").GetProperty("properties").GetProperty("fields").GetProperty("items").GetProperty("properties").TryGetProperty("fieldLabel", out _));
+    }
+
     /// <summary>What a code means and what a number is counted in travel beside the value, which stays the source's — and a unit that was not found travels as null, not by being left out.</summary>
     [Fact]
     public void A_meaning_and_a_unit_travel_beside_the_value()

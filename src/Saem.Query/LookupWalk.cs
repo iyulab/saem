@@ -81,6 +81,7 @@ internal sealed class LookupWalk(
                 var value = row.Values[type.Fields[field]];
                 told.Add(new CandidateField(field, value)
                 {
+                    FieldLabel = LabelOf(type, field),
                     FieldKind = KindOf(type, field),
                     Meaning = MeaningOf(type, field, value),
                     Unit = await UnitAsync(0, type, row, field, source).ConfigureAwait(false),
@@ -263,6 +264,7 @@ internal sealed class LookupWalk(
                     var empty = followedBy.First(field => IsEmpty(row.Values[at.Fields[field]]));
                     var end = new StoppedWalk(hop + 1, step.Name, new EntityKey(at.Name, row.Key), empty, Read(at, row))
                     {
+                        FieldLabel = LabelOf(at, empty),
                         Unread = LeftOut(at, row, at.Fields[empty], leftOut) ? UnreadReason.SkippedAtProjection : null,
                     };
                     if (!_stopped.Any(s => (s.AtHop, s.Entity) == (end.AtHop, end.Entity)))
@@ -641,12 +643,13 @@ internal sealed class LookupWalk(
             var value = row.Values[column];
             if (LeftOut(type, row, column, skipped))
             {
-                unread.Add(new UnreadField(entity, field, UnreadReason.SkippedAtProjection, [source]));
+                unread.Add(new UnreadField(entity, field, UnreadReason.SkippedAtProjection, [source]) { FieldLabel = LabelOf(type, field) });
                 continue;
             }
 
             claims.Add(new Claim(entity, field, value, [source], [[.. hops]])
             {
+                FieldLabel = LabelOf(type, field),
                 FieldKind = KindOf(type, field),
                 Meaning = MeaningOf(type, field, value),
                 Unit = await UnitAsync(atHop, type, row, field, source).ConfigureAwait(false),
@@ -718,6 +721,8 @@ internal sealed class LookupWalk(
     internal static bool LeftOut(EntityTypeDeclaration type, SourceRow row, string column, SkippedFields skipped) =>
         IsEmpty(row.Values[column]) && skipped.Count > 0 && type.Record is { } cited && cited.Any(c => row.Text(c) is { } document && skipped.Holds(document, column));
 
+    private static string? LabelOf(EntityTypeDeclaration type, string field) => type.FieldLabels?.GetValueOrDefault(field);
+
     private static FieldKind? KindOf(EntityTypeDeclaration type, string field) =>
         type.Kinds?.TryGetValue(field, out var kind) == true ? kind : null;
 
@@ -739,7 +744,7 @@ internal sealed class LookupWalk(
 
             var first = merged[index];
             merged[index] = new UnreadField(first.Entity, first.Field, first.Reason,
-                [.. first.Sources, .. field.Sources.Where(s => !first.Sources.Any(f => (f.System, f.Table, f.Record) == (s.System, s.Table, s.Record)))]);
+                [.. first.Sources, .. field.Sources.Where(s => !first.Sources.Any(f => (f.System, f.Table, f.Record) == (s.System, s.Table, s.Record)))]) { FieldLabel = first.FieldLabel };
         }
 
         return merged;
@@ -766,7 +771,7 @@ internal sealed class LookupWalk(
             var first = merged[index];
             var sources = first.Sources.Concat(claim.Sources.Where(s => !first.Sources.Any(f => (f.System, f.Table, f.Record) == (s.System, s.Table, s.Record)))).ToList();
             var paths = first.Paths.Concat(claim.Paths.Where(p => !first.Paths.Any(f => f.SequenceEqual(p)))).ToList();
-            merged[index] = new Claim(first.Entity, first.Field, first.Value, sources, paths) { FieldKind = first.FieldKind, Meaning = first.Meaning, Unit = first.Unit };
+            merged[index] = new Claim(first.Entity, first.Field, first.Value, sources, paths) { FieldLabel = first.FieldLabel, FieldKind = first.FieldKind, Meaning = first.Meaning, Unit = first.Unit };
         }
 
         return merged;

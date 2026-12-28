@@ -229,7 +229,8 @@ number — text, in the order they are to be shown): a lookup then starts from p
 candidates are shown by it. A type and a relation may each say what people call it (`label`) and what it is in one
 line (`description`), and a type the same of its fields (`fieldLabels`, `fieldDescriptions`, by field name): the
 declared names stay what a call uses, and these are what a person's question is matched to and what an application that
-reads the catalog shows. They are optional, change no answer, and are never a breaking change. A type may
+reads the catalog shows. An answer carries a field's label beside its name (`fieldLabel`), so an application shows the
+person's word without reading the catalog. They are optional, change no fact, and are never a breaking change. A type may
 say what the codes a field holds stand for (`codes`: `{ "state": { "D": "in production" } }`): the claim keeps the
 code, which is the source's fact, and carries the words beside it as `meaning`. And it may say what a number is
 counted in (`units`), wherever that is said — always the same (`{ "is": "kg" }`), by a field of the same record
@@ -268,7 +269,8 @@ can pick without asking again for each. The source does the looking and reads no
 (PostgreSQL, MySQL, SQLite, MorphDB and OData sources can; a collected copy only compares whole values, which
 `saem-materialize check` notes as `unsearched` and a lookup says). SQLite sets letter case aside for ASCII letters only.
 Where nothing the person may see carries the words, the refusal names the fields they were looked for in (`soughtIn`) and
-says how: a name spaced or ordered differently does not match.
+says how: a name spaced or ordered differently does not match. A `key` is compared as the source holds it,
+letter case included: where people type a number in either case, declare its field in `called` and start by that.
 
 A record the person did read may name no next entity: the field a relation is followed by is empty. That is a
 fact of the record, not a source's silence, so it is said apart. Where no way of the walk leads on, the refusal is
