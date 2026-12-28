@@ -818,7 +818,22 @@ POST /records
 { "type": "WorkOrder", "read": ["status", "qty"], "where": { "field": "status", "value": "open" } }
 ```
 
-`read` may be empty (the keys alone) and `where` left out (every record). The records are read as the person the token names, by the same
+`read` may be empty (the keys alone) and `where` left out (every record). `where` is a field and its value, or how the field compares
+(`is`: `equal`, `notEqual`, `less`, `atMost`, `greater`, `atLeast`, and `empty` and `notEmpty` without a value), or `all` or `any` with a list of
+such conditions, one inside another as needed:
+
+```json
+{ "type": "Job", "read": [], "where": { "any": [ { "field": "done", "is": "empty" }, { "field": "done", "is": "atLeast", "value": "2026-03-01" } ] } }
+```
+
+A field and a value alone are compared by the source. Every other condition saem decides itself on what the source gave, the same way for every source:
+a field declared a `number` as a number and one declared a `date` as a date (`kinds`), any other as its text and only for being equal or
+empty. A day (`2026-03-31`) is the whole day, as the record writes its date. An empty field meets `empty` and nothing else, `notEqual` included. Where a record's
+value cannot be compared — no date in a date field, a moment with an offset beside one without — the record is listed with the field in
+`undecided`: it may or may not be one asked for, so a count says so. saem reads the whole table to decide, within the
+same deadline; `MaxRecords` counts the records that meet the condition.
+
+The records are read as the person the token names, by the same
 sessions a lookup opens, so the source decides which of them come; a source declared visible to one group whole gives them to that group's
 members and none to anyone else. An application with work to do when nobody is asking presents a token of an account of its own, which sees what
 the sources grant that account and no more. What comes back is `application/x-ndjson`, one object to a line, sent as the source is read:

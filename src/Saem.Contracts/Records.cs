@@ -14,9 +14,9 @@ namespace Saem.Contracts;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RecordsCall(string Type, IReadOnlyList<string> Read)
 {
-    /// <summary>Only the records whose field holds this very value; null for all of them.</summary>
+    /// <summary>Only the records that meet this; null for all of them.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public FieldMatch? Where { get; init; }
+    public RecordsCondition? Where { get; init; }
 }
 
 /// <summary>
@@ -72,6 +72,13 @@ public sealed record ListedRecord(KeyParts Key, IReadOnlyDictionary<string, Json
     /// <summary>The source record the values were read from, where the type declares columns that cite it; null when the key does.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Record { get; init; }
+
+    /// <summary>
+    /// The fields that kept the listing's condition from being decided for this record — one whose value could not be compared, or is
+    /// not known. The record may or may not be one asked for: a count says so, or leaves it to a person. Null when the condition is met.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Undecided { get; init; }
 
     /// <summary>
     /// The asked fields that are not empty though no value is given: the document <see cref="Record"/> cites holds one the projection

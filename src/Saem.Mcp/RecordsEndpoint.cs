@@ -33,6 +33,7 @@ public sealed class RecordsOptions
 internal sealed partial class RecordsEndpoint : IDisposable
 {
     private const int MaxRequestBytes = 64 * 1024;
+    private const int MaxConditions = 100;
     private const int FlushBytes = 32 * 1024;
 
     // Letters stand as they are in any script: as escapes, a Korean text is twice its size on the wire.
@@ -251,7 +252,7 @@ internal sealed partial class RecordsEndpoint : IDisposable
     /// <summary>The listing asked for, or what the request has wrong — nothing it held is repeated.</summary>
     private static async Task<(RecordsCall? Call, string Malformed)> CallAsync(HttpContext http)
     {
-        const string Shape = "The body is not a listing: it is a JSON object naming 'type', 'read' (fields, possibly none) and, for the records whose field holds one value, 'where' (field and value, both strings).";
+        const string Shape = "The body is not a listing: it is a JSON object naming 'type', 'read' (fields, possibly none) and, for some of the records, 'where': a 'field' with the 'value' it holds (both strings) or with how it compares ('is': equal, notEqual, less, atMost, greater, atLeast with a 'value'; empty, notEmpty without), or 'all' or 'any' with a list of those — 100 at most.";
         if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
             size.MaxRequestBodySize = MaxRequestBytes;
@@ -268,9 +269,34 @@ internal sealed partial class RecordsEndpoint : IDisposable
         }
 
         return call is null || string.IsNullOrWhiteSpace(call.Type) || call.Read is null || call.Read.Any(string.IsNullOrWhiteSpace)
-            || call.Where is { } where && (string.IsNullOrWhiteSpace(where.Field) || where.Value is null || where.Value.Length > LookupTool.MaxTextLength)
+            || call.Where is { } where && !WellFormed(where)
                 ? (null, Shape)
                 : (call, "");
+    }
+
+    /// <summary>Whether every condition is one thing — a field, all of several, or any of several — and gives a value where its comparison takes one.</summary>
+    private static bool WellFormed(RecordsCondition where)
+    {
+        var budget = MaxConditions;
+        return One(where);
+
+        bool One(RecordsCondition? condition)
+        {
+            if (condition is null || --budget < 0)
+            {
+                return false;
+            }
+
+            if (condition.Field is not null)
+            {
+                var valueless = condition.Is is Comparison.Empty or Comparison.NotEmpty;
+                return condition is { All: null, Any: null } && !string.IsNullOrWhiteSpace(condition.Field)
+                    && (valueless ? condition.Value is null : condition.Value is { Length: <= LookupTool.MaxTextLength });
+            }
+
+            return condition is { Is: null, Value: null } && condition.All is null != condition.Any is null
+                && (condition.All ?? condition.Any) is { Count: > 0 } several && several.All(One);
+        }
     }
 
     /// <summary>Writes the interaction: the type and fields the ontology declares, and how many records were sent — no key and no value.</summary>
@@ -285,7 +311,7 @@ internal sealed partial class RecordsEndpoint : IDisposable
         {
             Operation = "records",
             Records = records,
-            Where = call?.Where is { } where ? Field(where.Field) : null,
+            Where = call?.Where is { } where ? string.Join(", ", where.Every().Select(c => c.Field).OfType<string>().Select(Field).Distinct(StringComparer.Ordinal)) : null,
         }, span);
     }
 

@@ -88,6 +88,43 @@ public sealed class RecordsEndpointTests
         Assert.DoesNotContain("진행", LastInteraction(server), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Narrowed_by_several_conditions_it_lists_the_records_that_meet_them_and_the_log_names_the_fields()
+    {
+        await using var server = await TestServer.StartAsync(Ontology, Logins(Three));
+
+        var (_, lines, text) = await AskAsync(server, "alice", """
+            { "type": "WorkOrder", "read": [], "where": { "any": [ { "field": "qty", "is": "empty" }, { "all": [ { "field": "status", "value": "진행" }, { "field": "qty", "is": "notEqual", "value": "5" } ] } ] } }
+            """);
+
+        Assert.Equal(["WO-2", "WO-3"], lines.OfType<ListedRecord>().Select(r => r.Key.Text));
+        Assert.Equal(2, Assert.IsType<RecordsEnd>(lines[^1]).Records);
+        Assert.DoesNotContain("qty", text, StringComparison.Ordinal);
+        Assert.Contains("\"where\":\"qty, status\"", LastInteraction(server), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{ "field": "status" }""")]
+    [InlineData("""{ "field": "status", "is": "empty", "value": "x" }""")]
+    [InlineData("""{ "field": "status", "is": "like", "value": "x" }""")]
+    [InlineData("""{ "field": "status", "is": "less", "value": "x" }""")]
+    [InlineData("""{ "field": "status", "value": "x", "any": [ { "field": "qty", "is": "empty" } ] }""")]
+    [InlineData("""{ "all": [], "any": [ { "field": "qty", "is": "empty" } ] }""")]
+    [InlineData("""{ "all": [] }""")]
+    [InlineData("""{ "all": [ null ] }""")]
+    [InlineData("""{ "all": [ { "any": [ { "field": "secret-word", "is": "empty" } ] } ] }""")]
+    [InlineData("{ }")]
+    public async Task What_is_no_condition_is_an_error_and_not_a_listing_of_everything(string where)
+    {
+        await using var server = await TestServer.StartAsync(Ontology, Logins(Three));
+
+        var (status, lines, _) = await AskAsync(server, "alice", $$"""{ "type": "WorkOrder", "read": [], "where": {{where}} }""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(RecordsFailure.Invalid, Assert.IsType<RecordsFailed>(Assert.Single(lines)).Reason);
+        Assert.DoesNotContain("secret-word", LastInteraction(server), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("""{ "type": "Nothing", "read": [] }""")]
     [InlineData("""{ "type": "WorkOrder", "read": ["secret-word"] }""")]
