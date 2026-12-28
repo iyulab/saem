@@ -744,7 +744,8 @@ internal sealed class LookupWalk(
 
             var first = merged[index];
             merged[index] = new UnreadField(first.Entity, first.Field, first.Reason,
-                [.. first.Sources, .. field.Sources.Where(s => !first.Sources.Any(f => (f.System, f.Table, f.Record) == (s.System, s.Table, s.Record)))]) { FieldLabel = first.FieldLabel };
+                [.. first.Sources, .. field.Sources.Where(s => !first.Sources.Any(f => (f.System, f.Table, f.Record) == (s.System, s.Table, s.Record)))])
+            { FieldLabel = first.FieldLabel };
         }
 
         return merged;

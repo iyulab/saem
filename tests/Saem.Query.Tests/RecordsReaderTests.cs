@@ -60,7 +60,9 @@ public class RecordsReaderTests
 
     private static SourceRow Done(string no, object? done, object? hours = null, string state = "D") => new(no, new Dictionary<string, JsonElement>
     {
-        ["state"] = JsonSerializer.SerializeToElement(state), ["done"] = JsonSerializer.SerializeToElement(done), ["hours"] = JsonSerializer.SerializeToElement(hours),
+        ["state"] = JsonSerializer.SerializeToElement(state),
+        ["done"] = JsonSerializer.SerializeToElement(done),
+        ["hours"] = JsonSerializer.SerializeToElement(hours),
     });
 
     private static async Task<List<ListedRecord>> JobsAsync(RecordsCondition where, int max, params SourceRow[] rows)
