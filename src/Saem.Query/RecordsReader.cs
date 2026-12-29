@@ -68,10 +68,13 @@ public sealed class RecordsReader
         var session = await sessions.OpenAsync(type.System, cancellationToken).ConfigureAwait(false);
         await using var _ = session.ConfigureAwait(false);
 
-        // A value alone is compared by the source, as a lookup's start is; else the table is passed over once.
+        // A value alone is compared by the source, as a lookup's start is; else the table is passed over once, or the part of it a condition may
+        // be met in. What a projection left out looks empty to the source, so its table is not fenced.
         var rows = call.Where is { IsMatch: true } where
             ? (await session.FindAsync(type.Table, type.Key, type.Fields[where.Field!], where.Value!, columns, MaxRecords + 1, cancellationToken).ConfigureAwait(false)).ToAsyncEnumerable()
-            : session.ScanAsync(type.Table, type.Key, columns, cancellationToken);
+            : session is INarrowedSource narrowed && type.Record is null && test?.Bounds() is { } within
+                ? narrowed.ScanWithinAsync(type.Table, type.Key, columns, within, cancellationToken)
+                : session.ScanAsync(type.Table, type.Key, columns, cancellationToken);
 
         var keys = new HashSet<KeyParts>();
         SkippedFields? skipped = null;

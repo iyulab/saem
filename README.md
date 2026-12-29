@@ -794,7 +794,7 @@ the service's own host. What to know before attaching one:
 - One account reads for everyone, so the declared group sees whatever that account may read. Give it an account that may only read, and only
   what the group may see. An application whose rules differ from person to person would have them blurred, and is not attached this way.
 - saem sends `GET` and nothing else, apart from asking for the token, and asks only for the sets and columns the catalog names (`$select`).
-- The service has to answer `$filter` (`eq`, `ne`, `gt`, `ge`, `and`, `or`), `$orderby` and `$top` up to 500 on the key, on the columns
+- The service has to answer `$filter` (`eq`, `ne`, `gt`, `ge`, `and`, `or`; a listing with a condition also uses `lt` and `le`, and does without them where they are refused), `$orderby` and `$top` up to 500 on the key, on the columns
   that key the set itself, and on any field a start names by value.
 - A key or value that its column's type cannot hold (text for a number, a name an enumeration has not) is the caller's to mend, and is not sent. A
   name the metadata does not hold fails the lookup, and is looked for again after a minute.
@@ -830,8 +830,10 @@ A field and a value alone are compared by the source. Every other condition saem
 a field declared a `number` as a number and one declared a `date` as a date (`kinds`), any other as its text and only for being equal or
 empty. A day (`2026-03-31`) is the whole day, as the record writes its date. An empty field meets `empty` and nothing else, `notEqual` included. Where a record's
 value cannot be compared — no date in a date field, a moment with an offset beside one without — the record is listed with the field in
-`undecided`: it may or may not be one asked for, so a count says so. saem reads the whole table to decide, within the
-same deadline; `MaxRecords` counts the records that meet the condition.
+`undecided`: it may or may not be one asked for, so a count says so. `MaxRecords` counts the records that meet the condition.
+An OData service is asked to leave out records that are certainly none of those asked for, as far as the types its metadata declares allow it: by a
+number, a date, a text or an empty field, not by `notEqual`, `notEmpty` or a value of an enumeration. Of any other source, and of a service that refuses such
+a filter, saem reads the whole table, within the same deadline; so it does where one of the alternatives of an `any` cannot be asked for.
 
 The records are read as the person the token names, by the same
 sessions a lookup opens, so the source decides which of them come; a source declared visible to one group whole gives them to that group's

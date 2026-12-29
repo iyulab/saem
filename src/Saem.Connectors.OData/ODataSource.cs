@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.CompilerServices;
 using Saem.Contracts;
 using Saem.Query;
@@ -74,7 +75,7 @@ public sealed class ODataSource
         return _ => ValueTask.FromResult<ISourceSession>(new Session(source));
     }
 
-    private sealed class Session(ISource source) : ISourceSession, IChangedRows, ISearchedSource, IIntegerColumns
+    private sealed class Session(ISource source) : ISourceSession, IChangedRows, ISearchedSource, IIntegerColumns, INarrowedSource
     {
         public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             WhereAsync(table, keyColumns, keyColumns, key, columns, null, SourceComparison.Equal, cancellationToken);
@@ -87,21 +88,50 @@ public sealed class ODataSource
 
         public async ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default)
         {
-            try
-            {
-                var set = await source.DescribeAsync(table, ModelKeptFor, cancellationToken).ConfigureAwait(false);
-                return set.Columns.TryGetValue(column, out var held)
-                    ? held.Type == SourceType.WholeNumber
-                    : throw new ODataSourceException($"The entity set '{table}' has no column '{column}'.");
-            }
-            catch (SourceFailureException e)
-            {
-                throw Told(e);
-            }
+            var set = await DescribedAsync(table, cancellationToken).ConfigureAwait(false);
+            return set.Columns.TryGetValue(column, out var held)
+                ? held.Type == SourceType.WholeNumber
+                : throw new ODataSourceException($"The entity set '{table}' has no column '{column}'.");
         }
 
         public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             RowsAsync(new SourceRead(table, columns) { Key = [.. keyColumns] }, cancellationToken);
+
+        public async IAsyncEnumerable<SourceRow> ScanWithinAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, RowBounds within, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            var whole = new SourceRead(table, columns) { Key = [.. keyColumns] };
+            var filter = Fence.Of(within, await DescribedAsync(table, cancellationToken).ConfigureAwait(false));
+            await using var rows = RowsAsync(filter is null ? whole : whole with { Where = [filter] }, cancellationToken).GetAsyncEnumerator(cancellationToken);
+            var refused = false;
+            try
+            {
+                if (!await rows.MoveNextAsync().ConfigureAwait(false))
+                {
+                    yield break;
+                }
+            }
+            catch (Exception e) when (filter is not null && e is UncomparableValueException or ODataSourceException { Status: HttpStatusCode.BadRequest or HttpStatusCode.NotImplemented or HttpStatusCode.InternalServerError })
+            {
+                // A service need not take every comparison. One it does not take leaves out nothing: the set is read whole.
+                refused = true;
+            }
+
+            if (refused)
+            {
+                await foreach (var row in RowsAsync(whole, cancellationToken).ConfigureAwait(false))
+                {
+                    yield return row;
+                }
+
+                yield break;
+            }
+
+            do
+            {
+                yield return rows.Current;
+            }
+            while (await rows.MoveNextAsync().ConfigureAwait(false));
+        }
 
         public IAsyncEnumerable<SourceRow> ScanChangedAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, string column, string since, CancellationToken cancellationToken = default) =>
             RowsAsync(new SourceRead(table, columns) { Key = [.. keyColumns], Where = [SourceCondition.AtLeast(column, since)] }, cancellationToken);
@@ -119,6 +149,18 @@ public sealed class ODataSource
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private async ValueTask<SourceSet> DescribedAsync(string table, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await source.DescribeAsync(table, ModelKeptFor, cancellationToken).ConfigureAwait(false);
+            }
+            catch (SourceFailureException e)
+            {
+                throw Told(e);
+            }
+        }
 
         private async ValueTask<IReadOnlyList<SourceRow>> WhereAsync(
             string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int? limit, SourceComparison comparison, CancellationToken cancellationToken)

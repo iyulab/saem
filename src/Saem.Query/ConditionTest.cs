@@ -55,6 +55,54 @@ internal sealed partial class ConditionTest
         return met;
     }
 
+    /// <summary>
+    /// A fence no record that meets the condition, or of which it cannot be told, is outside of; null when the condition gives none. It is drawn wide where a
+    /// source's own comparing may differ from this one.
+    /// </summary>
+    public RowBounds? Bounds() => Bounds(_condition);
+
+    private RowBounds? Bounds(RecordsCondition condition)
+    {
+        if (condition.Field is { } field)
+        {
+            return Bounds(_type.Fields[field], KindOf(field), condition.Is ?? Comparison.Equal, condition.Value);
+        }
+
+        // Of several that must all be met, any one fences; of alternatives, only all of them together do.
+        var parts = (condition.All ?? condition.Any)!.Select(Bounds).ToList();
+        var known = parts.OfType<RowBounds>().ToList();
+        return condition.Any is not null ? known.Count == parts.Count ? new RowBounds.Any(known) : null
+            : known.Count > 0 ? new RowBounds.All(known) : null;
+    }
+
+    private static RowBounds? Bounds(string column, FieldKind? kind, Comparison comparison, string? asked)
+    {
+        if (comparison is Comparison.Empty)
+        {
+            return new RowBounds.Empty(column);
+        }
+
+        if (comparison is Comparison.NotEqual or Comparison.NotEmpty)
+        {
+            return null;
+        }
+
+        var (below, above) = (comparison is not (Comparison.Less or Comparison.AtMost), comparison is not (Comparison.Greater or Comparison.AtLeast));
+        switch (kind)
+        {
+            case FieldKind.Number:
+                var number = Number(asked!)!.Value;
+                return new RowBounds.Numbers(column, below ? number : null, above ? number : null);
+            case FieldKind.Date:
+                // Of a moment without an offset no moment with one can be told, so it fences nothing.
+                return Moment.Read(asked!)!.Value.WrittenOn() is var (first, last)
+                    ? new RowBounds.Days(column, below ? first : null, above ? last : null)
+                    : null;
+            default:
+                return new RowBounds.Same(column, asked!);
+        }
+    }
+
     private bool? Meets(RecordsCondition condition, Func<string, JsonElement?> valueOf, List<string> untold)
     {
         if (condition.Field is { } field)
@@ -137,6 +185,13 @@ internal sealed partial class ConditionTest
             : Offset is { } mine && other.Offset is { } its ? (Written - mine).CompareTo(other.Written - its)
             : Offset is null && other.Offset is null ? Written.CompareTo(other.Written)
             : null;
+
+        /// <summary>The days on which what falls at this day or moment may have been written, wherever that was; null when that is not known.</summary>
+        public (DateOnly First, DateOnly Last)? WrittenOn()
+        {
+            var day = DateOnly.FromDateTime(Offset is { } offset ? Written - offset : Written);
+            return WholeDay ? (day, day) : Offset is not null ? (day.AddDays(-1), day.AddDays(1)) : null;
+        }
 
         [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}", RegexOptions.CultureInvariant)]
         private static partial Regex Iso();

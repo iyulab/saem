@@ -136,6 +136,42 @@ public class RecordsReaderTests
         Assert.Equal([("1", "score"), ("2", null)], lines.OfType<ListedRecord>().Select(r => (r.Key.Text, r.Undecided?.Single())));
     }
 
+    /// <summary>What the projection left out looks empty to the source, so a source that can leave rows out is not asked to.</summary>
+    [Fact]
+    public async Task A_projections_table_is_read_whole_and_another_only_where_the_condition_may_be_met()
+    {
+        var jobs = new Fenced([Done("1", null)]);
+        var records = new Fenced([Row("1", null, null, "doc-a")]);
+        var reader = new RecordsReader(new Fixed(Ontology.Ontology.Create([Inspection, Job with { System = "plan" }])), projections: new Skipping());
+        var sessions = new PersonSessions(new Dictionary<string, SourceOpener> { ["forms"] = _ => ValueTask.FromResult<ISourceSession>(records), ["plan"] = _ => ValueTask.FromResult<ISourceSession>(jobs) }, null);
+        async Task ListAsync(string type, RecordsCondition where) => await reader.ReadAsync(new RecordsCall(type, []) { Where = where }, sessions, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
+
+        await ListAsync("Inspection", Is("score", Comparison.Empty));
+        await ListAsync("Job", new() { All = [Is("done", Comparison.Less, "2026-03-02T01:00:00+09:00"), Is("state", Comparison.NotEqual, "D")] });
+
+        Assert.Empty(records.Within);
+        Assert.Equal(new RowBounds.Days("done", null, new DateOnly(2026, 3, 2)), Assert.Single(Assert.IsType<RowBounds.All>(Assert.Single(jobs.Within)).Parts));
+    }
+
+    private sealed class Fenced(SourceRow[] rows) : ISourceSession, INarrowedSource
+    {
+        public List<RowBounds> Within { get; } = [];
+
+        public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<SourceRow>> FindAsync(string table, KeyParts keyColumns, KeyParts compared, KeyParts value, IReadOnlyList<string> columns, int limit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) => rows.ToAsyncEnumerable();
+
+        public IAsyncEnumerable<SourceRow> ScanWithinAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, RowBounds within, CancellationToken cancellationToken = default)
+        {
+            Within.Add(within);
+            return rows.ToAsyncEnumerable();
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class Fixed(Ontology.Ontology ontology) : IOntologyCatalog
     {
         public ValueTask<Ontology.Ontology> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(ontology);

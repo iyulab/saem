@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Saem.Ontology;
 using Saem.Query;
 using Xunit;
 
@@ -38,7 +39,7 @@ public partial class ODataSourceTests
     }
 
     /// <summary>
-    /// Answers <c>$metadata</c>, the token and <c>Orders</c>: the filters the adapter writes (<c>eq</c>, <c>gt</c>, <c>ge</c>, <c>ne null</c>, joined by <c>and</c>/<c>or</c>),
+    /// Answers <c>$metadata</c>, the token and <c>Orders</c>: the filters the adapter writes (comparisons joined by <c>and</c> and <c>or</c>, in parentheses),
     /// text compared without regard to case as many databases do, ordered and cut at <see cref="PageLimit"/>.
     /// </summary>
     private sealed partial class Service(params Order[] orders) : HttpMessageHandler
@@ -102,54 +103,65 @@ public partial class ODataSourceTests
 
         private static bool Holds(Order order, string filter)
         {
-            if (Nested().Match(filter) is { Success: true } n)
+            if (Split(filter, " or ") is { Count: > 1 } ways)
             {
-                return (n.Groups[1].Length == 0 || Holds(order, n.Groups[1].Value)) && (Holds(order, n.Groups[2].Value) || Holds(order, n.Groups[3].Value));
+                return ways.Any(way => Holds(order, way));
             }
 
-            // The adapter's grammar: conditions joined by "and", the last of which may be a parenthesised "or" of parenthesised "and"s.
-            if (Places().Match(filter) is { Success: true } places)
+            if (Split(filter, " and ") is { Count: > 1 } parts)
             {
-                var head = filter[..places.Index];
-                return (head.Length == 0 || Holds(order, head[..^5]))
-                    && places.Value[2..^2].Split(") or (").Any(p => Holds(order, p));
+                return parts.All(part => Holds(order, part));
             }
 
-            return filter.Split(" and ").All(condition =>
+            return filter[0] == '(' ? Holds(order, filter[1..^1]) : Meets(order, filter);
+        }
+
+        /// <summary>The parts <paramref name="word"/> joins outside of parentheses and quotes.</summary>
+        private static List<string> Split(string filter, string word)
+        {
+            var (parts, from, depth, quoted) = (new List<string>(), 0, 0, false);
+            for (var i = 0; i < filter.Length; i++)
             {
-                if (condition.StartsWith("contains(tolower(", StringComparison.Ordinal))
+                quoted ^= filter[i] == '\'';
+                depth += quoted ? 0 : filter[i] switch { '(' => 1, ')' => -1, _ => 0 };
+                if (!quoted && depth == 0 && string.CompareOrdinal(filter, i, word, 0, word.Length) == 0)
                 {
-                    var (column, sought) = (condition[17..condition.IndexOf(')', StringComparison.Ordinal)], Written(condition[(condition.IndexOf(',', StringComparison.Ordinal) + 1)..^1]));
-                    return ((string?)typeof(Order).GetProperty(column)!.GetValue(order))?.ToLowerInvariant().Contains(sought, StringComparison.Ordinal) == true;
+                    parts.Add(filter[from..i]);
+                    from = i + word.Length;
                 }
+            }
 
-                var parts = condition.Split(' ', 3);
-                var held = typeof(Order).GetProperty(parts[0])!.GetValue(order);
-                if (parts[2] == "null")
-                {
-                    return held is not null;
-                }
+            return [.. parts, filter[from..]];
+        }
 
-                if (held is null)
-                {
-                    return false;
-                }
+        private static bool Meets(Order order, string condition)
+        {
+            if (condition.StartsWith("contains(tolower(", StringComparison.Ordinal))
+            {
+                var (column, sought) = (condition[17..condition.IndexOf(')', StringComparison.Ordinal)], Written(condition[(condition.IndexOf(',', StringComparison.Ordinal) + 1)..^1]));
+                return ((string?)typeof(Order).GetProperty(column)!.GetValue(order))?.ToLowerInvariant().Contains(sought, StringComparison.Ordinal) == true;
+            }
 
-                var compared = held is long number
-                    ? number.CompareTo(long.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture))
-                    : string.Compare((string)held, Written(parts[2]), StringComparison.OrdinalIgnoreCase);
-                return parts[1] switch { "eq" => compared == 0, "gt" => compared > 0, "ge" => compared >= 0, _ => throw new InvalidOperationException(parts[1]) };
-            });
+            var parts = condition.Split(' ', 3);
+            var held = typeof(Order).GetProperty(parts[0])!.GetValue(order);
+            if (parts[2] == "null")
+            {
+                return held is null == (parts[1] == "eq");
+            }
+
+            if (held is null)
+            {
+                return false;
+            }
+
+            var compared = held is long number ? number.CompareTo(long.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture))
+                : parts[0] == "Changed" ? DateTimeOffset.Parse((string)held, System.Globalization.CultureInfo.InvariantCulture).CompareTo(DateTimeOffset.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture))
+                : string.Compare((string)held, Written(parts[2]), StringComparison.OrdinalIgnoreCase);
+            return parts[1] switch { "eq" => compared == 0, "gt" => compared > 0, "ge" => compared >= 0, "lt" => compared < 0, "le" => compared <= 0, _ => throw new InvalidOperationException(parts[1]) };
         }
 
         private static string Written(string literal) =>
             literal.IndexOf('\'', StringComparison.Ordinal) is var quote and >= 0 ? literal[(quote + 1)..^1].Replace("''", "'", StringComparison.Ordinal) : literal;
-
-        [GeneratedRegex(@"^(?:(.*) and )?\((\S+ gt \S+) or \((.*)\)\)$")]
-        private static partial Regex Nested();
-
-        [GeneratedRegex(@"\(\(.*\)\)$")]
-        private static partial Regex Places();
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, object body) =>
@@ -309,6 +321,99 @@ public partial class ODataSourceTests
 
         Assert.Equal([("a", 1), ("a", 2), ("a", 3), ("b", 4)], (await AllAsync(session.ScanAsync("Orders", "No", ["Id"], Ct))).Select(r => (r.Key, r.Values["Id"].GetInt32())));
         Assert.Contains("No ne null and (No gt 'a' or (No eq 'a' and Id gt 2))", service.Asked[2], StringComparison.Ordinal);
+    }
+
+    private static readonly Order[] Jobs =
+    [
+        new(1, "Coat", "2026-02-28T23:30:00-10:00"), new(2, "Coat", "2026-03-01T00:10:00+09:00"), new(3, "Coat", "2026-03-31T23:59:00+09:00"),
+        new(4, "coat", "2026-03-31T23:00:00-10:00"), new(5, "Cut", "2026-03-10T00:00:00Z"), new(6, "Coat", null), new(7, "Coat", "2026-05-01T00:00:00Z"),
+    ];
+
+    private static readonly EntityTypeDeclaration Job = new("Job", "plan", "Orders", "Id", new Dictionary<string, string> { ["name"] = "No", ["done"] = "Changed", ["no"] = "Id", ["stage"] = "Stage" })
+    {
+        Kinds = new Dictionary<string, FieldKind> { ["done"] = FieldKind.Date, ["no"] = FieldKind.Number },
+    };
+
+    private static RecordsCondition Is(string field, Comparison comparison, string? value = null) => new() { Field = field, Is = comparison, Value = value };
+
+    private static async Task<string> ListedAsync(Service service, RecordsCondition where)
+    {
+        var sessions = new PersonSessions(new Dictionary<string, SourceOpener> { ["plan"] = Opener(service) }, null);
+        var records = new List<string>();
+        await foreach (var line in new RecordsReader(new Fixed(Saem.Ontology.Ontology.Create([Job]))).ReadAsync(new RecordsCall("Job", []) { Where = where }, sessions, Ct))
+        {
+            if (line is ListedRecord record)
+            {
+                records.Add(record.Key.Text);
+            }
+        }
+
+        return string.Join(',', records);
+    }
+
+    private sealed class Fixed(Saem.Ontology.Ontology ontology) : IOntologyCatalog
+    {
+        public ValueTask<Saem.Ontology.Ontology> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(ontology);
+    }
+
+    /// <summary>
+    /// The service is asked for a wider part than the condition, never a narrower one: a day is the one the record was written on, wherever that was, while the
+    /// service compares points in time. Which records are listed is the same as if the whole set had been read.
+    /// </summary>
+    [Fact]
+    public async Task A_listing_with_a_condition_asks_for_the_part_it_may_be_met_in()
+    {
+        var service = new Service(Jobs) { PageLimit = 2 };
+
+        Assert.Equal("2,3", await ListedAsync(service, new() { All = [Is("name", Comparison.Equal, "Coat"), Is("done", Comparison.AtLeast, "2026-03-01"), Is("done", Comparison.AtMost, "2026-03-31")] }));
+        Assert.Contains("Changed ge 2026-02-28T00:00:00Z", service.Asked[^1], StringComparison.Ordinal);
+        Assert.Contains("Changed lt 2026-04-02T00:00:00Z", service.Asked[^1], StringComparison.Ordinal);
+        Assert.Contains("No ge 'Coat' and No le 'Coat'", service.Asked[^1], StringComparison.Ordinal);
+
+        Assert.Equal("6,7", await ListedAsync(service, new() { Any = [Is("done", Comparison.Empty), Is("done", Comparison.Greater, "2026-04-01")] }));
+        Assert.Contains("Changed eq null or Changed ge 2026-03-31T00:00:00Z", service.Asked[^1], StringComparison.Ordinal);
+
+        Assert.Equal("3,4", await ListedAsync(service, new() { All = [Is("no", Comparison.Greater, "2.5"), Is("no", Comparison.Less, "4.5")] }));
+        Assert.Contains("Id ge 2 and Id le 5", service.Asked[^1], StringComparison.Ordinal);
+    }
+
+    /// <summary>What the service cannot be asked, or could answer short, leaves the read whole: another value, an enumeration's, a moment no offset places.</summary>
+    [Fact]
+    public async Task A_condition_the_service_cannot_be_trusted_with_reads_the_whole_set()
+    {
+        var service = new Service(Jobs);
+        RecordsCondition[] unasked =
+        [
+            Is("name", Comparison.NotEqual, "Coat"), Is("stage", Comparison.Equal, "Todo"), Is("done", Comparison.Less, "2026-03-01T00:00:00"), Is("done", Comparison.NotEmpty),
+            new() { Any = [Is("done", Comparison.Empty), Is("stage", Comparison.Equal, "Done")] }, Is("no", Comparison.Less, "99999999999"),
+        ];
+        var listed = new List<string>();
+        foreach (var condition in unasked)
+        {
+            listed.Add(await ListedAsync(service, condition));
+        }
+
+        Assert.Equal(["4,5", "1,2,3,4,5,6,7", "1,2,3,4,5,7", "1,2,3,4,5,7", "6", "1,2,3,4,5,6,7"], listed);
+        Assert.DoesNotContain(service.Asked, a => a.Contains("Changed ", StringComparison.Ordinal) || a.Contains("No ", StringComparison.Ordinal) || a.Contains("Stage ", StringComparison.Ordinal) || a.Contains(" le ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, true)]
+    [InlineData(HttpStatusCode.NotImplemented, true)]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    public async Task A_service_that_does_not_take_the_filter_is_read_whole_and_one_that_refuses_the_account_is_not(HttpStatusCode refusal, bool read)
+    {
+        var service = new Service(Jobs) { Instead = r => r.RequestUri!.Query.Contains("le", StringComparison.Ordinal) && Uri.UnescapeDataString(r.RequestUri.Query).Contains(" le ", StringComparison.Ordinal) ? new HttpResponseMessage(refusal) : null };
+
+        if (read)
+        {
+            Assert.Equal("5", await ListedAsync(service, Is("name", Comparison.Equal, "Cut")));
+        }
+        else
+        {
+            Assert.Equal(refusal, (await Assert.ThrowsAsync<ODataSourceException>(() => ListedAsync(service, Is("name", Comparison.Equal, "Cut")))).Status);
+        }
     }
 
     [Fact]
