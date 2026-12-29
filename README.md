@@ -911,6 +911,14 @@ SAEM_RIG_ISSUER="http://127.0.0.1:58080/rig" \
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.password-login.yaml down -v
 ```
 
+What these tests hold saem to is one question asked by two people, over made-up data, where the sources — not saem —
+decide what each may see (`McpRigLiveTests`):
+
+| The question | `alice` is answered | `bob` is answered |
+|---|---|---|
+| What does the note on work order `WO-3` say? | the note, naming the row of `mes` it was read from | refused: he was shown no such row. The note's text is in neither his answer nor saem's log |
+| Who supplies the item of work order `WO-2`? | the supplier, with both steps to it: the order in `mes`, the item in `erp` | refused at the step into `erp`, naming it: he may see the order, not its item |
+
 ```bash
 # the forms source: a MorphDB service that trusts the rig's issuer; saem exchanges each person's token
 # for one meant for it. The tests that draft their ontology from the forms with Eyu first call a model,

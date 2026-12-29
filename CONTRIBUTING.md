@@ -4,10 +4,10 @@ Thanks for your interest. Please read this before opening an issue or a pull req
 
 ## Status
 
-saem is pre-implementation — the architecture is settled and described in the README, but the
-code is not written yet. External code contributions are not being solicited at this stage.
-Issues that report gaps or inconsistencies in the design as described are welcome; feature PRs
-against a codebase that does not exist yet are not.
+saem is an early implementation, and nothing is published yet; the README says what runs and what
+is still only meant to. External code contributions are not being solicited at this stage. Issues
+that report a defect, or a gap or inconsistency in the design as described, are welcome; feature
+PRs are not yet.
 
 ## Contributor License Agreement (CLA)
 
@@ -46,7 +46,7 @@ issue.
 
 ## Pull requests
 
-Given the pre-implementation status above, please open an issue to discuss scope before
+Given the status above, please open an issue to discuss scope before
 investing time in a PR. Scope is judged against [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — a proposal
 that crosses one of its clauses is a proposal to amend that clause, made with the evidence it asks for. When code contributions do open up, the PR template will walk through
 the CLA step.

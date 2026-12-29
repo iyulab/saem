@@ -5,7 +5,7 @@ title: ''
 labels: question
 ---
 
-**Note**: saem is pre-implementation and feature PRs are not being solicited yet (see
+**Note**: saem is an early implementation and feature PRs are not being solicited yet (see
 [CONTRIBUTING.md](../../CONTRIBUTING.md)). This template is for design-level questions or
 suggestions, not implementation requests.
 
