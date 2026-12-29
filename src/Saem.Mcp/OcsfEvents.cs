@@ -87,8 +87,8 @@ internal static class OcsfEvents
             ["metadata"] = metadata,
             ["actor"] = new JsonObject { ["user"] = new JsonObject { ["uid"] = interaction.Subject } },
             ["api"] = new JsonObject { ["operation"] = interaction.Operation },
-            // A lookup reaches saem over MCP, a listing over plain HTTP; the network address of the caller is the host's to log, not saem's.
-            ["src_endpoint"] = new JsonObject { ["svc_name"] = interaction.Operation == "lookup" ? "mcp" : "http" },
+            // The door, MCP or plain HTTP; the network address of the caller is the host's to log, not saem's.
+            ["src_endpoint"] = new JsonObject { ["svc_name"] = interaction.Over },
             ["resources"] = new JsonArray([.. interaction.Accessed.Select(r => (JsonNode)Resource(r))]),
             ["unmapped"] = unmapped,
         };

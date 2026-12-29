@@ -291,7 +291,7 @@ internal sealed partial class RecordsEndpoint : IDisposable
             {
                 var valueless = condition.Is is Comparison.Empty or Comparison.NotEmpty;
                 return condition is { All: null, Any: null } && !string.IsNullOrWhiteSpace(condition.Field)
-                    && (valueless ? condition.Value is null : condition.Value is { Length: <= LookupTool.MaxTextLength });
+                    && (valueless ? condition.Value is null : condition.Value is { Length: <= LookupRunner.MaxTextLength });
             }
 
             return condition is { Is: null, Value: null } && condition.All is null != condition.Any is null
@@ -303,13 +303,14 @@ internal sealed partial class RecordsEndpoint : IDisposable
     private void Record(Listing listing, Ontology.Ontology ontology, RecordsCall? call, int records, string outcome, string? errorType, Activity? span)
     {
         var type = call is null ? null : ontology.EntityTypes.GetValueOrDefault(call.Type);
-        string Field(string field) => type?.Fields.ContainsKey(field) == true ? field : LookupTool.Undeclared;
+        string Field(string field) => type?.Fields.ContainsKey(field) == true ? field : LookupRunner.Undeclared;
         _interactions.Write(new Interaction(
             listing.Id, listing.At, Stopwatch.GetElapsedTime(listing.Started).TotalMilliseconds, listing.Person.Subject, listing.Person.Actor,
-            type?.Name ?? LookupTool.Undeclared, [], call is null ? [] : [.. call.Read.Select(Field).Distinct(StringComparer.Ordinal)],
+            type?.Name ?? LookupRunner.Undeclared, [], call is null ? [] : [.. call.Read.Select(Field).Distinct(StringComparer.Ordinal)],
             outcome, [], null, errorType, null, 0, listing.Person.Delegation, listing.TraceId)
         {
             Operation = "records",
+            Over = "http",
             Records = records,
             Where = call?.Where is { } where ? string.Join(", ", where.Every().Select(c => c.Field).OfType<string>().Select(Field).Distinct(StringComparer.Ordinal)) : null,
         }, span);

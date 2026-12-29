@@ -728,3 +728,56 @@ public enum RefusalReason
     [JsonStringEnumMemberName("nothingToFollow")]
     NothingToFollow,
 }
+
+/// <summary>
+/// Why a lookup asked for over HTTP has no answer: the body of the HTTP error. It is not a refusal — a refusal is an answer
+/// (<see cref="Refused"/>), and nothing is known here about what the sources hold.
+/// </summary>
+/// <param name="Reason">What went wrong, as a value to branch on.</param>
+/// <param name="Message">The same for a person who reads it. It names no host and none of a source's own words.</param>
+public sealed record LookupFailed(LookupFailure Reason, string Message)
+{
+    /// <summary>The source system that was being asked, by the ontology's name for it; null when none was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? System { get; init; }
+
+    /// <summary>The step of the path it was being asked for, 0 for the start; null when no source was being asked.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AtHop { get; init; }
+}
+
+/// <summary>Why a lookup has no answer. On the wire each travels by its camelCase name.</summary>
+public enum LookupFailure
+{
+    /// <summary>The request is not a lookup the ontology can read: its shape, a name it does not declare, a value the field cannot hold.</summary>
+    [JsonStringEnumMemberName("invalid")]
+    Invalid,
+
+    /// <summary>A step leads to more entities than one lookup may read; none of them was read. Start nearer, or narrow the path.</summary>
+    [JsonStringEnumMemberName("tooBroad")]
+    TooBroad,
+
+    /// <summary>A source holds several rows for one key, so the declaration and the data disagree.</summary>
+    [JsonStringEnumMemberName("ambiguousKey")]
+    AmbiguousKey,
+
+    /// <summary>The lookup cannot be run as this person here: the token names nobody, no login is set up for the source, or the server cannot record the call.</summary>
+    [JsonStringEnumMemberName("unavailable")]
+    Unavailable,
+
+    /// <summary>The lookup took longer than the server allows and was stopped.</summary>
+    [JsonStringEnumMemberName("deadline")]
+    Deadline,
+
+    /// <summary>The source system did not answer.</summary>
+    [JsonStringEnumMemberName("source")]
+    Source,
+
+    /// <summary>The relations kept for one of the person's groups could not be read.</summary>
+    [JsonStringEnumMemberName("materializedRelations")]
+    MaterializedRelations,
+
+    /// <summary>The lookup failed while no source was being read.</summary>
+    [JsonStringEnumMemberName("internal")]
+    Internal,
+}

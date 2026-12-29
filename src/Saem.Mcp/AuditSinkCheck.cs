@@ -5,7 +5,7 @@ namespace Saem.Mcp;
 /// <summary>
 /// At start, refuses to run a server whose interaction log would write nothing — a log level above Information on its category
 /// drops every interaction silently, and a deployment that thinks it is audited is worse off than one that failed to start. The
-/// check is repeated on every call (<see cref="LookupTool"/>), for a level raised while the server runs.
+/// check is repeated on every call (<see cref="LookupRunner"/>), for a level raised while the server runs.
 /// </summary>
 internal sealed class AuditSinkCheck(InteractionLog interactions) : IHostedService
 {

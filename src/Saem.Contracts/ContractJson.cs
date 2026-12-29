@@ -19,6 +19,7 @@ namespace Saem.Contracts;
     AllowOutOfOrderMetadataProperties = true)]
 [JsonSerializable(typeof(LookupCall))]
 [JsonSerializable(typeof(LookupAnswer))]
+[JsonSerializable(typeof(LookupFailed))]
 [JsonSerializable(typeof(RecordsCall))]
 [JsonSerializable(typeof(RecordsLine))]
 public sealed partial class ContractJson : JsonSerializerContext

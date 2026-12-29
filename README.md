@@ -14,7 +14,7 @@ as a wellspring of knowledge
 PostgreSQL, MySQL, MorphDB, Formbase and SQLite sources, and copies of other systems served over HTTP; an authoring pass (`saem-author`) that drafts the
 ontology's declarations from Eyu's proposals for a person to review; a lookup walk that reads each hop
 through a session opened as the person it is for; an MCP server whose one lookup tool runs as the
-person a request's bearer token names, and beside it a listing of one type's records for applications; and a materialization pass (`saem-materialize`) that keeps
+person a request's bearer token names, and beside it, for applications, the same lookup over plain HTTP and a listing of one type's records; and a materialization pass (`saem-materialize`) that keeps
 each group's relation edges and identities in that group's own store, whole or only where rows changed
 (all below). A MorphDB source, and a MySQL source whose server accepts OpenID Connect logins, is read with
 the person's own token, exchanged for one meant for it; a PostgreSQL source still logs in with a
@@ -809,6 +809,36 @@ for that id, which login it authorised — PostgreSQL's connection log, or on My
 keeps connection attributes (the rig turns on Percona's `audit_log_filter` for this): the record that a
 lookup ran as the person comes from the source, not only from saem.
 
+**One lookup, for an application.** A screen that always shows the same thing of one record — the order it came from, the lot it used — has its
+path and fields fixed and no model to choose them. It asks at `POST /lookup` on the same host, with the same bearer token. The body is the
+`lookup` tool's input and the answer the tool's own answer, claims, sources and all:
+
+```
+POST /lookup
+{ "start": { "type": "WorkOrder", "key": "WO-1" }, "path": ["producesItem"], "read": ["name"] }
+```
+
+- It is the same lookup: read as the person the token names, within the same limits and the same deadline, and logged as one interaction.
+- **A refusal is an answer** (`200`): that the person can see nothing there is what was found out. An error status means that nothing was, and its
+  body says why:
+
+  | status | `reason` | |
+  |---|---|---|
+  | `400` | `invalid` | not a lookup in the ontology's terms — the same request fails again |
+  | `401` | — | the token is missing or not accepted; no body of saem's |
+  | `403` | `unavailable` | the token names no person |
+  | `422` | `tooBroad`, `ambiguousKey` | more entities than a lookup may read, or several rows for one key |
+  | `502` | `source`, `materializedRelations` | a source, or the relations kept for the person's group, could not be read |
+  | `503` | `unavailable` | no login is set up for the source, or the call cannot be recorded |
+  | `504` | `deadline` | it took longer than the server allows |
+  | `500` | `internal` | it failed while no source was being read |
+
+  `message` says the same for a person to read, and `system` and `atHop` name the source and the step where one was being asked.
+- An answer is one person's view at one moment (`Cache-Control: no-store`): it is not to be kept for another person.
+- Text in it that reads as an instruction to a model is not marked, as the tool's answer marks it: an application that hands the answer to a model
+  uses the tool.
+- `Saem.Contracts` holds the types: `LookupCall`, `LookupAnswer`, `LookupFailed`.
+
 **Listing records, for an application.** A lookup is for one entity and what it leads to. An application that counts,
 compares or draws a table needs all the records of a type, and asks for them at `POST /records` on the same host, with the same
 bearer token:
@@ -861,7 +891,7 @@ the sources grant that account and no more. What comes back is `application/x-nd
 It is no MCP tool on purpose: a model handed a whole table would add it up in its head. saem itself adds nothing up.
 
 The server also logs one interaction per call: who asked for whom, the start type, relation and field
-names (only those the ontology declares: any other is logged as `(undeclared)`), how it ended, where a refusal stopped, and the
+names (only those the ontology declares: any other is logged as `(undeclared)`), how it ended, where a refusal stopped, whether it came by the tool or over plain HTTP (`over`: `mcp` or `http`), and the
 records the walk asked its sources for — `read`, `notVisible` or `failed` — each named by an HMAC of its
 system, type and key under `Saem:Audit:HmacKey` (with `Saem:Audit:HmacKeyId`), never by the key; without
 a key, records are not named. No value, key or label is logged. A listing is logged by its type, its fields and how many

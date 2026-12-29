@@ -59,6 +59,9 @@ internal sealed record Interaction(
     /// <summary>What was asked: a <c>lookup</c>, or <c>records</c> — a listing of a whole type.</summary>
     public string Operation { get; init; } = "lookup";
 
+    /// <summary>The door the call came by: <c>mcp</c>, or <c>http</c> for a request an application sent itself.</summary>
+    public string Over { get; init; } = "mcp";
+
     /// <summary>
     /// How many records a listing gave, whole or not; null for a lookup. A listing is logged by its type and this number, not record
     /// by record: it reaches every record of the type the person can see.
