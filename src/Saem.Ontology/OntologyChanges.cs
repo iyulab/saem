@@ -93,6 +93,12 @@ public static class OntologyChanges
             add(ChangeKind.Additive, now.ChangedAt is null ? "is read whole by every pass" : $"tells its changed rows by {now.ChangedAt}");
         }
 
+        // Where the rows came from is checked when the ontology is read and is in no answer.
+        if (was.CopyOf != now.CopyOf)
+        {
+            add(ChangeKind.Additive, now.CopyOf is { } origin ? $"is a copy of {origin.System}.{origin.Table}" : "no longer says what it is a copy of");
+        }
+
         if (!(was.Record ?? []).SequenceEqual(now.Record ?? []))
         {
             add(ChangeKind.Breaking, $"cites its records by {Record(now)} instead of {Record(was)}");

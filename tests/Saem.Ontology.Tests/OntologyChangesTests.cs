@@ -33,6 +33,18 @@ public sealed class OntologyChangesTests
             [.. OntologyChanges.Between(Ontology.Create([hinted, .. rest]), Before).Select(c => $"{c.Kind} {c.Declaration}: {c.Change}")]);
     }
 
+    /// <summary>Where a copy's rows came from is in no answer.</summary>
+    [Fact]
+    public void Saying_what_a_type_is_a_copy_of_does_not_break()
+    {
+        var copied = OntologyTests.WorkOrder with { CopyOf = new SourceTable("plan", "Orders") };
+        var rest = new Declaration[] { OntologyTests.Item, OntologyTests.Supplier, OntologyTests.OrdersItem with { Inverse = "ordered_by" }, OntologyTests.SuppliedBy };
+
+        Assert.Equal(["Additive entityType WorkOrder: is a copy of plan.Orders"], Changes([copied, .. rest]));
+        Assert.Equal(["Additive entityType WorkOrder: no longer says what it is a copy of"],
+            [.. OntologyChanges.Between(Ontology.Create([copied, .. rest]), Before).Select(c => $"{c.Kind} {c.Declaration}: {c.Change}")]);
+    }
+
     /// <summary>One more field people call a thing by takes no start away; one fewer can leave a name that found it finding nothing.</summary>
     [Fact]
     public void Calling_a_type_by_a_field_adds_and_no_longer_calling_it_so_breaks()

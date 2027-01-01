@@ -124,6 +124,14 @@ public sealed record EntityTypeDeclaration(
     public string? ChangedAt { get; init; }
 
     /// <summary>
+    /// The table this one is a collected copy of, where the copy is read instead of the system it came from. One table is read one way:
+    /// an ontology with another type standing on that table itself is refused, since the two would answer the same question with the
+    /// values of two moments. Omitted, nothing is said of where the rows came from.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SourceTable? CopyOf { get; init; }
+
+    /// <summary>
     /// The one spelling of <paramref name="key"/> every comparison of this type's keys uses: a number key is
     /// compared as the integer it spells, so <c>0001</c>, <c>+1</c> and <c>1</c> name one entity; a text key is
     /// itself. A number key that spells no integer is left as written — it names no entity a source holds. Each part of a key
@@ -151,6 +159,12 @@ public sealed record EntityTypeDeclaration(
             ? number.ToString(CultureInfo.InvariantCulture)
             : part;
 }
+
+/// <summary>A table of a source system, each as the declarations name them.</summary>
+/// <param name="System">The source system.</param>
+/// <param name="Table">The table (or equivalent) in that system.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SourceTable(string System, string Table);
 
 /// <summary>
 /// Where a number's unit is said: always the same one (<see cref="Is"/>); by a field of the same record (<see cref="Field"/>); or by

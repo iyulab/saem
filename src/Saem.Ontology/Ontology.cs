@@ -116,6 +116,12 @@ public sealed class Ontology
                 continue;
             }
 
+            if (type.CopyOf is { } origin && Blank([origin.System, origin.Table]))
+            {
+                problems.Add($"Entity type '{type.Name}' is a copy of a table whose system or name it leaves empty.");
+                continue;
+            }
+
             if (type.Kinds?.Keys.Where(field => !type.Fields.ContainsKey(field)).ToList() is { Count: > 0 } undeclared)
             {
                 problems.Add($"Entity type '{type.Name}' declares the kind of {string.Join(", ", undeclared.Select(f => $"'{f}'"))}, which is not one of its fields.");
@@ -196,6 +202,17 @@ public sealed class Ontology
                 {
                     problems.Add($"Relation '{relation.Name}' orders '{relation.From}' by '{order}', which is not one of its fields.");
                 }
+            }
+        }
+
+        // One table is read one way: from a copy of it or from the system itself, never both.
+        foreach (var copy in types.Values.Where(t => t.CopyOf is not null))
+        {
+            foreach (var direct in types.Values.Where(t => t.System == copy.CopyOf!.System && t.Table == copy.CopyOf.Table))
+            {
+                problems.Add(ReferenceEquals(direct, copy)
+                    ? $"Entity type '{copy.Name}' is declared a copy of {copy.System}.{copy.Table}, the table it stands on."
+                    : $"Entity type '{copy.Name}' reads a copy of {direct.System}.{direct.Table}, which '{direct.Name}' reads from the system itself: read the table one way.");
             }
         }
 

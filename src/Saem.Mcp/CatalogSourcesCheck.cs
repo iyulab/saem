@@ -8,7 +8,7 @@ namespace Saem.Mcp;
 /// <summary>
 /// At start, says what the deployment cannot answer: a system the ontology declares types on that no source is
 /// configured for (<see cref="SourceOptions"/>), a table of a Formbase-projected system that names no form type
-/// (<see cref="ProjectionSourceOptions"/>), or a catalog that cannot be read. It warns rather than refuses to
+/// (<see cref="ProjectionSourceOptions"/>), a collected copy's table that does not say what it is a copy of, or a catalog that cannot be read. It warns rather than refuses to
 /// start — the catalog is read again on every lookup, so it may be put right without a restart, and a lookup that
 /// reaches such a system is still answered as a tool error naming it.
 /// </summary>
@@ -36,6 +36,12 @@ internal sealed partial class CatalogSourcesCheck(IOntologyCatalog catalog, IOpt
             }
         }
 
+        // Only a declared origin can be held against the types read from the system itself.
+        foreach (var type in ontology.EntityTypes.Values.Where(t => t.CopyOf is null && sources.Value.CollectedCopies.ContainsKey(t.System)).OrderBy(t => t.Name, StringComparer.Ordinal))
+        {
+            LogNoOrigin(logger, type.Name, type.System, type.Table);
+        }
+
         // A table the host does not map to a form type is read as a plain table: a value the projection skipped in it is an empty
         // column the answer states as empty, not one it says it did not read.
         foreach (var type in ontology.EntityTypes.Values.OrderBy(t => t.System, StringComparer.Ordinal).ThenBy(t => t.Table, StringComparer.Ordinal))
@@ -51,6 +57,9 @@ internal sealed partial class CatalogSourcesCheck(IOntologyCatalog catalog, IOpt
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The ontology declares {Types} on '{System}', which no source is configured for (Saem:Sources): lookups that reach it are answered as errors.")]
     private static partial void LogUnconfigured(ILogger logger, string system, string types);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "'{Type}' is read from a collected copy, '{System}'.'{Table}', and does not say what it is a copy of (copyOf): if another type reads the same table from the system itself, that is not noticed.")]
+    private static partial void LogNoOrigin(ILogger logger, string type, string system, string table);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "'{System}'.'{Table}' is read from a Formbase's projection but names no form type (Saem:Sources:Projections:{System}:FormTypes): a value the projection skipped there is answered as empty, not as unread. Name its form type, or ignore this if the table is not a projection.")]
     private static partial void LogUnmapped(ILogger logger, string system, string table);

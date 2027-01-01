@@ -43,6 +43,28 @@ public class OntologyTests
         Assert.Equal(key, (WorkOrder with { KeyKind = KeyKind.Text }).Normalize(key));
     }
 
+    /// <summary>A table is read from a copy of it or from the system itself: an ontology with both is refused, naming both types.</summary>
+    [Fact]
+    public void A_table_read_both_from_a_copy_and_from_the_system_itself_is_refused()
+    {
+        var copied = Item with { CopyOf = new SourceTable("plan", "Items") };
+        var direct = new EntityTypeDeclaration("PlanItem", "plan", "Items", "Id", new Dictionary<string, string>());
+
+        var problem = Assert.Single(Assert.Throws<OntologyDeclarationException>(() => Ontology.Create([copied, Supplier, direct])).Problems);
+
+        Assert.Contains("'Item' reads a copy of plan.Items, which 'PlanItem' reads from the system itself", problem, StringComparison.Ordinal);
+        Ontology.Create([copied, direct with { Table = "Orders" }]);
+        // The same table copied for two groups is two systems and no second way to the source.
+        Ontology.Create([copied, new EntityTypeDeclaration("OfficeItem", "office", "items", "item_code", new Dictionary<string, string>()) { CopyOf = copied.CopyOf }]);
+    }
+
+    [Fact]
+    public void A_copy_of_itself_or_of_a_table_without_a_name_is_refused()
+    {
+        Assert.Contains("the table it stands on", Assert.Single(Assert.Throws<OntologyDeclarationException>(() => Ontology.Create([Item with { CopyOf = new SourceTable("erp", "items") }])).Problems), StringComparison.Ordinal);
+        Assert.Contains("leaves empty", Assert.Single(Assert.Throws<OntologyDeclarationException>(() => Ontology.Create([Item with { CopyOf = new SourceTable("plan", " ") }])).Problems), StringComparison.Ordinal);
+    }
+
     /// <summary>A field's kind is declared for a field the type has; a kind for no such field is refused.</summary>
     [Fact]
     public void A_kind_declared_for_a_field_the_type_does_not_have_is_refused()

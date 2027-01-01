@@ -785,6 +785,9 @@ field a start names by value — have to be copied and be ones the service takes
   number, say) is the caller's to mend, and the lookup says so as it does for the other sources. Any other `fault`, or none from a service that does not give
   one, fails the lookup: the type's declaration or the service's configuration has to change, and another value would not help.
 - `saem-materialize --changed` reads a copy whole.
+- A table is read one way, from its copy or from the system itself: two ways would answer one question with the values of two moments. A type that
+  stands on a copy says where its rows came from, `"copyOf": { "system": "plan", "table": "Orders" }`, and a catalog in which another type
+  reads that table from the system itself is refused. The server warns at start of a type on a copy that does not say.
 
 An application that offers **OData** (version 4, JSON) is read there directly, as of the moment of the question. The type's `table` is the
 entity set's name and its columns are the set's properties; `Url` is the service root, under which `$metadata` has to be readable with the

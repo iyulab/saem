@@ -20,9 +20,9 @@ public sealed class CatalogSourcesCheckTests : IDisposable
 
     public void Dispose() => File.Delete(_file);
 
-    private async Task<List<string>> WarningsAsync(SourceOptions sources)
+    private async Task<List<string>> WarningsAsync(SourceOptions sources, string catalog = Catalog)
     {
-        await File.WriteAllTextAsync(_file, Catalog, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(_file, catalog, TestContext.Current.CancellationToken);
         var logger = new Capturing();
         await new CatalogSourcesCheck(new FileOntologyCatalog(_file), Options.Create(sources), logger).StartAsync(TestContext.Current.CancellationToken);
         return logger.Warnings;
@@ -48,6 +48,18 @@ public sealed class CatalogSourcesCheckTests : IDisposable
         sources.MySqlToken["mes"] = new MySqlTokenSourceOptions { ConnectionString = "Server=mes;Database=mes", Audience = "mes-aud" };
 
         Assert.Empty(await WarningsAsync(sources));
+    }
+
+    /// <summary>Two ways to one table are told apart by what the copy says it is a copy of, so a copy that does not say is pointed out.</summary>
+    [Fact]
+    public async Task A_type_read_from_a_collected_copy_that_does_not_say_what_it_is_a_copy_of_is_warned_about()
+    {
+        var sources = new SourceOptions();
+        sources.Postgres["mes"] = "Host=mes";
+        sources.CollectedCopies["erp"] = new CollectedCopyOptions { Url = "http://copies", Key = "k" };
+
+        Assert.Contains("'Item'", Assert.Single(await WarningsAsync(sources)), StringComparison.Ordinal);
+        Assert.Empty(await WarningsAsync(sources, Catalog.Replace("\"table\": \"items\",", "\"table\": \"items\", \"copyOf\": { \"system\": \"plan\", \"table\": \"Items\" },", StringComparison.Ordinal)));
     }
 
     [Fact]
