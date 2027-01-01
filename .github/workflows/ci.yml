@@ -83,6 +83,18 @@ jobs:
       - name: Check formatting
         run: dotnet format saem.slnx --verify-no-changes --verbosity diagnostic
 
+  # What the unit tests cannot see: the hosts as they are shipped, started from their images.
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build the images and start them
+        run: deploy/check-images.sh
+
   security:
     runs-on: ubuntu-latest
 
