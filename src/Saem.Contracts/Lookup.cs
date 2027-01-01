@@ -523,9 +523,10 @@ public sealed record SourceRecord(string System, string Table, string Record)
     public DateTimeOffset? AsOf { get; init; }
 
     /// <summary>
-    /// Where the source cannot tell people apart and is declared visible to one group whole: that group. The record was read
-    /// through the declared login, not the person's own, and every member of the group is shown the same — so it can be passed on
-    /// among them. Null when the source was read as the person, and what it showed is theirs alone.
+    /// Where the source cannot tell people apart and is declared visible to one group whole: that group, also when a declared service
+    /// account asked. The record was read through the declared login, not the person's own, and every member of the group is shown
+    /// the same — so it can be passed on among them. Where it is declared to service accounts only, the account that asked: no group
+    /// of people is shown it. Null when the source was read as the person, and what it showed is theirs alone.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VisibleTo { get; init; }
@@ -658,9 +659,10 @@ public sealed record Refusal(RefusalReason Reason, int AtHop, string? Relation, 
     public IReadOnlyList<string>? SoughtIn { get; init; }
 
     /// <summary>
-    /// Where the system is declared visible to one group whole and this person read it as one of that group: that group. Nothing
+    /// Where the system is declared visible to one group whole and this person read it as one of that group: that group — or the
+    /// declared service account that asked, where no group is declared. Nothing
     /// was kept from them, so what was not found is not there — the one <see cref="RefusalReason.NoVisibleResult"/> that says so. Null
-    /// wherever a row could be there and not be shown: a source with rules of its own, a person outside the group, a projection that is
+    /// wherever a row could be there and not be shown: a source with rules of its own, a person it is not declared to, a projection that is
     /// behind its documents.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

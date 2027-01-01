@@ -750,7 +750,17 @@ group (`visibleTo`), so a consumer knows who else is shown the same; anyone else
 nothing of it, and a lookup that reaches it is refused as `noVisibleResult`, as when a source shows a person no row
 of theirs. A member's refusal there says more: nothing was kept from them, so there is no such row (`visibleTo`). There is no default group, and a source that does tell people apart — a token source, or one with
 logins per person — cannot be declared: the server refuses to start rather than blur what the source would
-have decided. For the materialization pass, a SQLite system in the sources file names the group it is visible to
+have decided.
+
+An application that reads as itself — a background job with a client-credentials token, which names no groups — is declared by
+name: `Accounts` beside `Group`, or instead of it, lists the subjects (`sub`) of the tokens such service accounts obtain, with most
+issuers the client's id. A declared account sees the source whole, as a member does. A person's token is not taken for an account's:
+one with an actor (`act`), or issued to an application other than its subject (`client_id`, `azp`), never is. Records read by an account name the
+declared group in `visibleTo`, since that is who else is shown them; where only accounts are declared they name the account that
+asked. An account is in no group by this, so relations built ahead of time for groups are not open to it. Declare an
+account only where the issuer never gives a person the same subject.
+
+For the materialization pass, a SQLite system in the sources file names the group it is visible to
 (`"visibleTo"`), and a pass for any other group is refused before anything is read; a collected copy and an OData application do the same. A declared PostgreSQL or MySQL
 source names its group the same way in the sources file, since its one login is shared: the server's declaration
 and the sources file are separate settings, so the group is written in both. A sources file with one
@@ -934,7 +944,7 @@ refuses to start, and a lookup that arrives after the level is raised at run tim
       "CollectedCopies": { "ops": { "Url": "https://copies.example/", "Key": "…" } },
       "OData": { "plan": { "Url": "https://plan.example/odata/", "TokenEndpoint": "/oauth/token", "ClientId": "saem", "ClientSecret": "…" },
                  "trips": { "Url": "https://trips.example/odata/", "Audience": "trips" } },
-      "Declared": { "log": { "Group": "plant" }, "ops": { "Group": "plant" }, "plan": { "Group": "plant" } },
+      "Declared": { "log": { "Group": "plant" }, "ops": { "Group": "plant", "Accounts": ["nightly-report"] }, "plan": { "Group": "plant" } },
       "TokenExchange": { "TokenEndpoint": "https://issuer.example/realm/token", "ClientId": "saem", "ClientSecret": "…" },
       "PasswordLogins": {
         "mes": { "alice": { "User": "alice_login", "Password": "…" } },

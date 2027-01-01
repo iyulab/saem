@@ -53,8 +53,8 @@ public sealed record RecordsStart(string Type, string System, string Table, Date
     public string? CatalogVersion { get; init; }
 
     /// <summary>
-    /// The group the system is declared visible to whole, when the person is one of it: the listing is then every record the system
-    /// holds. Null where the source decides record by record — there may be records this person is not shown.
+    /// Who the system is declared visible to whole, when the listing was read as one of them: the group — or, where it is declared to
+    /// service accounts only, the account that asked. The listing is then every record the system holds. Null where the source decides record by record — there may be records this person is not shown.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VisibleTo { get; init; }

@@ -1,6 +1,8 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Saem.Connectors.OData;
 using Xunit;
@@ -234,6 +236,48 @@ public class SourceLoginsTests
     }
 
     /// <summary>
+    /// A service account a source is declared to reads it by the token it obtained for itself, which names no groups. A token of a person is
+    /// not taken for it, even one whose subject is spelled the same; and the group, where one is declared, is still who the answer is open to.
+    /// </summary>
+    [Theory]
+    [InlineData("plant", "sub=report", "plant")]
+    [InlineData("", "sub=report", "report")]
+    [InlineData("", "sub=report client_id=report azp=report", "report")]
+    [InlineData("plant", "sub=alice client_id=web groups=plant", "plant")]
+    [InlineData("plant", "sub=other", null)]
+    [InlineData("", "sub=Report", null)]
+    [InlineData("", "sub=alice client_id=report", null)]
+    [InlineData("", "sub=alice azp=report", null)]
+    [InlineData("", "sub=report client_id=web", null)]
+    [InlineData("", "sub=report azp=web", null)]
+    [InlineData("", "sub=report act={\"sub\":\"agent\"}", null)]
+    public async Task A_declared_source_is_read_by_the_service_accounts_named_and_by_no_persons_token(string group, string claims, string? visibleTo)
+    {
+        var path = SqliteFile();
+        try
+        {
+            var configured = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Sqlite:log"] = path,
+                ["Declared:log:Group"] = group,
+                ["Declared:log:Accounts:0"] = "report",
+            }).Build().Get<SourceOptions>()!;
+            var logins = new ConfiguredSourceLogins(Options.Create(configured), new Clients(new HttpClientHandler()));
+            var person = Person.From(new ClaimsPrincipal(new ClaimsIdentity(claims.Split(' ').Select(c => c.Split('=', 2)).Select(c => new Claim(c[0], c[1])), "test")))!;
+
+            var sessions = logins.SessionsFor(person, new PresentedToken("t"), "lookup-1");
+
+            Assert.Equal(visibleTo, sessions.VisibleTo("log"));
+            await using var session = await sessions.OpenAsync("log", TestContext.Current.CancellationToken);
+            Assert.Equal(visibleTo is null ? 0 : 1, (await session.ReadAsync("notes", "id", "1", ["body"], TestContext.Current.CancellationToken)).Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     /// Refused at start: a SQLite source declared for no group, one declared with a login it cannot take, a declaration of a source that tells
     /// people apart (a token source), a password source declared and also given logins per person, and a declared password source with no login.
     /// </summary>
@@ -246,6 +290,11 @@ public class SourceLoginsTests
         var undeclared = new SourceOptions();
         undeclared.Sqlite["log"] = "/data/log.db";
         Refused(undeclared);
+
+        var unnamedAccount = new SourceOptions();
+        unnamedAccount.Sqlite["log"] = "/data/log.db";
+        unnamedAccount.Declared["log"] = new DeclaredSourceOptions { Group = "plant", Accounts = { " " } };
+        Refused(unnamedAccount);
 
         var undeclaredCopy = new SourceOptions();
         undeclaredCopy.CollectedCopies["ops"] = new CollectedCopyOptions { Url = "http://copy.test", Key = "k" };

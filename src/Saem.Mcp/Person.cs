@@ -18,6 +18,13 @@ public sealed record Person(string Subject, string? Actor)
     public IReadOnlyList<string> Groups { get; init; } = [];
 
     /// <summary>
+    /// Whether the token can be one a service account obtained for itself (client credentials): nobody acts for anybody in it, and
+    /// where it says which application it was issued to (<c>client_id</c>, or <c>azp</c>), that is the subject. A person's token says
+    /// the application they signed in through, which is not the person.
+    /// </summary>
+    public bool IsForItself { get; init; }
+
+    /// <summary>
     /// The delegation the agent acts under: the token the issuer gave it for this person (its <c>jti</c>) and the issuer
     /// (<c>iss</c>) — named by the authority that granted it, not asserted by the agent. Null when the person called
     /// directly, or the token has no id.
@@ -46,6 +53,7 @@ public sealed record Person(string Subject, string? Actor)
         return new Person(subject, actor)
         {
             Groups = [.. user.FindAll("groups").Select(c => c.Value).Where(g => g.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            IsForItself = actor is null && user.FindAll("client_id").Concat(user.FindAll("azp")).All(c => c.Value == subject),
             Delegation = actor is not null && user.FindFirst("jti")?.Value is { Length: > 0 } id ? new Delegation(id, user.FindFirst("iss")?.Value) : null,
         };
     }

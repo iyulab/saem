@@ -77,8 +77,8 @@ public sealed class SourceOptions
 
     /// <summary>
     /// Sources that cannot tell one person from another, by system name — one login reads everything, so there are no
-    /// person's rules for saem to read through. Each is attached only by declaring the group that may see it whole
-    /// (<see cref="DeclaredSourceOptions"/>): its members read it through the declared login, and anyone else is shown
+    /// person's rules for saem to read through. Each is attached only by declaring who may see it whole, a group or
+    /// service accounts (<see cref="DeclaredSourceOptions"/>): they read it through the declared login, and anyone else is shown
     /// nothing of it. A source that does tell people apart is not declared; it is read as each person.
     /// </summary>
     public Dictionary<string, DeclaredSourceOptions> Declared { get; } = new(StringComparer.Ordinal);
@@ -153,13 +153,21 @@ public sealed class MySqlTokenSourceOptions
 }
 
 /// <summary>
-/// The declaration that a source is visible whole to one group — made by whoever answers for its data, because the source
-/// itself cannot say who may see what. The group is the one a person's token names (its <c>groups</c> claim).
+/// The declaration that a source is visible whole to one group, to named service accounts, or to both — made by whoever answers
+/// for its data, because the source itself cannot say who may see what. The group is the one a person's token names (its
+/// <c>groups</c> claim).
 /// </summary>
 public sealed class DeclaredSourceOptions
 {
-    /// <summary>The one group whose members may read the source; no default — a source declared for no group is not attached.</summary>
+    /// <summary>The one group whose members may read the source; no default — a source declared for no group and no account is not attached.</summary>
     public string Group { get; set; } = "";
+
+    /// <summary>
+    /// The service accounts that may read the source besides the group's members, by the subject of the token each obtains for
+    /// itself (client credentials) — with most issuers the client's id. For an application that reads as itself, whose token
+    /// names no groups. A person's token is not taken for an account's (<see cref="Person.IsForItself"/>).
+    /// </summary>
+    public List<string> Accounts { get; } = [];
 
     /// <summary>The login the source is read with, for a source that takes one (PostgreSQL, MySQL); none for a SQLite file, a collected copy or an OData service, whose own settings say how it is read.</summary>
     public PasswordLogin? Login { get; set; }
@@ -191,7 +199,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
     private readonly Dictionary<string, (MorphDbSource Source, string Audience)> _tokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (ODataSource Source, string Audience)> _oDataTokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MySqlSource Source, string Audience)> _mySqlTokenSources = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (string Group, Func<string, SourceOpener> Open)> _declaredSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DeclaredSourceOptions To, Func<string, SourceOpener> Open)> _declaredSources = new(StringComparer.Ordinal);
     private readonly HashSet<string> _onlyAsPerson;
     private readonly SourceOptions _options;
     private readonly TokenExchange? _exchange;
@@ -235,7 +243,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
         {
             Add(system, () => true);
             var file = new SqliteSource(path);
-            _declaredSources[system] = (DeclaredGroup(system), _ => file.Open());
+            _declaredSources[system] = (DeclaredTo(system), _ => file.Open());
         }
 
         foreach (var (system, copy) in _options.CollectedCopies)
@@ -250,7 +258,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             http.BaseAddress = new Uri(copy.Url.EndsWith('/') ? copy.Url : copy.Url + "/");
             var key = copy.Key;
             var open = new CollectedCopySource(http).As(_ => ValueTask.FromResult(key));
-            _declaredSources[system] = (DeclaredGroup(system), _ => open);
+            _declaredSources[system] = (DeclaredTo(system), _ => open);
         }
 
         foreach (var (system, service) in _options.OData)
@@ -279,7 +287,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             Add(system, () => true);
             var secret = service.ClientSecret;
             var open = new ODataSource(Client()).AsAccount(service.TokenEndpoint, service.ClientId, _ => ValueTask.FromResult(secret));
-            _declaredSources[system] = (DeclaredGroup(system), _ => open);
+            _declaredSources[system] = (DeclaredTo(system), _ => open);
         }
 
         foreach (var (system, declared) in _options.Declared)
@@ -333,7 +341,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
 
             var password = credential.Password;
             // Named per lookup like any other session, so the source's log still says which lookup the declared login was used for.
-            _declaredSources[system] = (DeclaredGroup(system), lookupId => login(credential.User, _ => ValueTask.FromResult(password), SessionName(lookupId)));
+            _declaredSources[system] = (DeclaredTo(system), lookupId => login(credential.User, _ => ValueTask.FromResult(password), SessionName(lookupId)));
         }
 
         // No account of a group is given to saem for these, so no materialization pass reads them.
@@ -344,11 +352,18 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
         }
     }
 
-    private string DeclaredGroup(string system) =>
-        _options.Declared.TryGetValue(system, out var declared) && declared.Group is { Length: > 0 } group
-            ? group
-            : throw new InvalidOperationException(
-                $"The source '{system}' cannot tell people apart and is declared visible to no group: declare the group that may see it whole (Sources:Declared:{system}:Group), or leave it out.");
+    private DeclaredSourceOptions DeclaredTo(string system)
+    {
+        if (!_options.Declared.TryGetValue(system, out var declared) || (declared.Group.Length == 0 && declared.Accounts.Count == 0))
+        {
+            throw new InvalidOperationException(
+                $"The source '{system}' cannot tell people apart and is declared visible to no group: declare the group that may see it whole (Sources:Declared:{system}:Group), or the service accounts (Sources:Declared:{system}:Accounts), or leave it out.");
+        }
+
+        return declared.Accounts.Any(string.IsNullOrWhiteSpace)
+            ? throw new InvalidOperationException($"The source '{system}' is declared visible to a service account without a name (Sources:Declared:{system}:Accounts): give the subject its token carries.")
+            : declared;
+    }
 
     private void Add(string system, Func<bool> add)
     {
@@ -387,15 +402,18 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             openers.Add(system, source.As(person.Subject, ct => _exchange!.ForAsync(token, audience, ct), SessionName(lookupId)));
         }
 
-        // What a member of the declared group reads is all there is, and only a member is told so: to anyone else nothing is shown, and nothing said of why.
+        // What a member of the declared group or a declared account reads is all there is, and only they are told so: to anyone else nothing is shown, and nothing said of why.
         var whole = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (system, (group, open)) in _declaredSources)
+        foreach (var (system, (to, open)) in _declaredSources)
         {
-            // Outside the declared group the source shows nothing — not an error about the deployment, and not the source's rows.
-            if (person.Groups.Contains(group, StringComparer.Ordinal))
+            // Anyone it is not declared to is shown nothing — not an error about the deployment, and not the source's rows.
+            var account = person.IsForItself && to.Accounts.Contains(person.Subject, StringComparer.Ordinal);
+            if (account || (to.Group.Length > 0 && person.Groups.Contains(to.Group, StringComparer.Ordinal)))
             {
                 openers.Add(system, open(lookupId));
-                whole.Add(system, group);
+                // The group it is open to, also where an account asked: that is who the answer may be shown to. An account
+                // alone is named itself, and is no group.
+                whole.Add(system, to.Group.Length > 0 ? to.Group : person.Subject);
             }
             else
             {
