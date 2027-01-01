@@ -112,6 +112,43 @@ public interface IIntegerColumns
     ValueTask<bool> HoldsIntegersAsync(string table, string column, CancellationToken cancellationToken = default);
 }
 
+/// <summary>A session whose source says which tables it holds and what their columns are, so that a first draft of the declarations can be made from it.</summary>
+public interface ISelfDescribingSource
+{
+    /// <summary>The tables the source shows this login, by name; null when it does not list them.</summary>
+    ValueTask<IReadOnlyList<string>?> ListTablesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>What the source says of <paramref name="table"/>.</summary>
+    ValueTask<DescribedTable> DescribeTableAsync(string table, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A table as its source describes it.</summary>
+/// <param name="Name">The source's own name for it.</param>
+/// <param name="Key">The columns that key its rows, in order; empty when the source declares none.</param>
+/// <param name="Columns">Its columns, by name.</param>
+public sealed record DescribedTable(string Name, IReadOnlyList<string> Key, IReadOnlyList<DescribedColumn> Columns);
+
+/// <summary>A column as its source describes it.</summary>
+/// <param name="Name">The source's own name for it.</param>
+/// <param name="Holds">What it holds, as far as a declaration tells values apart.</param>
+public sealed record DescribedColumn(string Name, ColumnHolds Holds);
+
+/// <summary>What a column holds, as far as a declaration tells values apart.</summary>
+public enum ColumnHolds
+{
+    /// <summary>A value read and compared as its text: words, one of a list of names, true or false, an id.</summary>
+    Text,
+
+    /// <summary>A number, whole or not.</summary>
+    Number,
+
+    /// <summary>A date, or a point in time.</summary>
+    Date,
+
+    /// <summary>Nothing a field gives: a structure, a list, a picture.</summary>
+    Other,
+}
+
 /// <summary>A lookup starts from what an entity is called, in a source that cannot look for words. Nothing was read.</summary>
 public sealed class UnsearchedSourceException : InvalidOperationException
 {

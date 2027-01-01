@@ -430,6 +430,22 @@ public partial class ODataSourceTests
     }
 
     [Fact]
+    public async Task It_says_what_it_holds_from_its_metadata_alone()
+    {
+        var service = new Service(new Order(1, "a"));
+        var source = Assert.IsAssignableFrom<ISelfDescribingSource>(await Opener(service)(Ct));
+
+        Assert.Equal(["Orders"], await source.ListTablesAsync(Ct));
+        var orders = await source.DescribeTableAsync("Orders", Ct);
+
+        Assert.Equal(["Id"], orders.Key);
+        Assert.Equal(
+            [("Asset", ColumnHolds.Text), ("Changed", ColumnHolds.Date), ("Id", ColumnHolds.Number), ("No", ColumnHolds.Text), ("Picture", ColumnHolds.Other), ("Stage", ColumnHolds.Text)],
+            orders.Columns.Select(c => (c.Name, c.Holds)).Order());
+        Assert.All(service.Asked, a => Assert.EndsWith("$metadata", a, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_name_the_metadata_does_not_hold_is_an_error_until_the_service_gains_it()
     {
         var clock = new Clock();

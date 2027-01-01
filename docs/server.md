@@ -25,7 +25,17 @@ hands the image on, so read `/licenses` first.
 
 ## 2. Declare what is read
 
-`config/ontology.json` — one application's stock and the alerts on it:
+`config/ontology.json` says what is read. A first version can be written from what the application says it holds, with `config/sources.json` as in step 3:
+
+```sh
+docker run --rm --user "$(id -u)" -v ./config:/config -e SAEM_SOURCE_SECRET_APP saem-materialize \
+  draft --sources /config/sources.json --system app --out /config/ontology.json
+```
+
+Then make it yours: name the types and fields as people do, leave out what nobody is to ask for, say by which fields a thing is `called`, and add the relations. Look at the
+key too: a relation leads to a key, so a table whose rows others name by a code is keyed by that code, not by the row id the source declares.
+
+What it may come to — one application's stock and the alerts on it:
 
 ```json
 [

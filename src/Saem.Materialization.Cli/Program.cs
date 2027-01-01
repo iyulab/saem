@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Saem.Connectors.MorphDb;
+using Saem.Connectors.OData;
 using Saem.Connectors.Postgres;
 using Saem.Materialization;
 using Saem.Materialization.Cli;
@@ -69,6 +70,45 @@ if (args is ["check", .. var checkArgs])
         return 2;
     }
     catch (Exception e) when (e is OntologyDeclarationException or IOException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
+    catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+    {
+        Console.Error.WriteLine("Cancelled.");
+        return 130;
+    }
+}
+
+if (args is ["draft", .. var draftArgs])
+{
+    if (draftArgs is [] or ["--help"] or ["-h"])
+    {
+        Console.WriteLine(DraftRun.Usage);
+        return draftArgs is [] ? 2 : 0;
+    }
+
+    try
+    {
+        var (sourcesFile, system, outFile, tables) = DraftRun.Parse(draftArgs);
+        using var accounts = GroupSources.Load(await File.ReadAllTextAsync(sourcesFile, cancellation.Token), Environment.GetEnvironmentVariable, group: null);
+        var draft = await DraftRun.RunAsync(accounts.Openers, system, tables, Console.Out, cancellation.Token);
+        await using (var file = new StreamWriter(new FileStream(outFile, FileMode.CreateNew)))
+        {
+            await file.WriteAsync(OntologyFile.ToIndentedJson([.. draft.EntityTypes.Values]));
+        }
+
+        Console.WriteLine($"Wrote {draft.EntityTypes.Count} entity type(s) to {outFile}. Name things as people do, add the relations, leave out what nobody is to ask for; then check it.");
+        return 0;
+    }
+    catch (MaterializeUsageException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        Console.Error.WriteLine("Run saem-materialize draft --help for the arguments.");
+        return 2;
+    }
+    catch (Exception e) when (e is OntologyDeclarationException or ODataSourceException or HttpRequestException or IOException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine(e.Message);
         return 1;

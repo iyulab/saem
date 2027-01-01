@@ -623,6 +623,11 @@ a key are reported as a pass reports them (`N contradictory`, and the entities b
 the comparison: a pass keeps no edge for such an entity, so a store that holds none for it agrees, and the
 exit status is then 3 — it agrees, and there are contradictions to correct.
 
+`saem-materialize draft --sources <file> --system <name> --out <file>` writes a first ontology file from what a source read over
+OData says it holds: an entity type for each table with a key, its columns as fields, and which of them hold a number or a date. It reads
+no row and asks no model. What people call things, the relations, the units, and what is better left out are not in the metadata:
+a person adds them before the file is used. (`saem-author` drafts from filed forms, with a model.)
+
 `saem-materialize check` checks the declarations against the sources as the account the sources file
 names — a builder's own — and writes nothing. It reads every declared table whole and reports what only
 the sources can say: a table or column that is not there, rows that share a key or have none, a number

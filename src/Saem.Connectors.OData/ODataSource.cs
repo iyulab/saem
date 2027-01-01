@@ -97,7 +97,7 @@ public sealed class ODataSource
         return _ => ValueTask.FromResult<ISourceSession>(new Session(source));
     }
 
-    private sealed class Session(ISource source) : ISourceSession, IChangedRows, ISearchedSource, IIntegerColumns, INarrowedSource
+    private sealed class Session(ISource source) : ISourceSession, IChangedRows, ISearchedSource, IIntegerColumns, INarrowedSource, ISelfDescribingSource
     {
         public ValueTask<IReadOnlyList<SourceRow>> ReadAsync(string table, KeyParts keyColumns, KeyParts key, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
             WhereAsync(table, keyColumns, keyColumns, key, columns, null, SourceComparison.Equal, cancellationToken);
@@ -114,6 +114,30 @@ public sealed class ODataSource
             return set.Columns.TryGetValue(column, out var held)
                 ? held.Type == SourceType.WholeNumber
                 : throw new ODataSourceException($"The entity set '{table}' has no column '{column}'.");
+        }
+
+        public async ValueTask<IReadOnlyList<string>?> ListTablesAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return await source.ListSetsAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (SourceFailureException e)
+            {
+                throw Told(e);
+            }
+        }
+
+        public async ValueTask<DescribedTable> DescribeTableAsync(string table, CancellationToken cancellationToken = default)
+        {
+            var set = await DescribedAsync(table, cancellationToken).ConfigureAwait(false);
+            return new DescribedTable(set.Name, set.Key, [.. set.Columns.Values.Select(c => new DescribedColumn(c.Name, c.Type switch
+            {
+                SourceType.WholeNumber or SourceType.Number => ColumnHolds.Number,
+                SourceType.Date or SourceType.Timestamp => ColumnHolds.Date,
+                SourceType.Other => ColumnHolds.Other,
+                _ => ColumnHolds.Text,
+            }))]);
         }
 
         public IAsyncEnumerable<SourceRow> ScanAsync(string table, KeyParts keyColumns, IReadOnlyList<string> columns, CancellationToken cancellationToken = default) =>
