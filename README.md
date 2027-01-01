@@ -710,6 +710,8 @@ var sessions = new PersonSessions(new Dictionary<string, SourceOpener> { ["forms
 
 ### MCP server
 
+To run this server alone, in one container beside an application, see [docs/server.md](docs/server.md).
+
 `Saem.Mcp` serves one tool, `lookup`, over MCP's Streamable HTTP transport. Its input is a lookup in
 the ontology's terms — `start` (type, and key — an array where several columns are the key — or `where`: a field and its value), `path` (relations),
 `read` (fields of the type the path ends at, or, when that type has no such field, of the nearest one
@@ -719,7 +721,8 @@ listed, so the vocabulary a caller sees is the one its call is checked against, 
 the ontology's version in its `_meta` (`saem/catalogVersion`) — the version every answer carries. A call
 outside that vocabulary is a tool error, not a refusal, and so is a member the call does not declare (a limit, a comparison the
 lookup does not have): the input schema's `additionalProperties: false` is enforced, not only declared. A field named
-more than once in `read` is read once, and a name, key or value longer than 1,000 characters is a tool error. At start the server warns of any system the ontology declares types
+more than once in `read` is read once, and a name, key or value longer than 1,000 characters is a tool error. The server does not start with settings it could not serve — a source declared to no one,
+an issuer not on HTTPS, a name under `Saem` that is no setting — and says which in the last line it writes. It warns of any system the ontology declares types
 on that no source is configured for, and of a catalog it cannot read — it still starts, since the
 catalog is read again on every lookup. A lookup still running at its deadline
 (`Saem:Lookup:Deadline`, 10 seconds by default) is stopped and reported as not answered — a failure,

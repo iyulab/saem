@@ -5,6 +5,7 @@ source (MorphDB and Formbase) and a development issuer, with a sample to try the
 
 **It is for evaluation.** The development issuer mints a token for anyone who asks, and the admin API is served over plain HTTP on the
 machine's loopback address. Read *What this install does not promise* before putting it anywhere else.
+To run the MCP server alone beside an application you have, see [server.md](server.md).
 
 ## What you need
 
