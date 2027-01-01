@@ -28,14 +28,14 @@ before the first start if they are taken.
 ## Ask the admin API
 
 saem has no screens of its own: the people who keep the ontology use it through an application that calls the admin API at
-<http://localhost:58081/api> with their token. Here, `ask-admin` stands in for that application — it takes a token for `pat`, a
+<http://localhost:19081/api> with their token. Here, `ask-admin` stands in for that application — it takes a token for `pat`, a
 builder in the group `g-plant`, from the development issuer and prints each request it makes:
 
 ```sh
 docker compose -f deploy/compose.yaml run --rm ask-admin confirm
 ```
 
-To make the calls yourself, take the token as `ask-admin` does — `POST http://issuer.localhost:58080/rig/token` with
+To make the calls yourself, take the token as `ask-admin` does — `POST http://issuer.localhost:19080/rig/token` with
 `grant_type=client_credentials`, `client_id=pat`, `client_secret=<any non-empty value; this issuer does not check it>`,
 `audience=saem-admin`, `scope=saem-rig` — and send it as `Authorization: Bearer <token>`. Your machine must read
 `*.localhost` as itself; if it does not, add `127.0.0.1 issuer.localhost` to your hosts file. The README's *Admin API* section
@@ -80,11 +80,11 @@ written for: the forms source shows it to no person, whoever filed it, until som
    then read only what changed and compare each copy with the source — `ask-admin changed-pass <group>`, then
    `ask-admin verify <group>`, for both groups: each copy matches the source. This changes the sample, whose answers the check knows as filed — so run the check before it, not after.
 
-To ask the MCP server yourself, take a token for a person from the issuer — `POST http://issuer.localhost:58080/rig/token` with
+To ask the MCP server yourself, take a token for a person from the issuer — `POST http://issuer.localhost:19080/rig/token` with
 `grant_type=client_credentials`, `client_id=<person>`, `client_secret=<any non-empty value; this issuer does not check it>`,
-`audience=saem`, `scope=saem-rig` — and call the `lookup` tool at `http://localhost:58082/mcp`. An application without a model sends the
-tool's input as the body of `POST http://localhost:58082/lookup`, with the same token. One that shows or counts records itself asks for all of a
-type at `POST http://localhost:58082/records`, with the same token and a body such as `{"type": "work_orders", "read": ["qty"]}`.
+`audience=saem`, `scope=saem-rig` — and call the `lookup` tool at `http://localhost:19082/mcp`. An application without a model sends the
+tool's input as the body of `POST http://localhost:19082/lookup`, with the same token. One that shows or counts records itself asks for all of a
+type at `POST http://localhost:19082/records`, with the same token and a body such as `{"type": "work_orders", "read": ["qty"]}`.
 
 ## Connect a model (optional)
 

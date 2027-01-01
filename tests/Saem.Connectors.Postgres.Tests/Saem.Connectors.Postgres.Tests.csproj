@@ -9,7 +9,7 @@
   <!--
     Live tests read the rig's mes source in its password-login profile, reached at SAEM_RIG_MES
     (see tests/rig/compose.password-login.yaml):
-      SAEM_RIG_MES="Host=127.0.0.1;Port=55432;Database=postgres" dotnet test -p:IncludeRigLiveTests=true
+      SAEM_RIG_MES="Host=127.0.0.1;Port=19432;Database=postgres" dotnet test -p:IncludeRigLiveTests=true
     Excluded by default, so the suite never depends on a running source.
   -->
   <ItemGroup Condition="'$(IncludeRigLiveTests)' != 'true'">

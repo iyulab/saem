@@ -14,9 +14,10 @@ source_id=$(hex16); plant_id=$(hex16); office_id=$(hex16)
 umask 077
 cat > .env <<ENV
 # Written by install.sh. Holds secrets: keep it out of version control and out of backups you do not trust.
-SAEM_ISSUER_PORT=58080
-SAEM_ADMIN_PORT=58081
-SAEM_MCP_PORT=58082
+# Below 32768: Linux takes the source ports of outgoing connections from there up, and one in use refuses the start.
+SAEM_ISSUER_PORT=19080
+SAEM_ADMIN_PORT=19081
+SAEM_MCP_PORT=19082
 SAEM_PG_PASSWORD=$(secret)
 SAEM_MORPH_DB_PASSWORD=$(secret)
 SAEM_FORMBASE_DB_PASSWORD=$(secret)

@@ -965,9 +965,9 @@ refuses to start, and a lookup that arrives after the level is raised at run tim
 # the live tests read a PostgreSQL and a MySQL that each enforce their own rules for two people, and
 # ask the rig's issuer for each person's token to call the MCP server with
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.password-login.yaml up -d --build --wait
-SAEM_RIG_MES="Host=127.0.0.1;Port=55432;Database=postgres;SSL Mode=Require" \
-SAEM_RIG_ERP="Server=127.0.0.1;Port=53306;Database=erp;SslMode=Required" \
-SAEM_RIG_ISSUER="http://127.0.0.1:58080/rig" \
+SAEM_RIG_MES="Host=127.0.0.1;Port=19432;Database=postgres;SSL Mode=Require" \
+SAEM_RIG_ERP="Server=127.0.0.1;Port=19306;Database=erp;SslMode=Required" \
+SAEM_RIG_ISSUER="http://127.0.0.1:19180/rig" \
   dotnet test --solution saem.slnx -p:IncludeRigLiveTests=true
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.password-login.yaml down -v
 ```
@@ -985,7 +985,7 @@ decide what each may see (`McpRigLiveTests`):
 # for one meant for it. The tests that draft their ontology from the forms with Eyu first call a model,
 # and the repeated-section one needs a Formbase image that names a section's parent (SAEM_RIG_FORMBASE_IMAGE)
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.morphdb.yaml up -d --wait issuer forms
-SAEM_RIG_ISSUER="http://127.0.0.1:58080/rig" SAEM_RIG_FORMS="http://127.0.0.1:58088/" \
+SAEM_RIG_ISSUER="http://127.0.0.1:19180/rig" SAEM_RIG_FORMS="http://127.0.0.1:19188/" \
 SAEM_RIG_FORMS_MASTER_SECRET=rig-forms-master-local-only \
 EYU_LLM_ENDPOINT=… EYU_LLM_API_KEY=… EYU_LLM_MODEL=… \
   dotnet test --solution saem.slnx -p:IncludeMorphDbLiveTests=true
@@ -996,9 +996,9 @@ docker compose -f tests/rig/compose.yaml -f tests/rig/compose.morphdb.yaml down 
 # the group tests (Group*LiveTests) read the forms source and the mes source together: both profiles up,
 # both flags set — with one flag alone they are not compiled
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.password-login.yaml -f tests/rig/compose.morphdb.yaml up -d --build --wait
-SAEM_RIG_MES="Host=127.0.0.1;Port=55432;Database=postgres;SSL Mode=Require" \
-SAEM_RIG_ERP="Server=127.0.0.1;Port=53306;Database=erp;SslMode=Required" \
-SAEM_RIG_ISSUER="http://127.0.0.1:58080/rig" SAEM_RIG_FORMS="http://127.0.0.1:58088/" \
+SAEM_RIG_MES="Host=127.0.0.1;Port=19432;Database=postgres;SSL Mode=Require" \
+SAEM_RIG_ERP="Server=127.0.0.1;Port=19306;Database=erp;SslMode=Required" \
+SAEM_RIG_ISSUER="http://127.0.0.1:19180/rig" SAEM_RIG_FORMS="http://127.0.0.1:19188/" \
 SAEM_RIG_FORMS_MASTER_SECRET=rig-forms-master-local-only \
   dotnet test --solution saem.slnx -p:IncludeRigLiveTests=true -p:IncludeMorphDbLiveTests=true
 docker compose -f tests/rig/compose.yaml -f tests/rig/compose.password-login.yaml -f tests/rig/compose.morphdb.yaml down -v
