@@ -79,8 +79,19 @@ internal sealed partial class RecordsEndpoint : IDisposable
         }
 
         using var span = InteractionLog.Source.StartActivity("list_records");
-        var ontology = await _catalog.GetAsync(http.RequestAborted).ConfigureAwait(false);
         var listing = new Listing(person, Guid.NewGuid().ToString("N"), Activity.Current?.TraceId.ToHexString(), Stopwatch.GetTimestamp(), DateTimeOffset.UtcNow);
+        Ontology.Ontology ontology;
+        try
+        {
+            ontology = await _catalog.GetAsync(http.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OntologyDeclarationException e)
+        {
+            LogNoOntology(e, listing.Id);
+            Record(listing, Ontology.Ontology.Create([]), null, 0, "failed", "ontology", span);
+            await RefuseAsync(http, StatusCodes.Status503ServiceUnavailable, RecordsFailure.Unavailable, LookupRunner.OntologyUnreadable).ConfigureAwait(false);
+            return;
+        }
 
         var (call, malformed) = await CallAsync(http).ConfigureAwait(false);
         if (call is null)
@@ -166,7 +177,7 @@ internal sealed partial class RecordsEndpoint : IDisposable
             }
 
             var (status, reason, errorType, message) = Failure(e, call, ontology, deadline.IsCancellationRequested);
-            if (reason is RecordsFailure.Source or RecordsFailure.AmbiguousKey)
+            if (reason is RecordsFailure.Source or RecordsFailure.AmbiguousKey || e is OntologyDeclarationException)
             {
                 LogListingFailed(e, listing.Id, listing.Person.Subject);
             }
@@ -218,6 +229,8 @@ internal sealed partial class RecordsEndpoint : IDisposable
             UncomparableValueException => (400, RecordsFailure.Invalid, "malformed_arguments", $"The 'value' given for '{call.Where?.Field}' of '{call.Type}' is not a value that field holds: its source reads it as another kind of value (a number, a date). Nothing was read."),
             TooManyRecordsException => (422, RecordsFailure.TooMany, "too_many", e.Message),
             AmbiguousKeyException => (422, RecordsFailure.AmbiguousKey, "ambiguous_key", e.Message),
+            // Put out of order between this read of it and the listing's own.
+            OntologyDeclarationException => (503, RecordsFailure.Unavailable, "ontology", LookupRunner.OntologyUnreadable),
             NoSourceLoginException => (503, RecordsFailure.Unavailable, "no_source_login", $"No login is set up for the source system '{system}', so nothing was read."),
             _ when late => (504, RecordsFailure.Deadline, "deadline", $"The listing was not read within {_deadline.TotalSeconds:0.#} seconds, so it was stopped. It is not whole."),
             // Its detail (hosts, server messages) stays in the log.
@@ -320,4 +333,7 @@ internal sealed partial class RecordsEndpoint : IDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "listing {ListingId} for {Person} failed at a source")]
     private partial void LogListingFailed(Exception exception, string listingId, string person);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "listing {ListingId} was not run: the ontology cannot be read")]
+    private partial void LogNoOntology(Exception exception, string listingId);
 }

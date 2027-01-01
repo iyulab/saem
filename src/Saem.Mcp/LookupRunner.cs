@@ -134,7 +134,22 @@ internal sealed partial class LookupRunner
         // time it was named would be counted that many times by a caller that adds values up.
         call = call with { Read = [.. call.Read.Distinct(StringComparer.Ordinal)] };
 
-        var ontology = await _catalog.GetAsync(cancellationToken).ConfigureAwait(false);
+        Ontology.Ontology ontology;
+        try
+        {
+            ontology = await _catalog.GetAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OntologyDeclarationException e)
+        {
+            // Nothing of the call can be named: no declaration says which of its names are the ontology's.
+            LogNoOntology(e, lookupId);
+            _interactions.Write(new Interaction(
+                lookupId, at, Stopwatch.GetElapsedTime(started).TotalMilliseconds, person.Subject, person.Actor,
+                Undeclared, [], [], "failed", [], null, "ontology", _interactions.KeyId, 0, person.Delegation, traceId)
+            { Over = over }, span);
+            return Failed(LookupFailure.Unavailable, OntologyUnreadable);
+        }
+
         string SystemOf(string type) => ontology.EntityTypes.TryGetValue(type, out var declared) ? declared.System : "-";
 
         // The log keeps what the ontology declares and nothing of a caller's own words: a type, relation or field it does not declare could be
@@ -237,6 +252,13 @@ internal sealed partial class LookupRunner
             Record("invalid", errorType: "no_source_login");
             return Failed(LookupFailure.Unavailable, e.Message);
         }
+        catch (OntologyDeclarationException e)
+        {
+            // Put out of order between this read of it and the walk's own.
+            LogNoOntology(e, lookupId);
+            Record("failed", errorType: "ontology");
+            return Failed(LookupFailure.Unavailable, OntologyUnreadable);
+        }
         catch (MaterializedRelationsException e)
         {
             // The group's store failed, not a source: said as such, with its detail kept in the log.
@@ -278,6 +300,10 @@ internal sealed partial class LookupRunner
     /// <summary>What a caller is told while no ontology is in force: an empty list of types is not an answer to «what can I ask».</summary>
     internal const string NothingDeclared =
         "No ontology is in force yet: nothing has been declared, so there is nothing to ask. A builder confirms a draft through the admin API, and a later listing of this tool names the entity types.";
+
+    /// <summary>What a caller is told while the ontology cannot be read. Which file, and what is wrong in it, is in the log: it is for whoever runs the server.</summary>
+    internal const string OntologyUnreadable =
+        "The ontology cannot be read at the moment, so nothing was asked of any source. This is a failure of the server's setup, not an answer: whoever runs it finds the reason in its log.";
 
     private static bool Unnamed(string? name) => string.IsNullOrWhiteSpace(name);
 
@@ -359,4 +385,7 @@ internal sealed partial class LookupRunner
 
     [LoggerMessage(Level = LogLevel.Error, Message = "lookup {LookupId} for {Person} failed at a source")]
     private partial void LogLookupFailed(Exception exception, string lookupId, string person);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "lookup {LookupId} was not run: the ontology cannot be read")]
+    private partial void LogNoOntology(Exception exception, string lookupId);
 }

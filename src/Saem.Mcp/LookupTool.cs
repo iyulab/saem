@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Saem.Contracts;
@@ -38,7 +39,16 @@ internal sealed partial class LookupTool
 
     public async ValueTask<ListToolsResult> ListAsync(CancellationToken cancellationToken)
     {
-        var ontology = await _catalog.GetAsync(cancellationToken).ConfigureAwait(false);
+        Ontology.Ontology ontology;
+        try
+        {
+            ontology = await _catalog.GetAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OntologyDeclarationException e)
+        {
+            throw new McpException(LookupRunner.OntologyUnreadable, e);
+        }
+
         return new ListToolsResult
         {
             Tools =
