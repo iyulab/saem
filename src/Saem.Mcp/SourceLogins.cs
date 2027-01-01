@@ -67,9 +67,11 @@ public sealed class SourceOptions
     public Dictionary<string, CollectedCopyOptions> CollectedCopies { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Applications read through their own OData (v4) interface, by the system name the ontology declares. Each is read with one
-    /// account whoever asks, so each must also be declared under <see cref="Declared"/> — the group that may see whole what the
-    /// account reads. An application that shows people different rows is not attached with an account that sees them all.
+    /// Applications read through their own OData (v4) interface, by the system name the ontology declares. One that names an
+    /// <see cref="ODataSourceOptions.Audience"/> is read as the person asking, with a token exchanged for it (<see cref="TokenExchange"/>),
+    /// and decides itself what that person is shown. One read with an account is read the same whoever asks, so it must also be declared
+    /// under <see cref="Declared"/> — the group that may see whole what the account reads. An application that shows people different
+    /// rows is not attached with an account that sees them all.
     /// </summary>
     public Dictionary<string, ODataSourceOptions> OData { get; } = new(StringComparer.Ordinal);
 
@@ -117,11 +119,14 @@ public sealed class CollectedCopyOptions
     public string Key { get; set; } = "";
 }
 
-/// <summary>One application's OData interface, and the account it gave saem to read it with.</summary>
+/// <summary>One application's OData interface, and who reads it: the person asking (<see cref="Audience"/>), or an account it gave saem.</summary>
 public sealed class ODataSourceOptions
 {
     /// <summary>The service root: the address its entity sets and <c>$metadata</c> are under.</summary>
     public string Url { get; set; } = "";
+
+    /// <summary>The audience the service accepts in a person's token. Named instead of an account, never with one.</summary>
+    public string Audience { get; set; } = "";
 
     /// <summary>Where the account is exchanged for a token (client credentials): an address, or a path on the service's own host.</summary>
     public string TokenEndpoint { get; set; } = "";
@@ -172,7 +177,7 @@ public sealed class PasswordLogin
 
 /// <summary>
 /// Logs each person in to each configured source the way that source can: MorphDB with a token exchanged
-/// from the request's, a MySQL source configured for tokens the same way, PostgreSQL and the other MySQL sources with
+/// from the request's, a MySQL source and an OData service configured for tokens the same way, PostgreSQL and the other MySQL sources with
 /// the person's own password login. A person without a
 /// login for a password source gets no opener for it, so a lookup that reaches that system fails rather
 /// than reading as someone else. A declared source (<see cref="SourceOptions.Declared"/>) is read through its one login for
@@ -184,8 +189,10 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
 
     private readonly Dictionary<string, Login> _passwordSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MorphDbSource Source, string Audience)> _tokenSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (ODataSource Source, string Audience)> _oDataTokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (MySqlSource Source, string Audience)> _mySqlTokenSources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Group, Func<string, SourceOpener> Open)> _declaredSources = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _onlyAsPerson;
     private readonly SourceOptions _options;
     private readonly TokenExchange? _exchange;
 
@@ -248,22 +255,36 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
 
         foreach (var (system, service) in _options.OData)
         {
-            if (new[] { service.Url, service.TokenEndpoint, service.ClientId, service.ClientSecret }.Any(string.IsNullOrWhiteSpace))
+            string[] account = [service.TokenEndpoint, service.ClientId, service.ClientSecret];
+            var asPerson = !string.IsNullOrWhiteSpace(service.Audience);
+            if (string.IsNullOrWhiteSpace(service.Url) || (asPerson ? !account.All(string.IsNullOrWhiteSpace) : account.Any(string.IsNullOrWhiteSpace)))
             {
-                throw new InvalidOperationException($"The OData source '{system}' is read with an account: name the service root, the token endpoint, and the account's id and secret.");
+                throw new InvalidOperationException(
+                    $"The OData source '{system}' names its service root and who reads it: the audience a person's token must carry, or an account (the token endpoint, the account's id and secret) — one or the other.");
+            }
+
+            HttpClient Client()
+            {
+                var client = httpClients.CreateClient("OData:" + system);
+                client.BaseAddress = new Uri(service.Url.EndsWith('/') ? service.Url : service.Url + "/");
+                return client;
+            }
+
+            if (asPerson)
+            {
+                Add(system, () => _oDataTokenSources.TryAdd(system, (new ODataSource(Client()), service.Audience)));
+                continue;
             }
 
             Add(system, () => true);
-            var http = httpClients.CreateClient("OData:" + system);
-            http.BaseAddress = new Uri(service.Url.EndsWith('/') ? service.Url : service.Url + "/");
             var secret = service.ClientSecret;
-            var open = new ODataSource(http, service.TokenEndpoint).As(service.ClientId, _ => ValueTask.FromResult(secret));
+            var open = new ODataSource(Client()).AsAccount(service.TokenEndpoint, service.ClientId, _ => ValueTask.FromResult(secret));
             _declaredSources[system] = (DeclaredGroup(system), _ => open);
         }
 
         foreach (var (system, declared) in _options.Declared)
         {
-            if (_options.OData.ContainsKey(system))
+            if (_declaredSources.ContainsKey(system) && _options.OData.ContainsKey(system))
             {
                 if (declared.Login is not null)
                 {
@@ -297,7 +318,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             {
                 // A token source tells people apart by their tokens; declaring it visible whole would throw that away.
                 throw new InvalidOperationException(
-                    $"The source '{system}' is declared visible to a group, and it is not a PostgreSQL, MySQL, SQLite or OData source or a collected copy configured here: only a source that cannot tell people apart is declared.");
+                    $"The source '{system}' is declared visible to a group, and it is not a PostgreSQL, MySQL or SQLite source, a collected copy or an OData source read with an account, configured here: only a source that cannot tell people apart is declared.");
             }
 
             if (_options.PasswordLogins.ContainsKey(system))
@@ -315,7 +336,9 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             _declaredSources[system] = (DeclaredGroup(system), lookupId => login(credential.User, _ => ValueTask.FromResult(password), SessionName(lookupId)));
         }
 
-        if (_tokenSources.Count > 0 || _mySqlTokenSources.Count > 0)
+        // No account of a group is given to saem for these, so no materialization pass reads them.
+        _onlyAsPerson = [.. _oDataTokenSources.Keys];
+        if (_tokenSources.Count > 0 || _mySqlTokenSources.Count > 0 || _oDataTokenSources.Count > 0)
         {
             _exchange = new TokenExchange(httpClients.CreateClient(nameof(TokenExchange)), _options.TokenExchange);
         }
@@ -329,7 +352,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
 
     private void Add(string system, Func<bool> add)
     {
-        if (_passwordSources.ContainsKey(system) || _tokenSources.ContainsKey(system) || _mySqlTokenSources.ContainsKey(system) || _declaredSources.ContainsKey(system) || !add())
+        if (_passwordSources.ContainsKey(system) || _tokenSources.ContainsKey(system) || _mySqlTokenSources.ContainsKey(system) || _oDataTokenSources.ContainsKey(system) || _declaredSources.ContainsKey(system) || !add())
         {
             throw new InvalidOperationException($"The source system '{system}' is configured twice; a system is one source.");
         }
@@ -349,6 +372,11 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
         }
 
         foreach (var (system, (source, audience)) in _tokenSources)
+        {
+            openers.Add(system, source.As(ct => _exchange!.ForAsync(token, audience, ct)));
+        }
+
+        foreach (var (system, (source, audience)) in _oDataTokenSources)
         {
             openers.Add(system, source.As(ct => _exchange!.ForAsync(token, audience, ct)));
         }
@@ -375,7 +403,7 @@ internal sealed class ConfiguredSourceLogins : ISourceLogins
             }
         }
 
-        return new PersonSessions(openers, whole);
+        return new PersonSessions(openers, whole, _onlyAsPerson);
     }
 
     /// <summary>How a session names itself in the source's log: the server, and the lookup it reads for.</summary>

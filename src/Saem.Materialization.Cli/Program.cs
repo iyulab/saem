@@ -60,7 +60,7 @@ if (args is ["check", .. var checkArgs])
         var before = beforeFile is null ? null : await new FileOntologyCatalog(beforeFile).GetAsync(cancellation.Token);
         using var accounts = GroupSources.Load(await File.ReadAllTextAsync(sourcesFile, cancellation.Token), Environment.GetEnvironmentVariable, group: null);
         await using var report = reportFile is null ? null : File.Create(reportFile);
-        return await CheckRun.RunAsync(declared, accounts.Openers, Console.Out, cancellation.Token, before, report) ? 0 : 1;
+        return await CheckRun.RunAsync(declared, accounts.Openers, Console.Out, cancellation.Token, before, report, onlyAsPerson: accounts.OnlyAsPerson) ? 0 : 1;
     }
     catch (MaterializeUsageException e)
     {
@@ -194,11 +194,11 @@ try
     var identityStore = new FormbaseIdentityStore(options.Group, store, options.StoreNamespace);
     if (verify)
     {
-        var verified = await MaterializeRun.VerifyAsync(ontology, sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token);
+        var verified = await MaterializeRun.VerifyAsync(sources.Materialized(ontology), sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token);
         return !verified.Agrees ? 1 : JobOutcome.ExitCodeOf(verified.Contradictory);
     }
 
-    var write = await MaterializeRun.RunAsync(ontology, sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token, options.ChangedOnly);
+    var write = await MaterializeRun.RunAsync(sources.Materialized(ontology), sources.Openers, options.Group, new EntityIris(options.BaseIri), edgeStore, identityStore, Console.Out, cancellation.Token, options.ChangedOnly);
     return JobOutcome.ExitCodeOf(write.Contradictory);
 }
 catch (MaterializeUsageException e)

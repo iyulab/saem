@@ -46,6 +46,12 @@ public sealed class DeclarationCheck(Ontology.Ontology ontology)
                 var unchanged = new List<string>();
                 var notInteger = new List<string>();
                 int rows = 0, emptyKeys = 0;
+                if (sessions.OnlyAsPerson(type.System))
+                {
+                    findings.Add(new CheckFinding(type.Name, null, "notRead", $"'{type.System}' is read only as the person asking, so its table, its keys and the relations from it are not checked", 0, []));
+                    continue;
+                }
+
                 foreach (var relation in leaving)
                 {
                     viaValues[relation.Name] = [];
@@ -224,14 +230,17 @@ public sealed record CheckDifference(string Type, string? Relation, string Kind,
 /// <summary>One finding of a check.</summary>
 /// <param name="Type">The entity type it is about.</param>
 /// <param name="Relation">The relation it is about, or null when it is about the type's own table.</param>
-/// <param name="Kind">What was found: <c>read</c> and <c>resolved</c> are counts, <c>openTable</c> and <c>unsearched</c> are notices about the source, not about a declaration; the rest are violations.</param>
+/// <param name="Kind">What was found: <c>read</c> and <c>resolved</c> are counts, <c>openTable</c>, <c>unsearched</c> and <c>notRead</c> are notices about the source, not about a declaration; the rest are violations.</param>
 /// <param name="What">The finding, in words.</param>
 /// <param name="Count">How many rows or values it is about.</param>
 /// <param name="Records">Up to <see cref="DeclarationCheck.SampleSize"/> of the records it is about, by key.</param>
 public sealed record CheckFinding(string Type, string? Relation, string Kind, string What, int Count, IReadOnlyList<string> Records)
 {
-    /// <summary>Whether it says a declaration does not hold — every kind but the counts <c>read</c> and <c>resolved</c> and the notices <c>openTable</c> and <c>unsearched</c>.</summary>
+    /// <summary>Whether it is a notice about the source (<c>openTable</c>, <c>unsearched</c>, <c>notRead</c>), which no declaration can mend.</summary>
+    public bool IsNotice => Kind is "openTable" or "unsearched" or "notRead";
+
+    /// <summary>Whether it says a declaration does not hold — every kind but the counts <c>read</c> and <c>resolved</c> and the notices.</summary>
     public bool IsViolation => IsViolationKind(Kind);
 
-    internal static bool IsViolationKind(string kind) => kind is not ("read" or "resolved" or "openTable" or "unsearched");
+    internal static bool IsViolationKind(string kind) => kind is not ("read" or "resolved" or "openTable" or "unsearched" or "notRead");
 }

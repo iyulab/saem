@@ -17,7 +17,8 @@ namespace Saem.Materialization.Cli;
 /// other group is refused before anything is read — its edges would otherwise land in a group that may not see them. A system
 /// with logins may name such a group too, when its account is shared by more than one group (a declared source): a pass for
 /// another group is refused the same way, before its secret is read. A collected copy and an OData service must name one:
-/// the first is read with an application's key and the second with one account, and neither tells people apart.
+/// the first is read with an application's key and the second with one account, and neither tells people apart. A system the server reads
+/// only as the person asking says so (<c>"readAs": "person"</c>) and nothing else: no pass reads it.
 /// </summary>
 internal sealed class GroupSources : IDisposable
 {
@@ -29,6 +30,21 @@ internal sealed class GroupSources : IDisposable
 
     /// <summary>An opener per system, each logging in as the group's account.</summary>
     public Dictionary<string, SourceOpener> Openers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The systems the file says are read only as the person asking (<c>"readAs": "person"</c>): the group has no account there.</summary>
+    public HashSet<string> OnlyAsPerson { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// What a pass makes edges of: <paramref name="ontology"/> without the relations that leave a type read only as the person asking.
+    /// A lookup asks such a system itself, as that person.
+    /// </summary>
+    public Ontology.Ontology Materialized(Ontology.Ontology ontology) =>
+        OnlyAsPerson.Count == 0 ? ontology : Ontology.Ontology.Create(
+        [
+            .. ontology.EntityTypes.Values,
+            .. ontology.Relations.Values.Where(r => !OnlyAsPerson.Contains(ontology.EntityTypes[r.From].System)),
+            .. ontology.Identities.Values, .. ontology.Linkages.Values, .. ontology.Groupings.Values,
+        ]);
 
     /// <param name="json">The sources file.</param>
     /// <param name="environment">Where secrets are read from.</param>
@@ -53,6 +69,17 @@ internal sealed class GroupSources : IDisposable
                 if (system.Value.ValueKind == JsonValueKind.Object && system.Value.TryGetProperty("sqlite", out _))
                 {
                     sources.Openers.Add(system.Name, Sqlite(system.Name, system.Value, group));
+                    continue;
+                }
+
+                if (system.Value.ValueKind == JsonValueKind.Object && system.Value.TryGetProperty("readAs", out var readAs))
+                {
+                    if (readAs.ValueKind != JsonValueKind.String || readAs.GetString() != "person" || system.Value.EnumerateObject().Count() != 1)
+                    {
+                        throw new MaterializeUsageException($"The system '{system.Name}' says how it is read by 'readAs': the one value is \"person\", and nothing stands beside it — no account reads it here.");
+                    }
+
+                    sources.OnlyAsPerson.Add(system.Name);
                     continue;
                 }
 
@@ -159,7 +186,7 @@ internal sealed class GroupSources : IDisposable
 
         if (source.TryGetProperty("odata", out _))
         {
-            return new ODataSource(Client(Text("odata")), Text("tokenEndpoint")).As(Text("clientId"), Secret);
+            return new ODataSource(Client(Text("odata"))).AsAccount(Text("tokenEndpoint"), Text("clientId"), Secret);
         }
 
         if (source.TryGetProperty("morphdb", out _))

@@ -82,15 +82,16 @@ internal static class CheckRun
     /// </summary>
     public static async Task<bool> RunAsync(
         Ontology.Ontology ontology, IReadOnlyDictionary<string, SourceOpener> openers, TextWriter output, CancellationToken cancellationToken,
-        Ontology.Ontology? before = null, Stream? report = null, TimeProvider? time = null)
+        Ontology.Ontology? before = null, Stream? report = null, TimeProvider? time = null, IReadOnlySet<string>? onlyAsPerson = null)
     {
         var checkedAt = (time ?? TimeProvider.System).GetUtcNow();
-        var findings = await new DeclarationCheck(ontology).RunAsync(new PersonSessions(openers), cancellationToken).ConfigureAwait(false);
+        var sessions = new PersonSessions(openers, onlyAsPerson: onlyAsPerson);
+        var findings = await new DeclarationCheck(ontology).RunAsync(sessions, cancellationToken).ConfigureAwait(false);
         foreach (var finding in findings.Findings)
         {
             var subject = finding.Relation is null ? finding.Type : $"{finding.Type}.{finding.Relation}";
             var cited = finding.Records.Count > 0 ? $" — e.g. {string.Join(", ", finding.Records)}" : "";
-            await output.WriteLineAsync($"{(!finding.IsViolation ? (finding.Kind is "openTable" or "unsearched" ? "  note" : "  ok  ") : "  FAIL")} {subject} [{finding.Kind}] {finding.What}{cited}").ConfigureAwait(false);
+            await output.WriteLineAsync($"{(!finding.IsViolation ? (finding.IsNotice ? "  note" : "  ok  ") : "  FAIL")} {subject} [{finding.Kind}] {finding.What}{cited}").ConfigureAwait(false);
         }
 
         var violations = findings.Violations.Count;
@@ -107,7 +108,7 @@ internal static class CheckRun
             return violations == 0;
         }
 
-        var differences = findings.Against(await new DeclarationCheck(before).RunAsync(new PersonSessions(openers), cancellationToken).ConfigureAwait(false));
+        var differences = findings.Against(await new DeclarationCheck(before).RunAsync(sessions, cancellationToken).ConfigureAwait(false));
         if (report is not null)
         {
             WriteReport(report, ontology, checkedAt, findings, before, differences);

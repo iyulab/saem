@@ -177,7 +177,7 @@ internal sealed class LookupWalk(
                 }
             }
 
-            if (step is { Backwards: true } && relations.Partitions.Count == 0 && await FindsEveryRowAsync(step.Relation!, at, hop + 1).ConfigureAwait(false))
+            if (step is { Backwards: true } && (relations.Partitions.Count == 0 || sessions.OnlyAsPerson(ontology.EntityTypes[step.Reaches].System)) && await FindsEveryRowAsync(step.Relation!, at, hop + 1).ConfigureAwait(false))
             {
                 var from = ontology.EntityTypes[step.Reaches];
                 frontier = await LeadingHereAsync(step, at, from, frontier, hop + 1, Needed(hop + 1)).ConfigureAwait(false);
@@ -329,7 +329,7 @@ internal sealed class LookupWalk(
     }
 
     /// <summary>
-    /// A step walked backwards for a person no partition was built for: the source of <paramref name="from"/> is asked, as the person,
+    /// A step walked backwards for a person no partition was built for, or into a system no partition holds: the source of <paramref name="from"/> is asked, as the person,
     /// for the rows whose field names each branch's entity — the read a start named by that field's value makes. What it shows is
     /// what the person may see, now, and no group knows of more.
     /// </summary>

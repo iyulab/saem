@@ -168,7 +168,7 @@ public partial class ODataSourceTests
         new(status) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
 
     private static SourceOpener Opener(Service service, TimeProvider? time = null, string secret = "secret") =>
-        new ODataSource(new HttpClient(service) { BaseAddress = new Uri("http://plan.test/$data/") }, "/oauth/token", time).As("saem", _ => ValueTask.FromResult(secret));
+        new ODataSource(new HttpClient(service) { BaseAddress = new Uri("http://plan.test/$data/") }, time).AsAccount("/oauth/token", "saem", _ => ValueTask.FromResult(secret));
 
     private static async Task<List<SourceRow>> AllAsync(IAsyncEnumerable<SourceRow> scan)
     {
@@ -184,11 +184,11 @@ public partial class ODataSourceTests
     [Fact]
     public void A_client_without_an_address_or_with_a_credential_and_a_token_endpoint_that_is_no_web_address_are_refused()
     {
-        Assert.Throws<ArgumentException>(() => new ODataSource(new HttpClient(), "/token"));
+        Assert.Throws<ArgumentException>(() => new ODataSource(new HttpClient()));
         var shared = new HttpClient { BaseAddress = new Uri("http://plan.test/") };
         shared.DefaultRequestHeaders.Authorization = new("Bearer", "shared");
-        Assert.Throws<ArgumentException>(() => new ODataSource(shared, "/token"));
-        Assert.Throws<ArgumentException>(() => new ODataSource(new HttpClient { BaseAddress = new Uri("http://plan.test/") }, "file:///token"));
+        Assert.Throws<ArgumentException>(() => new ODataSource(shared));
+        Assert.Throws<ArgumentException>(() => new ODataSource(new HttpClient { BaseAddress = new Uri("http://plan.test/") }).AsAccount("file:///token", "saem", _ => ValueTask.FromResult("s")));
     }
 
     /// <summary>A key of two properties is a condition on each, the key's own spelling again decides, and a scan goes on from both.</summary>

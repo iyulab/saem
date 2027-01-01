@@ -849,6 +849,26 @@ public class LookupWalkerTests
         Assert.Equal(("ordered_by", new EntityKey("Item", "I-100"), new EntityKey("WorkOrder", "WO-1"), null, "WO-1"), (hop.Relation, hop.From, hop.To, hop.Partition, hop.Source?.Record));
     }
 
+    /// <summary>A group's partition holds nothing of a system read only as whoever asks, so its silence is no answer: the system is asked, for a person with a partition too.</summary>
+    [Fact]
+    public async Task A_step_back_into_a_system_read_only_as_the_person_is_asked_of_it_whatever_partitions_there_are()
+    {
+        var partitions = new Partitions { ["plant"] = [] };
+
+        var held = await Walker.RunAsync(new LookupCall(new EntityKey("Item", "I-100"), ["ordered_by"], ["quantity"]), new FakeSessions("alice"), partitions, TestContext.Current.CancellationToken);
+        var asked = await Walker.RunAsync(new LookupCall(new EntityKey("Item", "I-100"), ["ordered_by"], ["quantity"]), new PersonalSessions(new FakeSessions("alice"), "mes"), partitions, TestContext.Current.CancellationToken);
+
+        Assert.Equal(RefusalReason.NoMaterializedEdge, Assert.IsType<Refused>(held).Refusal.Reason);
+        Assert.Equal(["WO-1", "WO-3"], Assert.IsType<Answered>(asked).Claims.Select(c => c.Entity.Key));
+    }
+
+    private sealed class PersonalSessions(FakeSessions inner, string system) : ISourceSessions
+    {
+        public ValueTask<ISourceSession> OpenAsync(string name, CancellationToken cancellationToken = default) => inner.OpenAsync(name, cancellationToken);
+
+        public bool OnlyAsPerson(string name) => name == system;
+    }
+
     [Fact]
     public async Task A_source_that_shows_nothing_leading_here_is_its_silence_and_one_that_shows_too_much_is_too_broad()
     {

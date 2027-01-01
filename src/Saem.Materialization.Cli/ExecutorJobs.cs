@@ -6,9 +6,14 @@ using Saem.Query;
 namespace Saem.Materialization.Cli;
 
 /// <summary>What one job works on: the declarations in force, how the group's account reads each source, and the group's store.</summary>
-internal sealed class GroupContext(Ontology.Ontology ontology, IReadOnlyDictionary<string, SourceOpener> openers, HttpClient store, IDisposable? owned = null) : IDisposable
+internal sealed class GroupContext(Ontology.Ontology ontology, IReadOnlyDictionary<string, SourceOpener> openers, HttpClient store, GroupSources? sources = null) : IDisposable
 {
     public Ontology.Ontology Ontology { get; } = ontology;
+
+    /// <summary>What a pass makes edges of (<see cref="GroupSources.Materialized"/>).</summary>
+    public Ontology.Ontology Materialized { get; } = sources?.Materialized(ontology) ?? ontology;
+
+    public IReadOnlySet<string>? OnlyAsPerson { get; } = sources?.OnlyAsPerson;
 
     public IReadOnlyDictionary<string, SourceOpener> Openers { get; } = openers;
 
@@ -17,7 +22,7 @@ internal sealed class GroupContext(Ontology.Ontology ontology, IReadOnlyDictiona
     public void Dispose()
     {
         Store.Dispose();
-        owned?.Dispose();
+        sources?.Dispose();
     }
 }
 
@@ -61,7 +66,7 @@ internal static class ExecutorJobs
         {
             using var group = await open(cancellationToken).ConfigureAwait(false);
             var write = await MaterializeRun.RunAsync(
-                group.Ontology, group.Openers, run.Group, iris,
+                group.Materialized, group.Openers, run.Group, iris,
                 new FormbaseEdgeStore(run.Group, group.Store, run.StoreNamespace), new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), output, cancellationToken, changedOnly).ConfigureAwait(false);
             return new JobOutcome(true, ExitCode: JobOutcome.ExitCodeOf(write.Contradictory));
         }
@@ -73,7 +78,7 @@ internal static class ExecutorJobs
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
                 var verified = await MaterializeRun.VerifyAsync(
-                    group.Ontology, group.Openers, run.Group, iris,
+                    group.Materialized, group.Openers, run.Group, iris,
                     new FormbaseEdgeStore(run.Group, group.Store, run.StoreNamespace), new FormbaseIdentityStore(run.Group, group.Store, run.StoreNamespace), output, cancellationToken).ConfigureAwait(false);
                 return new JobOutcome(verified.Agrees, ExitCode: JobOutcome.ExitCodeOf(verified.Contradictory));
             },
@@ -153,7 +158,7 @@ internal static class ExecutorJobs
             {
                 using var group = await open(cancellationToken).ConfigureAwait(false);
                 using var report = new MemoryStream();
-                var holds = await CheckRun.RunAsync(group.Ontology, group.Openers, output, cancellationToken, report: report).ConfigureAwait(false);
+                var holds = await CheckRun.RunAsync(group.Ontology, group.Openers, output, cancellationToken, report: report, onlyAsPerson: group.OnlyAsPerson).ConfigureAwait(false);
                 return new JobOutcome(holds, Encoding.UTF8.GetString(report.ToArray()));
             },
         };

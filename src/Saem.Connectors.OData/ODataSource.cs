@@ -10,12 +10,13 @@ using SourceRow = Saem.Query.SourceRow;
 namespace Saem.Connectors.OData;
 
 /// <summary>
-/// One application read through the OData (v4) interface it offers of itself, with an account it gave saem. The account is the same
-/// whoever asks, so a session sees every row the account may read — which is why a deployment attaches one only by declaring the
-/// group that may see that whole. An application that shows each person something else is not described by one account's view.
+/// One application read through the OData (v4) interface it offers of itself: as the person asking, where it takes a token meant for
+/// it and decides itself what that person is shown, or with an account it gave saem. The account is the same whoever asks, so a
+/// session with it sees every row the account may read — which is why a deployment attaches one only by declaring the group that may
+/// see that whole. An application that shows each person something else is not described by one account's view.
 /// <para>
 /// Everything is read with <c>GET</c>, only the entity sets and columns the declarations name are asked for, and each read says
-/// what the application holds at that moment. The one other request exchanges the account's id and secret for a token.
+/// what the application holds at that moment. The one other request, for an account, exchanges its id and secret for a token.
 /// </para>
 /// <para>
 /// The service is read with the SourceConnector.OData package; what is here gives saem's questions to it and its failures to saem.
@@ -27,21 +28,18 @@ public sealed class ODataSource
     internal static readonly TimeSpan ModelKeptFor = TimeSpan.FromMinutes(1);
 
     private readonly HttpClient _http;
-    private readonly Uri _tokenEndpoint;
     private readonly TimeProvider? _time;
 
     /// <summary>
     /// A source whose service root is <paramref name="http"/>'s base address. The caller owns the client and shares it across
-    /// lookups; the account is given with <see cref="As"/>, so a client that already carries an <c>Authorization</c> header is refused.
+    /// lookups; who reads is given with <see cref="As(SecretProvider)"/> or <see cref="AsAccount"/>, so a client that already carries an <c>Authorization</c> header is refused.
     /// </summary>
     /// <param name="http">A client whose base address is the service root, ending with <c>/</c>.</param>
-    /// <param name="tokenEndpoint">Where the account's id and secret are exchanged for a token: an address, or a path on the service's own host.</param>
     /// <param name="time">The clock tokens expire by; the system's when omitted.</param>
     /// <exception cref="ArgumentException">The client has no base address, or carries a credential.</exception>
-    public ODataSource(HttpClient http, string tokenEndpoint, TimeProvider? time = null)
+    public ODataSource(HttpClient http, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(http);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tokenEndpoint);
         if (http.BaseAddress is null)
         {
             throw new ArgumentException("A source's client says where the service is: set its base address.", nameof(http));
@@ -53,24 +51,48 @@ public sealed class ODataSource
         }
 
         _http = http;
-        _tokenEndpoint = new Uri(http.BaseAddress, tokenEndpoint);
-        if (_tokenEndpoint.Scheme != Uri.UriSchemeHttp && _tokenEndpoint.Scheme != Uri.UriSchemeHttps)
-        {
-            throw new ArgumentException("The token endpoint is an http(s) address, or a path on the service's own host.", nameof(tokenEndpoint));
-        }
-
         _time = time;
+    }
+
+    /// <summary>
+    /// Opens sessions as the person <paramref name="token"/> names — a token meant for this service, never the one saem was called with.
+    /// It is asked for once per session, when the session opens. The service is asked what it holds with the same token, and nothing of
+    /// its answer is shared with another session: what one person's metadata names is not another's to know.
+    /// </summary>
+    public SourceOpener As(SecretProvider token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        return async cancellationToken =>
+        {
+            var presented = await token(cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(presented))
+            {
+                throw new ODataSourceException("The token provider returned no token; the session was not opened.");
+            }
+
+            return new Session(new SourceConnector.OData.ODataSource(_http, _http.BaseAddress!, HttpAccount.Bearer(_ => ValueTask.FromResult(presented), time: _time), time: _time));
+        };
     }
 
     /// <summary>
     /// Opens sessions with the account <paramref name="clientId"/>. The token is shared by the sessions of one opener and asked for
     /// when it is needed; <paramref name="secret"/> is asked for each time a token is, and not kept.
     /// </summary>
-    public SourceOpener As(string clientId, SecretProvider secret)
+    /// <param name="tokenEndpoint">Where the account's id and secret are exchanged for a token: an address, or a path on the service's own host.</param>
+    /// <param name="clientId">The account's id.</param>
+    /// <param name="secret">The account's secret.</param>
+    public SourceOpener AsAccount(string tokenEndpoint, string clientId, SecretProvider secret)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenEndpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentNullException.ThrowIfNull(secret);
-        var account = new ClientCredentials(_http, _tokenEndpoint, clientId, ct => secret(ct), time: _time);
+        var endpoint = new Uri(_http.BaseAddress!, tokenEndpoint);
+        if (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new ArgumentException("The token endpoint is an http(s) address, or a path on the service's own host.", nameof(tokenEndpoint));
+        }
+
+        var account = new ClientCredentials(_http, endpoint, clientId, ct => secret(ct), time: _time);
         var source = new SourceConnector.OData.ODataSource(_http, _http.BaseAddress!, account, time: _time);
         return _ => ValueTask.FromResult<ISourceSession>(new Session(source));
     }

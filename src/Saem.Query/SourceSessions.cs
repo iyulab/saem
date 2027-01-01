@@ -19,6 +19,12 @@ public interface ISourceSessions
     /// outside the group and is shown nothing.
     /// </summary>
     string? VisibleTo(string system) => null;
+
+    /// <summary>
+    /// Whether <paramref name="system"/> is read only as whoever asks: no account of a group reads it, so no group's partition holds
+    /// what it says, and a step back into it is asked of the system itself.
+    /// </summary>
+    bool OnlyAsPerson(string system) => false;
 }
 
 /// <summary>

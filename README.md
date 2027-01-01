@@ -669,7 +669,8 @@ they cannot read is absent from the comparison, not filled in.
 reads a SQLite file, which has no logins and is attached only as a declared source (opened read-only, keys
 compared as SQLite casts them to text). `Saem.Connectors.CollectedCopy` reads a copy another service collected from its
 source systems and serves over HTTP, and `Saem.Connectors.OData` reads an application through the OData interface it offers of itself, with
-one account it gave saem and the `SourceConnector.OData` package — both also only as declared sources (see «MCP server»). Where a database is
+the `SourceConnector.OData` package — as the person asking, or with one account it gave saem. A copy, and an application read with an account, are also
+attached only as declared sources (see «MCP server»). Where a database is
 the system's interface, reading it over its own protocol, as the person, *is* talking to it over its
 own interface: the session logs in with the person's credential (`PostgresSource.As(user, secret)`,
 `MySqlSource.As(user, secret)` — the secret asked for when the session opens and not kept), runs in a
@@ -735,12 +736,13 @@ can. A MorphDB source takes the person's token itself: the server exchanges the 
 with for one meant for that source (RFC 8693 token exchange at the same issuer, as saem's own client),
 and the source checks it. A MySQL source that runs an OpenID Connect login (Percona Server's
 `auth_openid_connect`) is configured under `MySqlToken` and is read the same way: the exchanged token
-is the session's login, and the account is named by the token's subject. PostgreSQL sources, and MySQL
+is the session's login, and the account is named by the token's subject. An application read over OData that names an `Audience`
+is read with the exchanged token too, and decides itself which rows the person is shown. PostgreSQL sources, and MySQL
 sources not configured for tokens, take a password login configured per person (PostgreSQL until its
 driver can present a token). The token the request presented is kept only for the exchange and never logged.
 
 A source that cannot tell one person from another — one login reads everything, or no login at all, as with a
-SQLite file, or an application key, as with a collected copy, or one account, as with an application read over OData — has no rules of the person's for saem to read through. Such a source is attached only by a
+SQLite file, or an application key, as with a collected copy, or one account, as with an application read over OData with the account it gave saem — has no rules of the person's for saem to read through. Such a source is attached only by a
 declaration from whoever answers for its data: the one group that may see it whole (`Sources:Declared:<system>`,
 its `Group` and, for a PostgreSQL or MySQL source, the one `Login` it is read with; a SQLite file under `Sqlite`
 a copy under `CollectedCopies` and an application under `OData` take none). A member of that group (the token's `groups` claim) reads it through that login — and every record so read names the
@@ -790,13 +792,22 @@ field a start names by value — have to be copied and be ones the service takes
   reads that table from the system itself is refused. The server warns at start of a type on a copy that does not say.
 
 An application that offers **OData** (version 4, JSON) is read there directly, as of the moment of the question. The type's `table` is the
-entity set's name and its columns are the set's properties; `Url` is the service root, under which `$metadata` has to be readable with the
-same account. The account is exchanged for a token by the OAuth 2.0 client credentials grant at `TokenEndpoint`, an address or a path on
-the service's own host. What to know before attaching one:
+entity set's name and its columns are the set's properties; `Url` is the service root, under which `$metadata` has to be readable by
+whoever reads the sets. Who that is, is one of two:
 
-- One account reads for everyone, so the declared group sees whatever that account may read. Give it an account that may only read, and only
-  what the group may see. An application whose rules differ from person to person would have them blurred, and is not attached this way.
-- saem sends `GET` and nothing else, apart from asking for the token, and asks only for the sets and columns the catalog names (`$select`).
+- **The person asking**, for an application that shows each person their own rows: `"trips": { "Url": "…", "Audience": "trips" }`. The server
+  exchanges the person's token for one with that audience, and the application checks it (signature, issuer, audience, lifetime) and decides by
+  its own rules. `$metadata` is read with the same token, once for each lookup that reaches the application, and what it names is used for no
+  other person. A `401` or `403` fails the lookup; no row is a refusal that does not say whether there is none or the person may not see
+  it. Such a source is not declared for a group. The materialization pass has no person's token, so it makes no edge from such an application and its
+  sources file says so, `"trips": { "readAs": "person" }`; a relation from it is walked backwards by asking the application, as the person.
+- **One account**, for what one group may see whole. The account is exchanged for a token by the OAuth 2.0 client credentials grant at
+  `TokenEndpoint`, an address or a path on the service's own host. The declared group sees whatever that account may read: give it an account that
+  may only read, and only what the group may see. An application whose rules differ from person to person would have them blurred this way.
+
+What to know before attaching one:
+
+- saem sends the application `GET` and nothing else, apart from an account's asking for its token, and asks only for the sets and columns the catalog names (`$select`).
 - The service has to answer `$filter` (`eq`, `ne`, `gt`, `ge`, `and`, `or`; a listing with a condition also uses `lt` and `le`, and does without them where they are refused), `$orderby` and `$top` up to 500 on the key, on the columns
   that key the set itself, and on any field a start names by value.
 - A key or value that its column's type cannot hold (text for a number, a name an enumeration has not) is the caller's to mend, and is not sent. A
@@ -921,7 +932,8 @@ refuses to start, and a lookup that arrives after the level is raised at run tim
       "MorphDb": { "forms": { "Url": "https://forms.example/", "ProjectId": "…", "Audience": "morphdb" } },
       "Sqlite": { "log": "/data/log.db" },
       "CollectedCopies": { "ops": { "Url": "https://copies.example/", "Key": "…" } },
-      "OData": { "plan": { "Url": "https://plan.example/odata/", "TokenEndpoint": "/oauth/token", "ClientId": "saem", "ClientSecret": "…" } },
+      "OData": { "plan": { "Url": "https://plan.example/odata/", "TokenEndpoint": "/oauth/token", "ClientId": "saem", "ClientSecret": "…" },
+                 "trips": { "Url": "https://trips.example/odata/", "Audience": "trips" } },
       "Declared": { "log": { "Group": "plant" }, "ops": { "Group": "plant" }, "plan": { "Group": "plant" } },
       "TokenExchange": { "TokenEndpoint": "https://issuer.example/realm/token", "ClientId": "saem", "ClientSecret": "…" },
       "PasswordLogins": {

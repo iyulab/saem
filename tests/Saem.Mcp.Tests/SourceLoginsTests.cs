@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using Saem.Connectors.OData;
 using Xunit;
 
 namespace Saem.Mcp.Tests;
@@ -367,6 +368,110 @@ public class SourceLoginsTests
         }
 
         Assert.Equal(["/token", "/$data/$metadata", "/$data/Orders"], asked);
+    }
+
+    /// <summary>
+    /// An application that shows each person their own rows is asked as that person: every request carries the token exchanged for it, the
+    /// metadata too, and what one person's metadata names is not used for another.
+    /// </summary>
+    [Fact]
+    public async Task An_OData_service_that_takes_the_persons_token_is_read_as_each_person()
+    {
+        var asked = new List<string>();
+        var service = new Recorder((request, body) =>
+        {
+            if (request.RequestUri!.Host == "issuer.test")
+            {
+                return Json(new { access_token = body.Contains("subject_token=alice", StringComparison.Ordinal) ? "plan-alice" : "plan-bob" });
+            }
+
+            var who = request.Headers.Authorization!.Parameter!;
+            asked.Add($"{who} {request.RequestUri.AbsolutePath}");
+            return request.RequestUri.AbsolutePath == "/$data/$metadata"
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"""
+                        <edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx"><edmx:DataServices><Schema Namespace="S" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+                        <EntityType Name="Trip"><Key><PropertyRef Name="Id"/></Key><Property Name="Id" Type="Edm.Int32"/>{(who == "plan-alice" ? "<Property Name=\"Cost\" Type=\"Edm.Int32\"/>" : "")}</EntityType>
+                        <EntityContainer Name="C"><EntitySet Name="Trips" EntityType="S.Trip"/></EntityContainer></Schema></edmx:DataServices></edmx:Edmx>
+                        """),
+                }
+                : who == "plan-alice" ? Json(new { value = new[] { new { Id = 7, Cost = 30 } } }) : Json(new { value = Array.Empty<object>() });
+        });
+        var options = new SourceOptions { TokenExchange = Exchange };
+        options.OData["plan"] = new ODataSourceOptions { Url = "http://plan.test/$data", Audience = "plan-aud" };
+        var logins = new ConfiguredSourceLogins(Options.Create(options), new Clients(service));
+
+        var alice = logins.SessionsFor(new Person("alice", null) { Groups = ["plant"] }, new PresentedToken("alice"), "l1");
+        await using (var session = await alice.OpenAsync("plan", TestContext.Current.CancellationToken))
+        {
+            Assert.Equal(30, Assert.Single(await session.ReadAsync("Trips", "Id", "7", ["Cost"], TestContext.Current.CancellationToken)).Values["Cost"].GetInt32());
+        }
+
+        var bob = logins.SessionsFor(new Person("bob", null) { Groups = ["plant"] }, new PresentedToken("bob"), "l2");
+        await using (var session = await bob.OpenAsync("plan", TestContext.Current.CancellationToken))
+        {
+            Assert.Empty(await session.ReadAsync("Trips", "Id", "7", [], TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<ODataSourceException>(async () => await session.ReadAsync("Trips", "Id", "7", ["Cost"], TestContext.Current.CancellationToken));
+        }
+
+        // The service decided what bob is shown, so nothing says that there is no such row.
+        Assert.Null(bob.VisibleTo("plan"));
+        Assert.True(bob.OnlyAsPerson("plan"));
+        Assert.Equal(["plan-alice /$data/$metadata", "plan-alice /$data/Trips", "plan-bob /$data/$metadata", "plan-bob /$data/Trips"], asked.Distinct());
+        Assert.Equal(2, service.Requests.Count(r => r.Request.RequestUri!.Host == "issuer.test"));
+        Assert.Contains("audience=plan-aud", service.Requests[0].Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>A service that will not let the person in is a failure, never «no such row»; the next person is asked for as if nothing had happened.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task An_OData_service_that_refuses_the_persons_token_fails_the_read(HttpStatusCode status)
+    {
+        var reads = 0;
+        var service = new Recorder((request, _) =>
+        {
+            if (request.RequestUri!.Host == "issuer.test")
+            {
+                return Json(new { access_token = "exchanged" });
+            }
+
+            reads++;
+            return new HttpResponseMessage(status);
+        });
+        var options = new SourceOptions { TokenExchange = Exchange };
+        options.OData["plan"] = new ODataSourceOptions { Url = "http://plan.test/$data", Audience = "plan-aud" };
+        var logins = new ConfiguredSourceLogins(Options.Create(options), new Clients(service));
+
+        foreach (var person in new[] { "alice", "bob" })
+        {
+            var before = reads;
+            await using var session = await logins.SessionsFor(new Person(person, null), new PresentedToken(person), "l").OpenAsync("plan", TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<ODataSourceException>(async () => await session.ReadAsync("Trips", "Id", "7", [], TestContext.Current.CancellationToken));
+            Assert.True(reads > before);
+        }
+    }
+
+    [Fact]
+    public void An_OData_source_read_as_the_person_and_also_with_an_account_a_declaration_or_no_exchange_is_refused_at_start()
+    {
+        static void Refused(ODataSourceOptions service, bool exchange = true, bool declared = false)
+        {
+            var options = exchange ? new SourceOptions { TokenExchange = Exchange } : new SourceOptions();
+            options.OData["plan"] = service;
+            if (declared)
+            {
+                options.Declared["plan"] = new DeclaredSourceOptions { Group = "plant" };
+            }
+
+            Assert.Throws<InvalidOperationException>(() => new ConfiguredSourceLogins(Options.Create(options), new Clients(new HttpClientHandler())));
+        }
+
+        Refused(new ODataSourceOptions { Url = "http://plan.test", Audience = "a", ClientId = "saem" });
+        Refused(new ODataSourceOptions { Url = "http://plan.test", Audience = "a" }, declared: true);
+        Refused(new ODataSourceOptions { Url = "http://plan.test", Audience = "a" }, exchange: false);
+        Refused(new ODataSourceOptions { Audience = "a" });
     }
 
     [Fact]

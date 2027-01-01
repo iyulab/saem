@@ -158,6 +158,25 @@ public sealed class MaterializeCliTests
         Assert.Contains("visibleTo", Assert.Throws<MaterializeUsageException>(() => GroupSources.Load("""{ "ops": { "copy": "http://copy.test" } }""", _ => "key", null)).Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A system read only as the person asking has no account here: it needs no secret, and a pass makes no edge from it — and still makes those that lead to it.</summary>
+    [Fact]
+    public void A_system_read_only_as_the_person_is_no_material_for_a_pass()
+    {
+        var ontology = Ontology.Ontology.Create(
+        [
+            new EntityTypeDeclaration("Trip", "trips", "Trips", "Id", new Dictionary<string, string> { ["order"] = "OrderNo" }),
+            new EntityTypeDeclaration("Order", "erp", "orders", "no", new Dictionary<string, string> { ["trip"] = "trip_id" }),
+            new RelationDeclaration("made_for", "Trip", "order", "Order", Inverse: "trips_of"),
+            new RelationDeclaration("billed_to", "Order", "trip", "Trip"),
+        ]);
+        using var sources = GroupSources.Load("""{ "trips": { "readAs": "person" }, "erp": { "postgres": "Host=erp", "user": "u" } }""", name => name == "SAEM_SOURCE_SECRET_ERP" ? "s" : null, "plant");
+
+        Assert.Equal(["erp"], sources.Openers.Keys);
+        Assert.Equal(["billed_to"], sources.Materialized(ontology).Relations.Keys);
+        Assert.Throws<MaterializeUsageException>(() => GroupSources.Load("""{ "trips": { "readAs": "group" } }""", _ => "s", "plant"));
+        Assert.Throws<MaterializeUsageException>(() => GroupSources.Load("""{ "trips": { "readAs": "person", "odata": "http://trips.test" } }""", _ => "s", "plant"));
+    }
+
     [Fact]
     public void An_OData_service_names_its_group_and_its_account_and_takes_the_secret_from_the_environment()
     {

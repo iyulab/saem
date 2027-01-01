@@ -204,7 +204,7 @@ internal static class MaterializeRun
             .ToList();
         if (missing.Count > 0)
         {
-            throw new MaterializeUsageException($"The relations and identities stand on types on {string.Join(", ", missing.Select(s => $"'{s}'"))}, which the sources file does not name.");
+            throw new MaterializeUsageException($"The relations and identities stand on types on {string.Join(", ", missing.Select(s => $"'{s}'"))}, which the sources file does not name, or says are read only as the person asking.");
         }
     }
 }
