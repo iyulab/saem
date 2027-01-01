@@ -91,7 +91,10 @@ public static class SaemAdmin
     {
         var admin = configuration.GetSection("Saem:Admin");
         services.AddOptions<AdminIdentityOptions>()
-            .Bind(admin.GetSection("Identity"))
+            .Bind(admin.GetSection("Identity"), binder => binder.ErrorOnUnknownConfiguration = true)
+            .Validate(
+                i => !i.RequireHttpsMetadata || string.IsNullOrEmpty(i.Authority) || i.Authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase),
+                "Saem:Admin:Identity:Authority is reached over https, or RequireHttpsMetadata is set to false for a local development issuer.")
             .Validate(
                 i => !string.IsNullOrEmpty(i.Authority) && !string.IsNullOrEmpty(i.Audience) && !string.IsNullOrEmpty(i.ClientId),
                 "Saem:Admin:Identity names the trusted issuer (Authority), the admin API's audience (Audience) and its client there (ClientId, and ClientSecret when the issuer asks the client for one).")
@@ -128,7 +131,7 @@ public static class SaemAdmin
         services.AddSingleton<AdminIssuer>();
         services.AddSingleton<IAdminLookups, McpAdminLookups>();
         services.AddOptions<AdminRoleOptions>()
-            .Bind(admin.GetSection("Roles"))
+            .Bind(admin.GetSection("Roles"), binder => binder.ErrorOnUnknownConfiguration = true)
             .Validate(r => r.Builders.Count > 0, "Saem:Admin:Roles:Builders names at least one group; an admin API that no one may use is a mistake, not a lock.")
             .ValidateOnStart();
 

@@ -51,18 +51,18 @@ public static class SaemMcpServer
         var saem = configuration.GetSection("Saem");
         // Without an issuer and an audience every request would be turned away; say so at start instead.
         services.AddOptions<IdentityOptions>()
-            .Bind(saem.GetSection("Identity"))
+            .Bind(saem.GetSection("Identity"), OnlyKnownNames)
             .Validate(i => !string.IsNullOrEmpty(i.Authority) && !string.IsNullOrEmpty(i.Audience), "Saem:Identity names the trusted issuer (Authority) and this server's audience (Audience).")
             .ValidateOnStart();
-        services.Configure<SourceOptions>(saem.GetSection("Sources"));
-        services.Configure<MaterializationOptions>(saem.GetSection("Materialization"));
-        services.Configure<AuditOptions>(saem.GetSection("Audit"));
+        services.AddOptions<SourceOptions>().Bind(saem.GetSection("Sources"), OnlyKnownNames).ValidateOnStart();
+        services.AddOptions<MaterializationOptions>().Bind(saem.GetSection("Materialization"), OnlyKnownNames).ValidateOnStart();
+        services.AddOptions<AuditOptions>().Bind(saem.GetSection("Audit"), OnlyKnownNames).ValidateOnStart();
         services.AddOptions<LookupOptions>()
-            .Bind(saem.GetSection("Lookup"))
+            .Bind(saem.GetSection("Lookup"), OnlyKnownNames)
             .Validate(l => l.MaxCandidatesPerStep >= 1 && l.Deadline > TimeSpan.Zero, "Saem:Lookup allows at least one candidate per step and a positive deadline.")
             .ValidateOnStart();
         services.AddOptions<RecordsOptions>()
-            .Bind(saem.GetSection("Records"))
+            .Bind(saem.GetSection("Records"), OnlyKnownNames)
             .Validate(r => r.MaxRecords is >= 1 and < int.MaxValue && r.Deadline > TimeSpan.Zero && r.MaxConcurrent >= 1, "Saem:Records allows at least one record, one listing at a time and a positive deadline.")
             .ValidateOnStart();
         services.TryAddSingleton<InteractionLog>();
@@ -79,6 +79,7 @@ public static class SaemMcpServer
         services.AddSingleton<LookupTool>();
         services.AddSingleton<LookupEndpoint>();
         services.AddSingleton<RecordsEndpoint>();
+        services.AddHostedService<SettingsCheck>();
         services.AddHostedService<CatalogSourcesCheck>();
         services.AddHostedService<AuditSinkCheck>();
 
@@ -121,6 +122,9 @@ public static class SaemMcpServer
                 .CallAsync(request.Params!, Person.From(request.User), PresentedTokenOf(request.Services!), ct));
         return services;
     }
+
+    // A misspelled setting is refused at start, not passed over: what it was to declare would be missing without a word.
+    private static void OnlyKnownNames(BinderOptions binder) => binder.ErrorOnUnknownConfiguration = true;
 
     // The token the request was authenticated with: authentication has already validated it, so it is
     // the person's own token, kept only to be exchanged for a source's.

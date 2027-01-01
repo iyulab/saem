@@ -753,19 +753,19 @@ public class StartupTests
             """;
         await using var server = await TestServer.StartAsync(Declared, new Dictionary<string, string?>
         {
-            ["Saem:Identity:Authority"] = "http://127.0.0.1:9/issuer",
+            ["Saem:Identity:Authority"] = "https://127.0.0.1:9/issuer",
             ["Saem:Identity:Audience"] = "saem",
             ["Saem:Sources:Postgres:erp"] = "Host=127.0.0.1;Port=9",
         });
         await using var configured = await TestServer.StartAsync(Declared, new Dictionary<string, string?>
         {
-            ["Saem:Identity:Authority"] = "http://127.0.0.1:9/issuer",
+            ["Saem:Identity:Authority"] = "https://127.0.0.1:9/issuer",
             ["Saem:Identity:Audience"] = "saem",
             ["Saem:Sources:Postgres:mes"] = "Host=127.0.0.1;Port=9",
         });
         await using var broken = await TestServer.StartAsync("[{", new Dictionary<string, string?>
         {
-            ["Saem:Identity:Authority"] = "http://127.0.0.1:9/issuer",
+            ["Saem:Identity:Authority"] = "https://127.0.0.1:9/issuer",
             ["Saem:Identity:Audience"] = "saem",
         });
 
