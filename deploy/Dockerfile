@@ -2,7 +2,7 @@
 #
 # saem's hosts, built from this source tree — nothing needs to be installed on the machine but Docker.
 # Build from the repository root:   docker build -f deploy/Dockerfile --target <mcp|admin|executor|author> .
-# An image that is given to others says which commit it is: --build-arg REVISION=$(git rev-parse HEAD) --build-arg VERSION=<version>
+# An image that is given to others says which commit it is: --build-arg REVISION=$(git rev-parse HEAD) --build-arg VERSION=<version> --build-arg CREATED=$(date -u +%FT%TZ)
 # The reference compose file (deploy/compose.yaml) builds the targets it needs.
 
 ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:11.0.101
@@ -35,10 +35,13 @@ RUN for host in mcp:Saem.Mcp admin:Saem.Admin executor:saem-materialize author:s
 # Each host runs as the image's unprivileged user and listens where ASPNETCORE_URLS says (the compose file sets it).
 FROM base AS runtime-base
 ARG REVISION=unknown
+# Left empty, it says nothing; left out, the image would carry the date of the base image.
+ARG CREATED=
 ARG VERSION=unknown
 ARG DOTNET_RUNTIME
 LABEL org.opencontainers.image.source="https://github.com/iyulab/saem" \
       org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.base.name="${DOTNET_RUNTIME}" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
