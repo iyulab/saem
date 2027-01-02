@@ -48,9 +48,12 @@ How that gap is handled today, and where each approach breaks:
 
 The third one is where saem sits — and that position is two separate statements.
 
-**Why it exists.** An ontology contract raises accuracy and turns failure into an **error**
-rather than a plausible wrong answer. Refusing to answer without grounding is how that gets
-enforced; give it up and saem is an expensive RAG.
+**Why it exists.** saem is built not to make up what the sources do not hold, to answer within
+the permissions of the person asking, and to name the source of every answer. When it cannot
+ground an answer, the result is an **error** rather than a plausible wrong answer. Refusing to
+answer without grounding is how that gets enforced; give it up and saem is an expensive RAG.
+It does not claim that an ontology by itself makes a model more accurate: a model given the same
+knowledge in another form may answer just as well.
 
 **What is still empty.** Sitting read-only on top of existing line-of-business systems,
 attaching grounding to every answer, and respecting source-system permissions — we have not
